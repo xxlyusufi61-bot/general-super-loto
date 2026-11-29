@@ -153,6 +153,7 @@ jobs:
           fi
       - name: Detect a newly appended verified draw
         id: chronological_trigger
+        continue-on-error: true
         run: |
           python3 general_chronological_walkforward_trigger.py detect \
             --previous-archive "$RUNNER_TEMP/general-archive-before-refresh.json" \
@@ -210,11 +211,14 @@ jobs:
         if: ${{ steps.chronological_trigger.outputs.new_verified_draw == 'true' && (steps.chronological_walkforward.outcome != 'success' || steps.verify_chronological_report.outcome != 'success' || steps.upload_chronological_report.outcome != 'success') }}
         run: echo "Chronological report did not complete safely; the previous archive watermark is preserved for retry. The independent V3 scheduler may continue from its prior state-store snapshot." >> "$GITHUB_STEP_SUMMARY"
       - name: Record that no new verified draw was found
-        if: ${{ steps.chronological_trigger.outputs.new_verified_draw == 'false' }}
+        if: ${{ steps.chronological_trigger.outcome == 'success' && steps.chronological_trigger.outputs.new_verified_draw == 'false' }}
         run: echo "No append-only verified draw was added; chronological walk-forward was not replayed." >> "$GITHUB_STEP_SUMMARY"
+      - name: Preserve the archive watermark when draw comparison fails
+        if: ${{ steps.chronological_trigger.outcome == 'failure' }}
+        run: echo "Append-only archive comparison failed; the prior verified archive is preserved. The independent V3 scheduler may continue from its previous state-store snapshot." >> "$GITHUB_STEP_SUMMARY"
       - name: Persist the refreshed canonical archive in the state store
         id: persist_archive
-        if: ${{ steps.chronological_trigger.outputs.new_verified_draw == 'false' || steps.upload_chronological_report.outcome == 'success' }}
+        if: ${{ steps.chronological_trigger.outcome == 'success' && (steps.chronological_trigger.outputs.new_verified_draw == 'false' || steps.upload_chronological_report.outcome == 'success') }}
         uses: ./.github/actions/publish-automation-state
         with:
           app_client_id: ${{ vars.GENERAL_AUTOMATION_STATE_WRITER_APP_CLIENT_ID }}
