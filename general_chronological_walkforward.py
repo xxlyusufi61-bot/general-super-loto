@@ -1,0 +1,287 @@
+"""Full-history chronological walk-forward for GENERAL's fresh symbolic catalogue.
+
+Every eligible historical draw is tested once using only the complete earlier
+prefix. After that test, the draw naturally becomes part of later training.
+The active archive target is never passed to the evaluator.
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import math
+import statistics
+import sys
+from pathlib import Path
+from typing import Any
+
+import general_hypothesis_execution as engine
+import general_offline_hypothesis_discovery as discovery
+import general_sealed_evaluation as sealed
+
+MIN_TRAIN_DRAWS = engine.DEFAULT_MIN_TRAIN_DRAWS
+DEFAULT_FOLDS = 5
+VERSION = "0.1.0"
+
+
+class ChronologicalWalkForwardError(RuntimeError):
+    """Raised when full-history walk-forward cannot prove chronology or isolation."""
+
+
+def _canonical_day(value: Any, field: str) -> str:
+    if not isinstance(value, str):
+        raise ChronologicalWalkForwardError(field + " must be an ISO date.")
+    from datetime import date
+    try:
+        parsed = date.fromisoformat(value)
+    except ValueError:
+        raise ChronologicalWalkForwardError(field + " is invalid.") from None
+    if parsed.isoformat() != value:
+        raise ChronologicalWalkForwardError(field + " must use YYYY-MM-DD.")
+    return value
+
+
+def _score_summary(records: list[dict[str, Any]]) -> dict[str, Any]:
+    scores = [item["hit_count"] for item in records]
+    if not scores:
+        return {
+            "evaluated_draw_count": 0,
+            "mean_hits_out_of_6": None,
+            "standard_error_of_mean_hits": None,
+            "hit_distribution": {str(value): 0 for value in range(7)},
+        }
+    standard_error = (
+        statistics.stdev(scores) / math.sqrt(len(scores)) if len(scores) > 1 else None
+    )
+    return {
+        "evaluated_draw_count": len(scores),
+        "mean_hits_out_of_6": round(statistics.fmean(scores), 6),
+        "standard_error_of_mean_hits": (
+            round(standard_error, 6) if standard_error is not None else None
+        ),
+        "hit_distribution": {
+            str(value): sum(score == value for score in scores) for value in range(7)
+        },
+    }
+
+
+def evaluate_full_history(
+    pre_target_history: list[dict[str, Any]],
+    *,
+    active_target_date: str,
+    folds: int = DEFAULT_FOLDS,
+) -> dict[str, Any]:
+    """Replay every eligible historical target in chronological expanding-window order."""
+    target_date = _canonical_day(active_target_date, "active_target_date")
+    if type(folds) is not int or folds < 2:
+        raise ChronologicalWalkForwardError("At least two chronological CV folds are required.")
+    checked = engine._validate_rows(
+        pre_target_history,
+        pool_size=60,
+        field="full_history_walk_forward",
+        maximum=engine.MAX_INPUT_HISTORY_DRAWS,
+    )
+    if any(row["date"] >= target_date for row in checked):
+        raise ChronologicalWalkForwardError("The active target or a future row entered walk-forward history.")
+    if len(checked) <= MIN_TRAIN_DRAWS:
+        raise ChronologicalWalkForwardError("History is too short for the initial training window.")
+    test_rows = checked[MIN_TRAIN_DRAWS:]
+    fold_count = min(folds, len(test_rows))
+    if fold_count < 2:
+        raise ChronologicalWalkForwardError("Not enough historical test dates for chronological CV.")
+
+    scores_by_template: dict[str, dict[str, Any]] = {}
+    test_schedule: list[dict[str, Any]] = []
+
+    for index in range(MIN_TRAIN_DRAWS, len(checked)):
+        training = checked[:index]
+        target = checked[index]
+        # The generator sees the entire prefix strictly before this target.
+        candidates = discovery.generate_hypotheses(
+            training, include_training_rankings=True
+        )
+        tested_candidate_count = 0
+        for candidate in candidates:
+            template_id = candidate["template_id"]
+            ranking = candidate.get("training_ranking")
+            if not isinstance(ranking, list) or len(ranking) != 60:
+                raise ChronologicalWalkForwardError("Training-only ranking is missing or incomplete.")
+            ranked_values = [item.get("number") for item in ranking]
+            if sorted(ranked_values) != list(range(1, 61)):
+                raise ChronologicalWalkForwardError("Training-only ranking does not cover 1..60 exactly.")
+            selected = {item["number"] for item in ranking[:6]}
+            hit_count = len(selected.intersection(target["numbers"]))
+
+            summary = scores_by_template.setdefault(template_id, {
+                "template_id": template_id,
+                "family": candidate["family"],
+                "specification_sha256": candidate["specification_sha256"],
+                "records": [],
+            })
+            if (
+                summary["family"] != candidate["family"]
+                or summary["specification_sha256"] != candidate["specification_sha256"]
+            ):
+                raise ChronologicalWalkForwardError(
+                    "A fixed catalogue template changed its specification during replay."
+                )
+            summary["records"].append({
+                "test_date": target["date"],
+                "hit_count": hit_count,
+            })
+            tested_candidate_count += 1
+
+        test_schedule.append({
+            "test_date": target["date"],
+            "training_draw_count": len(training),
+            "training_start_date": training[0]["date"],
+            "training_end_date": training[-1]["date"],
+            "candidate_count": tested_candidate_count,
+        })
+
+    dates = [item["test_date"] for item in test_schedule]
+    base_size, extra = divmod(len(dates), fold_count)
+    fold_boundaries: list[tuple[int, int]] = []
+    fold_reports = []
+    cursor = 0
+    for fold_index in range(fold_count):
+        size = base_size + (1 if fold_index < extra else 0)
+        end = cursor + size
+        fold_boundaries.append((cursor, end))
+        fold_reports.append({
+            "fold": fold_index + 1,
+            "validation_start_date": dates[cursor],
+            "validation_end_date": dates[end - 1],
+            "validation_draw_count": size,
+        })
+        cursor = end
+
+    candidate_reports = []
+    for template_id in sorted(scores_by_template):
+        item = scores_by_template[template_id]
+        records = item["records"]
+        candidate_folds = []
+        for fold_index, (begin, end) in enumerate(fold_boundaries):
+            fold_dates = set(dates[begin:end])
+            in_fold = [record for record in records if record["test_date"] in fold_dates]
+            candidate_folds.append({
+                "fold": fold_index + 1,
+                "validation_start_date": dates[begin],
+                "validation_end_date": dates[end - 1],
+                **_score_summary(in_fold),
+            })
+        candidate_reports.append({
+            "template_id": template_id,
+            "family": item["family"],
+            "specification_sha256": item["specification_sha256"],
+            **_score_summary(records),
+            "time_ordered_cross_validation": candidate_folds,
+            "predictive_claim": False,
+            "candidate_promoted": False,
+        })
+
+    return {
+        "schema_version": 1,
+        "runner_version": VERSION,
+        "status": "COMPLETED_FULL_HISTORY_CHRONOLOGICAL_WALK_FORWARD",
+        "active_target_date": target_date,
+        "pre_target_history_records": len(checked),
+        "history_start_date": checked[0]["date"],
+        "history_end_date": checked[-1]["date"],
+        "initial_training_draws": MIN_TRAIN_DRAWS,
+        "evaluated_historical_draws": len(test_schedule),
+        "first_test_date": test_schedule[0]["test_date"],
+        "last_test_date": test_schedule[-1]["test_date"],
+        "all_pre_target_dates_accounted_for": (
+            len(test_schedule) + MIN_TRAIN_DRAWS == len(checked)
+        ),
+        "test_schedule": test_schedule,
+        "candidate_count": len(candidate_reports),
+        "candidate_summaries": candidate_reports,
+        "candidate_selection": "NONE",
+        "automatic_candidate_selection": False,
+        "method_registry_modified": False,
+        "current_target_excluded_from_scoring": True,
+        "current_target_numbers_used_for_scoring": False,
+        "current_target_numbers_exposed": False,
+        "target_or_future_rows_used": False,
+        "time_ordered_cross_validation": {
+            "protocol": "contiguous chronological folds over the same expanding-window test dates",
+            "folds": fold_reports,
+            "evaluated_draw_count": len(test_schedule),
+            "independent_confirmation": False,
+            "interpretation": (
+                "Fold summaries reuse the same chronological walk-forward test results; "
+                "they are not a second independent confirmation."
+            ),
+        },
+        "interpretation": (
+            "Each historical draw after the initial training window was tested once using the full "
+            "chronological prefix strictly before it. After testing, that draw is available to later "
+            "training prefixes. The first 40 draws form the initial training window. The active target "
+            "was excluded entirely. Results are exploratory historical evidence, not proof of a "
+            "predictive mechanism."
+        ),
+    }
+
+
+def run_archive(archive_path: str | Path, report_path: str | Path, *, folds: int = DEFAULT_FOLDS) -> dict[str, Any]:
+    """Load the canonical archive, isolate the latest target, and write the safe summary."""
+    archive = sealed.load_archive(archive_path)
+    rows = archive["rows"]
+    target_date = archive["last_date"]
+    if not rows or rows[-1]["date"] != target_date:
+        raise ChronologicalWalkForwardError("Canonical archive target does not match its final row.")
+    pre_target = [row for row in rows if row["date"] < target_date]
+    if len(pre_target) != len(rows) - 1:
+        raise ChronologicalWalkForwardError("Target isolation did not exclude exactly the latest row.")
+    result = evaluate_full_history(
+        pre_target, active_target_date=target_date, folds=folds
+    )
+    result["archive_sha256"] = archive["archive_sha256"]
+    result["archive_record_count"] = archive["record_count"]
+    path = Path(report_path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    raw = json.dumps(result, ensure_ascii=False, indent=2, allow_nan=False) + "\n"
+    temporary = path.with_name(path.name + ".tmp")
+    try:
+        temporary.write_text(raw, encoding="utf-8")
+        temporary.replace(path)
+    finally:
+        temporary.unlink(missing_ok=True)
+    return result
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--archive", type=Path, default=Path("super_loto_archive.json"))
+    parser.add_argument("--report", type=Path, default=Path("general_chronological_walkforward_report.json"))
+    parser.add_argument("--github-output")
+    parser.add_argument("--folds", type=int, default=DEFAULT_FOLDS)
+    args = parser.parse_args(argv)
+    try:
+        result = run_archive(args.archive, args.report, folds=args.folds)
+        if args.github_output:
+            with Path(args.github_output).open("a", encoding="utf-8") as handle:
+                for key, value in {
+                    "chronological_status": result["status"],
+                    "chronological_test_draws": result["evaluated_historical_draws"],
+                    "chronological_candidate_count": result["candidate_count"],
+                }.items():
+                    handle.write(f"{key}={value}\n")
+        print(json.dumps({
+            "status": result["status"],
+            "active_target_date": result["active_target_date"],
+            "pre_target_history_records": result["pre_target_history_records"],
+            "evaluated_historical_draws": result["evaluated_historical_draws"],
+            "candidate_count": result["candidate_count"],
+            "current_target_numbers_exposed": result["current_target_numbers_exposed"],
+        }, ensure_ascii=False, sort_keys=True))
+        return 0
+    except Exception as exc:
+        print("CHRONOLOGICAL WALK-FORWARD FAILED: " + type(exc).__name__ + ": " + str(exc), file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

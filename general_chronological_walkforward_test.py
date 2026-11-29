@@ -1,0 +1,89 @@
+import copy
+import json
+import random
+import tempfile
+import unittest
+from datetime import date, timedelta
+from pathlib import Path
+
+import general_chronological_walkforward as wf
+from telegram_report import format_chronological_walkforward_messages
+
+
+def synthetic_rows(count=58):
+    start = date(2020, 8, 2)
+    rng = random.Random(20261129)
+    return [
+        {
+            "date": (start + timedelta(days=index * 3)).isoformat(),
+            "numbers": sorted(rng.sample(range(1, 61), 6)),
+        }
+        for index in range(count)
+    ]
+
+
+class FullHistoryChronologicalWalkForwardTests(unittest.TestCase):
+    def test_every_eligible_historical_draw_is_tested_and_then_enters_later_history(self):
+        rows = synthetic_rows()
+        active_target_date = (date.fromisoformat(rows[-1]["date"]) + timedelta(days=3)).isoformat()
+        report = wf.evaluate_full_history(rows, active_target_date=active_target_date, folds=5)
+
+        self.assertEqual(report["status"], "COMPLETED_FULL_HISTORY_CHRONOLOGICAL_WALK_FORWARD")
+        self.assertEqual(report["pre_target_history_records"], len(rows))
+        self.assertEqual(report["evaluated_historical_draws"], len(rows) - wf.MIN_TRAIN_DRAWS)
+        self.assertEqual(report["first_test_date"], rows[wf.MIN_TRAIN_DRAWS]["date"])
+        self.assertEqual(report["last_test_date"], rows[-1]["date"])
+        self.assertTrue(report["all_pre_target_dates_accounted_for"])
+        self.assertEqual(report["candidate_selection"], "NONE")
+        self.assertFalse(report["automatic_candidate_selection"])
+        self.assertFalse(report["current_target_numbers_used_for_scoring"])
+        self.assertFalse(report["current_target_numbers_exposed"])
+        self.assertTrue(report["current_target_excluded_from_scoring"])
+
+        schedule = report["test_schedule"]
+        self.assertEqual(len(schedule), len(rows) - wf.MIN_TRAIN_DRAWS)
+        for index, item in enumerate(schedule, start=wf.MIN_TRAIN_DRAWS):
+            self.assertEqual(item["test_date"], rows[index]["date"])
+            self.assertEqual(item["training_draw_count"], index)
+            self.assertEqual(item["training_start_date"], rows[0]["date"])
+            self.assertEqual(item["training_end_date"], rows[index - 1]["date"])
+            self.assertLess(item["training_end_date"], item["test_date"])
+        self.assertEqual(
+            sum(item["validation_draw_count"] for item in report["time_ordered_cross_validation"]["folds"]),
+            report["evaluated_historical_draws"],
+        )
+        self.assertFalse(report["time_ordered_cross_validation"]["independent_confirmation"])
+        self.assertTrue(report["candidate_summaries"])
+
+    def test_active_target_row_is_excluded_by_archive_runner(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            rows = synthetic_rows()
+            target_date = (date.fromisoformat(rows[-1]["date"]) + timedelta(days=3)).isoformat()
+            rows.append({"date": target_date, "numbers": [1, 2, 3, 4, 5, 6]})
+            archive = root / "archive.json"
+            report_path = root / "report.json"
+            archive.write_text(json.dumps({"draws": rows}), encoding="utf-8")
+            report = wf.run_archive(archive, report_path)
+            saved = json.loads(report_path.read_text(encoding="utf-8"))
+            self.assertEqual(report, saved)
+            self.assertEqual(report["active_target_date"], target_date)
+            self.assertEqual(report["pre_target_history_records"], len(rows) - 1)
+            self.assertNotIn(target_date, [item["test_date"] for item in report["test_schedule"]])
+
+    def test_telegram_report_is_safe_and_short(self):
+        rows = synthetic_rows()
+        target_date = (date.fromisoformat(rows[-1]["date"]) + timedelta(days=3)).isoformat()
+        report = wf.evaluate_full_history(rows, active_target_date=target_date)
+        messages = format_chronological_walkforward_messages(
+            report, "https://github.com/example/run", "main", "Tam arşiv Walk-Forward"
+        )
+        self.assertEqual(len(messages), 1)
+        self.assertIn("Hedef izolasyonu: BAŞARILI", messages[0])
+        self.assertIn("Tarih bazlı test sayısı:", messages[0])
+        self.assertNotIn("predicted number", messages[0].lower())
+        self.assertNotIn('"numbers"', json.dumps(report))
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

@@ -278,7 +278,11 @@ def _parse_one_proposal(
     return proposal
 
 
-def generate_hypotheses(training_history: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def generate_hypotheses(
+    training_history: list[dict[str, Any]],
+    *,
+    include_training_rankings: bool = False,
+) -> list[dict[str, Any]]:
     """Enumerate, formally validate, then screen candidates on the training prefix only."""
     checked = engine._validate_rows(
         training_history,
@@ -341,6 +345,10 @@ def generate_hypotheses(training_history: list[dict[str, Any]]) -> list[dict[str
                 "real_archive_used": False,
             },
         })
+        if include_training_rankings:
+            # Internal-only ranking reuse: the current historical test draw is
+            # scored from this training-only ranking, avoiding a second pass.
+            output[-1]["training_ranking"] = training_scores
     return output
 
 

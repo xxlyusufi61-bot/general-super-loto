@@ -409,6 +409,85 @@ def _validate_offline_candidate(candidate, training_count, development_count):
     }
 
 
+
+def format_chronological_walkforward_messages(
+    report, run_url="", branch="general-automation-state", title="Tam arşiv kronolojik Walk-Forward"
+):
+    """Format the all-history expanding-window report without exposing number sets."""
+    if (
+        not isinstance(report, dict)
+        or report.get("status") != "COMPLETED_FULL_HISTORY_CHRONOLOGICAL_WALK_FORWARD"
+        or report.get("current_target_excluded_from_scoring") is not True
+        or report.get("current_target_numbers_used_for_scoring") is not False
+        or report.get("current_target_numbers_exposed") is not False
+        or report.get("target_or_future_rows_used") is not False
+        or report.get("candidate_selection") != "NONE"
+        or report.get("automatic_candidate_selection") is not False
+    ):
+        raise ValueError("Chronological walk-forward report failed its isolation or selection guards.")
+    target = report.get("active_target_date")
+    try:
+        from datetime import date
+        parsed = date.fromisoformat(target)
+    except (TypeError, ValueError):
+        raise ValueError("Chronological walk-forward target date is invalid.") from None
+    if parsed.isoformat() != target:
+        raise ValueError("Chronological walk-forward target date is not canonical.")
+
+    history_count = report.get("pre_target_history_records")
+    test_count = report.get("evaluated_historical_draws")
+    initial = report.get("initial_training_draws")
+    candidates = report.get("candidate_summaries")
+    cv = report.get("time_ordered_cross_validation")
+    if (
+        type(history_count) is not int or history_count < 1
+        or type(test_count) is not int or test_count < 1
+        or type(initial) is not int or initial < 2
+        or initial + test_count != history_count
+        or not isinstance(candidates, list)
+        or not isinstance(cv, dict)
+        or cv.get("independent_confirmation") is not False
+    ):
+        raise ValueError("Chronological walk-forward report counts or CV metadata are invalid.")
+
+    lines = [
+        f"✅ GENERAL: {title}",
+        f"Aktif hedef: {target}",
+        "Hedef izolasyonu: BAŞARILI",
+        f"Hedef öncesi arşiv: {history_count} çekiliş",
+        f"İlk eğitim penceresi: {initial} çekiliş",
+        f"Tarih bazlı test sayısı: {test_count}",
+        f"Test aralığı: {report.get('first_test_date')} → {report.get('last_test_date')}",
+        f"Test edilen formül şablonu: {len(candidates)}",
+        "Her tarih yalnızca kendisinden önceki tüm geçmişle test edildi; sonra sonraki eğitim geçmişine eklendi.",
+    ]
+    for item in candidates[:12]:
+        if (
+            not isinstance(item, dict)
+            or not isinstance(item.get("template_id"), str)
+            or type(item.get("evaluated_draw_count")) is not int
+            or type(item.get("mean_hits_out_of_6")) not in {int, float}
+        ):
+            raise ValueError("Chronological candidate summary is malformed.")
+        lines.append(
+            f"- {item['family']} / {item['template_id']}: "
+            f"{item['mean_hits_out_of_6']:.3f}/6, "
+            f"{item['evaluated_draw_count']} test"
+        )
+    folds = cv.get("folds")
+    if not isinstance(folds, list) or len(folds) < 2:
+        raise ValueError("Chronological CV fold summary is missing.")
+    lines.append(f"Zaman sıralı CV: {len(folds)} blok; aynı test sonuçlarının özeti, bağımsız ikinci doğrulama değil.")
+    lines.append("Otomatik formül seçimi/terfisi: YOK. Sonuçlar keşif amaçlıdır; başarı garantisi değildir.")
+    if run_url:
+        lines.append("GitHub: " + run_url)
+    if not candidates:
+        lines.append("Bu arşivde değerlendirilebilir formül şablonu bulunamadı.")
+    message = "\n".join(lines)
+    if len(message) > 3900:
+        message = message[:3850] + "\nRaporun tamamı GitHub Actions çıktısında."
+    return [message]
+
 def format_offline_research_messages(report, run_url="", branch="general-automation-state", title="Çevrimdışı matematiksel keşif"):
     """Format offline GENERAL discoveries without exposing draw or predicted-number values."""
     if not isinstance(report, dict) or report.get("status") != "COMPLETED_EXPLORATORY_ONLY":
@@ -637,7 +716,7 @@ def main():
     parser.add_argument("--status", required=True)
     parser.add_argument("--run-url", default="")
     parser.add_argument("--branch", default="")
-    parser.add_argument("--kind", choices=["status", "candidates", "walkforward", "research", "offline"], default="status")
+    parser.add_argument("--kind", choices=["status", "candidates", "walkforward", "research", "offline", "chronological"], default="status")
     parser.add_argument("--report-log")
     parser.add_argument(
         "--non-blocking-delivery",
@@ -649,18 +728,20 @@ def main():
     )
     args = parser.parse_args()
     if args.non_blocking_delivery and not (
-        args.kind == "offline" and args.status.lower() == "success"
+        args.kind in {"offline", "chronological"} and args.status.lower() == "success"
     ):
         parser.error(
-            "--non-blocking-delivery is only valid with --kind offline and --status success."
+            "--non-blocking-delivery is only valid with --kind offline or chronological and --status success."
         )
     report = read_report(args.report_log)
-    if args.status.lower() == "success" and args.kind in ("candidates", "walkforward", "research", "offline") and report is None:
+    if args.status.lower() == "success" and args.kind in ("candidates", "walkforward", "research", "offline", "chronological") and report is None:
         raise SystemExit("Telegram raporu gönderilemedi: toplu değerlendirme raporu okunamadı.")
     if args.kind == "research" and args.status.lower() == "success":
         messages = format_research_messages(report, args.run_url, args.branch, args.title)
     elif args.kind == "offline" and args.status.lower() == "success":
         messages = format_offline_research_messages(report, args.run_url, args.branch, args.title)
+    elif args.kind == "chronological" and args.status.lower() == "success":
+        messages = format_chronological_walkforward_messages(report, args.run_url, args.branch, args.title)
     else:
         messages = [format_message(args.title, args.status, args.run_url, args.branch, args.kind, report)]
     token = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()

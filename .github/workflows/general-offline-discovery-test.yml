@@ -6,6 +6,8 @@ name: GENERAL Offline Discovery CI
     paths:
       - "general_offline_hypothesis_discovery.py"
       - "general_offline_hypothesis_discovery_test.py"
+      - "general_chronological_walkforward.py"
+      - "general_chronological_walkforward_test.py"
       - "general_method_registry.json"
       - "general_method_registry_test.py"
       - "general_hypothesis_execution.py"
@@ -45,6 +47,8 @@ name: GENERAL Offline Discovery CI
     paths:
       - "general_offline_hypothesis_discovery.py"
       - "general_offline_hypothesis_discovery_test.py"
+      - "general_chronological_walkforward.py"
+      - "general_chronological_walkforward_test.py"
       - "general_method_registry.json"
       - "general_method_registry_test.py"
       - "general_hypothesis_execution.py"
@@ -100,6 +104,8 @@ jobs:
           python3 -m py_compile \
             general_offline_hypothesis_discovery.py \
             general_offline_hypothesis_discovery_test.py \
+            general_chronological_walkforward.py \
+            general_chronological_walkforward_test.py \
             general_method_registry_test.py \
             general_hypothesis_execution.py \
             general_hypothesis_proposals.py \
@@ -133,6 +139,7 @@ jobs:
         run: |
           python3 -m unittest -v \
             general_offline_hypothesis_discovery_test \
+            general_chronological_walkforward_test \
             general_method_registry_test \
             general_research_windows_test \
             general_sealed_evaluation_test \
