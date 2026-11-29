@@ -6,6 +6,8 @@ from datetime import date, timedelta
 from pathlib import Path
 
 import general_chronological_walkforward as wf
+import general_hypothesis_execution as engine
+import general_offline_hypothesis_discovery as discovery
 from telegram_report import format_chronological_walkforward_messages
 
 
@@ -53,6 +55,29 @@ class FullHistoryChronologicalWalkForwardTests(unittest.TestCase):
         )
         self.assertFalse(report["time_ordered_cross_validation"]["independent_confirmation"])
         self.assertTrue(report["candidate_summaries"])
+
+
+    def test_fast_scores_match_the_existing_safe_dsl_for_every_template(self):
+        rows = [
+            {**row, "sequence_index": index}
+            for index, row in enumerate(synthetic_rows(57))
+        ]
+        checked = engine._validate_rows(
+            rows,
+            pool_size=60,
+            field="optimized_walkforward_test",
+            maximum=engine.MAX_INPUT_HISTORY_DRAWS,
+        )
+        actual = wf._training_rankings(checked)
+        templates = discovery._candidate_templates()
+        self.assertEqual(set(actual), {item[1] for item in templates})
+        for family, template_id, rationale, raw_spec in templates:
+            spec = engine.validate_execution_spec(raw_spec)
+            expected = engine._rank_checked_history(
+                checked, number_pool_size=60, spec=spec, direction="forward"
+            )
+            self.assertEqual(actual[template_id], expected, template_id)
+
 
     def test_active_target_row_is_excluded_by_archive_runner(self):
         with tempfile.TemporaryDirectory() as directory:
