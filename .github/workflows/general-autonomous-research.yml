@@ -162,6 +162,7 @@ jobs:
       - name: Run full-history chronological walk-forward for the new draw
         id: chronological_walkforward
         if: ${{ steps.chronological_trigger.outputs.new_verified_draw == 'true' }}
+        continue-on-error: true
         run: |
           python3 general_chronological_walkforward.py \
             --archive super_loto_archive.json \
@@ -171,6 +172,7 @@ jobs:
       - name: Verify exact archive binding and hidden-target isolation
         id: verify_chronological_report
         if: ${{ steps.chronological_walkforward.outcome == 'success' }}
+        continue-on-error: true
         run: |
           python3 general_chronological_walkforward_trigger.py verify-report \
             --report general_chronological_walkforward_report.json \
@@ -179,8 +181,19 @@ jobs:
             --expected-archive-record-count "${{ steps.chronological_trigger.outputs.chronological_archive_record_count }}" \
             --github-output "$GITHUB_OUTPUT"
           cat "$GITHUB_OUTPUT"
-      - name: Send new-draw full-history walk-forward summary to Telegram
+      - name: Upload verified full-history walk-forward report
+        id: upload_chronological_report
         if: ${{ steps.verify_chronological_report.outcome == 'success' }}
+        continue-on-error: true
+        uses: actions/upload-artifact@v7
+        with:
+          name: general-chronological-walkforward-${{ steps.chronological_trigger.outputs.chronological_target_date }}
+          path: general_chronological_walkforward_report.json
+          if-no-files-found: error
+          retention-days: 30
+      - name: Send new-draw full-history walk-forward summary to Telegram
+        if: ${{ steps.upload_chronological_report.outcome == 'success' }}
+        continue-on-error: true
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
@@ -193,19 +206,15 @@ jobs:
             --kind chronological \
             --report-log general_chronological_walkforward_report.json \
             --non-blocking-delivery
-      - name: Upload verified full-history walk-forward report
-        if: ${{ steps.verify_chronological_report.outcome == 'success' }}
-        uses: actions/upload-artifact@v7
-        with:
-          name: general-chronological-walkforward-${{ steps.chronological_trigger.outputs.chronological_target_date }}
-          path: general_chronological_walkforward_report.json
-          if-no-files-found: error
-          retention-days: 30
+      - name: Keep archive watermark unchanged when walk-forward verification fails
+        if: ${{ steps.chronological_trigger.outputs.new_verified_draw == 'true' && (steps.chronological_walkforward.outcome != 'success' || steps.verify_chronological_report.outcome != 'success' || steps.upload_chronological_report.outcome != 'success') }}
+        run: echo "Chronological report did not complete safely; the previous archive watermark is preserved for retry. The independent V3 scheduler may continue from its prior state-store snapshot." >> "$GITHUB_STEP_SUMMARY"
       - name: Record that no new verified draw was found
         if: ${{ steps.chronological_trigger.outputs.new_verified_draw == 'false' }}
         run: echo "No append-only verified draw was added; chronological walk-forward was not replayed." >> "$GITHUB_STEP_SUMMARY"
       - name: Persist the refreshed canonical archive in the state store
         id: persist_archive
+        if: ${{ steps.chronological_trigger.outputs.new_verified_draw == 'false' || steps.upload_chronological_report.outcome == 'success' }}
         uses: ./.github/actions/publish-automation-state
         with:
           app_client_id: ${{ vars.GENERAL_AUTOMATION_STATE_WRITER_APP_CLIENT_ID }}
