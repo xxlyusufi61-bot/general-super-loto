@@ -65,6 +65,108 @@ def _score_summary(records: list[dict[str, Any]]) -> dict[str, Any]:
     }
 
 
+
+def _validated_catalogue() -> list[dict[str, Any]]:
+    catalogue = []
+    for family, template_id, rationale, raw_spec in discovery._candidate_templates():
+        spec = engine.validate_execution_spec(raw_spec)
+        synthetic = engine.run_synthetic_contract_tests(spec)
+        if synthetic.get("status") != "PASS" or synthetic.get("real_archive_used") is not False:
+            raise ChronologicalWalkForwardError("A fixed catalogue specification failed synthetic-only validation.")
+        spec_sha = discovery._sha(discovery._canonical(spec))
+        catalogue.append({
+            "family": family,
+            "template_id": template_id,
+            "rationale": rationale,
+            "execution_spec": spec,
+            "specification_sha256": spec_sha,
+        })
+    return catalogue
+
+
+def _training_rankings(training: list[dict[str, Any]]) -> dict[str, list[dict[str, Any]]]:
+    """Calculate the exact fixed-catalogue scores with one pass over the prefix."""
+    counts = [0] * 61
+    parity_counts = [0, 0]
+    final_digit_counts = [0] * 10
+    mod5_counts = [0] * 5
+    masks = []
+
+    for row in training:
+        mask = 0
+        for number in row["numbers"]:
+            counts[number] += 1
+            parity_counts[number % 2] += 1
+            final_digit_counts[number % 10] += 1
+            mod5_counts[number % 5] += 1
+            mask |= 1 << (number - 1)
+        masks.append(mask)
+
+    abc_counts = {
+        "abc_persistent_membership": [0] * 61,
+        "abc_disappearing_membership": [0] * 61,
+        "abc_new_persistent_membership": [0] * 61,
+        "abc_reappearance_membership": [0] * 61,
+    }
+    candidate_mask = (1 << 60) - 1
+    for index in range(2, len(masks)):
+        a, b, c = masks[index - 2:index + 1]
+        patterns = (
+            ("abc_persistent_membership", a & b & c),
+            ("abc_disappearing_membership", a & b & (candidate_mask ^ c)),
+            ("abc_new_persistent_membership", (candidate_mask ^ a) & b & c),
+            ("abc_reappearance_membership", a & (candidate_mask ^ b) & c),
+        )
+        for template_id, bits_value in patterns:
+            bits = bits_value
+            while bits:
+                lowest = bits & -bits
+                number = lowest.bit_length()
+                abc_counts[template_id][number] += 1
+                bits ^= lowest
+
+    recent_exact: dict[int, list[int]] = {}
+    recent_mod5: dict[int, list[int]] = {}
+    for window in (5, 10, 20):
+        exact = [0] * 61
+        residues = [0] * 5
+        for row in training[-window:]:
+            for number in row["numbers"]:
+                exact[number] += 1
+                residues[number % 5] += 1
+        recent_exact[window] = exact
+        recent_mod5[window] = residues
+
+    vectors: dict[str, list[int]] = dict(abc_counts)
+    vectors["at_exact_historical_frequency"] = counts
+    vectors["at_same_parity"] = [parity_counts[number % 2] for number in range(61)]
+    vectors["at_same_final_digit"] = [final_digit_counts[number % 10] for number in range(61)]
+    for window in (5, 10, 20):
+        vectors["at_recent_exact_frequency_" + str(window)] = recent_exact[window]
+        vectors["mod5_recent_same_residue_frequency_" + str(window)] = [
+            recent_mod5[window][number % 5] for number in range(61)
+        ]
+    for radius in (1, 2):
+        vectors["at_neighbourhood_radius_" + str(radius)] = [
+            sum(counts[max(1, number - radius):min(60, number + radius) + 1])
+            for number in range(61)
+        ]
+    vectors["mod5_same_residue_frequency"] = [
+        mod5_counts[number % 5] for number in range(61)
+    ]
+
+    return {
+        template_id: sorted(
+            (
+                {"number": number, "score": vector[number]}
+                for number in range(1, 61)
+            ),
+            key=lambda item: (-item["score"], item["number"]),
+        )
+        for template_id, vector in vectors.items()
+    }
+
+
 def evaluate_full_history(
     pre_target_history: list[dict[str, Any]],
     *,
@@ -98,41 +200,34 @@ def evaluate_full_history(
     if fold_count < 2:
         raise ChronologicalWalkForwardError("Not enough historical test dates for chronological CV.")
 
+    catalogue = _validated_catalogue()
     scores_by_template: dict[str, dict[str, Any]] = {}
     test_schedule: list[dict[str, Any]] = []
 
     for index in range(MIN_TRAIN_DRAWS, len(checked)):
         training = checked[:index]
         target = checked[index]
-        # The generator sees the entire prefix strictly before this target.
-        candidates = discovery.generate_hypotheses(
-            training, include_training_rankings=True
-        )
+        # The fast counter is equivalent to the existing safe DSL for each
+        # explicitly catalogued expression; parity is regression-tested.
+        rankings = _training_rankings(training)
         tested_candidate_count = 0
-        for candidate in candidates:
+        for candidate in catalogue:
             template_id = candidate["template_id"]
-            ranking = candidate.get("training_ranking")
+            ranking = rankings.get(template_id)
             if not isinstance(ranking, list) or len(ranking) != 60:
-                raise ChronologicalWalkForwardError("Training-only ranking is missing or incomplete.")
-            ranked_values = [item.get("number") for item in ranking]
-            if sorted(ranked_values) != list(range(1, 61)):
-                raise ChronologicalWalkForwardError("Training-only ranking does not cover 1..60 exactly.")
+                raise ChronologicalWalkForwardError("A fixed catalogue ranking is missing or incomplete.")
+            scores = [item["score"] for item in ranking]
+            if len(set(scores)) < 2 or max(scores) <= min(scores):
+                continue
+
             selected = {item["number"] for item in ranking[:6]}
             hit_count = len(selected.intersection(target["numbers"]))
-
             summary = scores_by_template.setdefault(template_id, {
                 "template_id": template_id,
                 "family": candidate["family"],
                 "specification_sha256": candidate["specification_sha256"],
                 "records": [],
             })
-            if (
-                summary["family"] != candidate["family"]
-                or summary["specification_sha256"] != candidate["specification_sha256"]
-            ):
-                raise ChronologicalWalkForwardError(
-                    "A fixed catalogue template changed its specification during replay."
-                )
             summary["records"].append({
                 "test_date": target["date"],
                 "hit_count": hit_count,
@@ -231,7 +326,6 @@ def evaluate_full_history(
             "predictive mechanism."
         ),
     }
-
 
 def run_archive(archive_path: str | Path, report_path: str | Path, *, folds: int = DEFAULT_FOLDS) -> dict[str, Any]:
     """Load the canonical archive, isolate the latest target, and write the safe summary."""
