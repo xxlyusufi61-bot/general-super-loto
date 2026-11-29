@@ -174,7 +174,7 @@ def evaluate_full_history(
     active_target_date: str,
     folds: int = DEFAULT_FOLDS,
 ) -> dict[str, Any]:
-    """Replay every eligible historical target in chronological expanding-window order."""
+    """Replay all history chronologically, with fold-start and active-target discovery."""
     target_date = _canonical_day(active_target_date, "active_target_date")
     if type(folds) is not int or folds < 2:
         raise ChronologicalWalkForwardError("At least two chronological CV folds are required.")
@@ -200,44 +200,95 @@ def evaluate_full_history(
         raise ChronologicalWalkForwardError("The active target or a future row entered walk-forward history.")
     if len(checked) <= MIN_TRAIN_DRAWS:
         raise ChronologicalWalkForwardError("History is too short for the initial training window.")
-    test_rows = checked[MIN_TRAIN_DRAWS:]
-    fold_count = min(folds, len(test_rows))
+
+    test_count = len(checked) - MIN_TRAIN_DRAWS
+    fold_count = min(folds, test_count)
     if fold_count < 2:
         raise ChronologicalWalkForwardError("Not enough historical test dates for chronological CV.")
 
     catalogue = _validated_catalogue()
+    template_by_id = {item["template_id"]: item for item in catalogue}
+    test_dates = [row["date"] for row in checked[MIN_TRAIN_DRAWS:]]
+    base_size, extra = divmod(test_count, fold_count)
+
+    # Freeze candidate eligibility from each fold's earlier prefix. Inside the
+    # fold, rankings can use only the prefix before the current test draw.
+    fold_boundaries: list[tuple[int, int]] = []
+    fold_reports: list[dict[str, Any]] = []
+    fold_eligible_templates: list[set[str]] = []
+    fold_index_by_history_index: dict[int, int] = {}
+    cursor = 0
+    for fold_index in range(fold_count):
+        size = base_size + (1 if fold_index < extra else 0)
+        end = cursor + size
+        absolute_start = MIN_TRAIN_DRAWS + cursor
+        fold_training = checked[:absolute_start]
+        fold_start_rankings = _training_rankings(fold_training)
+        eligible = set()
+        for item in catalogue:
+            scores = [entry["score"] for entry in fold_start_rankings[item["template_id"]]]
+            if len(set(scores)) >= 2 and max(scores) > min(scores):
+                eligible.add(item["template_id"])
+        fold_eligible_templates.append(eligible)
+        fold_boundaries.append((cursor, end))
+        for relative_index in range(cursor, end):
+            fold_index_by_history_index[MIN_TRAIN_DRAWS + relative_index] = fold_index
+        fold_reports.append({
+            "fold": fold_index + 1,
+            "training_draw_count": len(fold_training),
+            "training_start_date": fold_training[0]["date"],
+            "training_end_date": fold_training[-1]["date"],
+            "validation_draw_count": size,
+            "validation_start_date": test_dates[cursor],
+            "validation_end_date": test_dates[end - 1],
+            "candidate_count": len(eligible),
+        })
+        cursor = end
+
     scores_by_template: dict[str, dict[str, Any]] = {}
+    cv_scores_by_template: dict[str, list[list[dict[str, Any]]]] = {
+        item["template_id"]: [[] for _ in range(fold_count)]
+        for item in catalogue
+    }
     test_schedule: list[dict[str, Any]] = []
 
     for index in range(MIN_TRAIN_DRAWS, len(checked)):
         training = checked[:index]
         target = checked[index]
-        # The fast counter is equivalent to the existing safe DSL for each
-        # explicitly catalogued expression; parity is regression-tested.
         rankings = _training_rankings(training)
+        fold_index = fold_index_by_history_index[index]
+        fold_eligible = fold_eligible_templates[fold_index]
         tested_candidate_count = 0
+
         for candidate in catalogue:
             template_id = candidate["template_id"]
             ranking = rankings.get(template_id)
             if not isinstance(ranking, list) or len(ranking) != 60:
                 raise ChronologicalWalkForwardError("A fixed catalogue ranking is missing or incomplete.")
             scores = [item["score"] for item in ranking]
-            if len(set(scores)) < 2 or max(scores) <= min(scores):
-                continue
-
             selected = {item["number"] for item in ranking[:6]}
             hit_count = len(selected.intersection(target["numbers"]))
-            summary = scores_by_template.setdefault(template_id, {
-                "template_id": template_id,
-                "family": candidate["family"],
-                "specification_sha256": candidate["specification_sha256"],
-                "records": [],
-            })
-            summary["records"].append({
-                "test_date": target["date"],
-                "hit_count": hit_count,
-            })
-            tested_candidate_count += 1
+
+            # Main walk-forward applies the existing training-only variation screen at each date.
+            if len(set(scores)) >= 2 and max(scores) > min(scores):
+                summary = scores_by_template.setdefault(template_id, {
+                    "template_id": template_id,
+                    "family": candidate["family"],
+                    "specification_sha256": candidate["specification_sha256"],
+                    "records": [],
+                })
+                summary["records"].append({
+                    "test_date": target["date"],
+                    "hit_count": hit_count,
+                })
+                tested_candidate_count += 1
+
+            # Blocked CV keeps this fold's candidate set fixed after the pre-fold screen.
+            if template_id in fold_eligible:
+                cv_scores_by_template[template_id][fold_index].append({
+                    "test_date": target["date"],
+                    "hit_count": hit_count,
+                })
 
         test_schedule.append({
             "test_date": target["date"],
@@ -245,43 +296,35 @@ def evaluate_full_history(
             "training_start_date": training[0]["date"],
             "training_end_date": training[-1]["date"],
             "candidate_count": tested_candidate_count,
+            "cv_fold": fold_index + 1,
         })
-
-    dates = [item["test_date"] for item in test_schedule]
-    base_size, extra = divmod(len(dates), fold_count)
-    fold_boundaries: list[tuple[int, int]] = []
-    fold_reports = []
-    cursor = 0
-    for fold_index in range(fold_count):
-        size = base_size + (1 if fold_index < extra else 0)
-        end = cursor + size
-        fold_boundaries.append((cursor, end))
-        fold_reports.append({
-            "fold": fold_index + 1,
-            "validation_start_date": dates[cursor],
-            "validation_end_date": dates[end - 1],
-            "validation_draw_count": size,
-        })
-        cursor = end
 
     candidate_reports = []
-    for template_id in sorted(scores_by_template):
-        item = scores_by_template[template_id]
-        records = item["records"]
+    included_templates = set(scores_by_template)
+    included_templates.update(
+        template_id
+        for template_id, fold_values in cv_scores_by_template.items()
+        if any(fold_values)
+    )
+    for template_id in sorted(included_templates):
+        historical = scores_by_template.get(template_id)
+        records = historical["records"] if historical else []
         candidate_folds = []
         for fold_index, (begin, end) in enumerate(fold_boundaries):
-            fold_dates = set(dates[begin:end])
-            in_fold = [record for record in records if record["test_date"] in fold_dates]
+            fold_records = cv_scores_by_template[template_id][fold_index]
             candidate_folds.append({
                 "fold": fold_index + 1,
-                "validation_start_date": dates[begin],
-                "validation_end_date": dates[end - 1],
-                **_score_summary(in_fold),
+                "candidate_screened_on_fold_training_prefix": (
+                    template_id in fold_eligible_templates[fold_index]
+                ),
+                "validation_start_date": test_dates[begin],
+                "validation_end_date": test_dates[end - 1],
+                **_score_summary(fold_records),
             })
         candidate_reports.append({
             "template_id": template_id,
-            "family": item["family"],
-            "specification_sha256": item["specification_sha256"],
+            "family": template_by_id[template_id]["family"],
+            "specification_sha256": template_by_id[template_id]["specification_sha256"],
             "uniform_random_expected_hits_out_of_6": 0.6,
             **_score_summary(records),
             "time_ordered_cross_validation": candidate_folds,
@@ -289,20 +332,18 @@ def evaluate_full_history(
             "candidate_promoted": False,
         })
 
-    # The active target's discovery pass uses the complete pre-target history.
-    # The target row itself is deliberately absent from this call and report.
+    # The active target's discovery pass uses every pre-target draw. No active
+    # target row or number is made available to this final discovery step.
     active_rankings = _training_rankings(checked)
     active_candidates = []
     for candidate in catalogue:
-        template_id = candidate["template_id"]
-        ranking = active_rankings[template_id]
-        values = [item["score"] for item in ranking]
+        values = [item["score"] for item in active_rankings[candidate["template_id"]]]
         distinct_score_values = len(set(values))
         score_range = max(values) - min(values)
         if distinct_score_values < 2 or score_range <= 0:
             continue
         active_candidates.append({
-            "template_id": template_id,
+            "template_id": candidate["template_id"],
             "family": candidate["family"],
             "specification_sha256": candidate["specification_sha256"],
             "training_draw_count": len(checked),
@@ -370,21 +411,25 @@ def evaluate_full_history(
         "current_target_numbers_exposed": False,
         "target_or_future_rows_used": False,
         "time_ordered_cross_validation": {
-            "protocol": "contiguous chronological folds over the same expanding-window test dates",
+            "protocol": (
+                "blocked chronological CV; candidate membership is screened on each fold's earlier "
+                "training prefix and frozen within that fold; rankings update only with earlier observed draws"
+            ),
             "folds": fold_reports,
             "evaluated_draw_count": len(test_schedule),
             "independent_confirmation": False,
             "interpretation": (
-                "Fold summaries reuse the same chronological walk-forward test results; "
-                "they are not a second independent confirmation."
+                "Each CV fold freezes candidate eligibility using only its pre-fold training prefix. "
+                "Within a fold, rankings may use earlier observed validation draws for later test dates. "
+                "The same archive supports the walk-forward and CV reports; these are not independent confirmation."
             ),
         },
         "interpretation": (
             "Each historical draw after the initial training window was tested once using the full "
             "chronological prefix strictly before it. After testing, that draw is available to later "
-            "training prefixes. The first 40 draws form the initial training window. The active target "
-            "was excluded entirely. Results are exploratory historical evidence, not proof of a "
-            "predictive mechanism."
+            "training prefixes. A separate final discovery pass uses every pre-target draw for the active "
+            "target. The first 40 draws form the initial training window. The active target was excluded "
+            "entirely. Results are exploratory historical evidence, not proof of a predictive mechanism."
         ),
     }
 

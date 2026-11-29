@@ -413,7 +413,7 @@ def _validate_offline_candidate(candidate, training_count, development_count):
 def format_chronological_walkforward_messages(
     report, run_url="", branch="general-automation-state", title="Tam arşiv kronolojik Walk-Forward"
 ):
-    """Validate and format complete walk-forward, active-target discovery, and baseline results."""
+    """Validate and format complete walk-forward, blocked CV, active discovery, and baselines."""
     if (
         not isinstance(report, dict)
         or report.get("status") != "COMPLETED_FULL_HISTORY_CHRONOLOGICAL_WALK_FORWARD"
@@ -485,6 +485,7 @@ def format_chronological_walkforward_messages(
         or not isinstance(baseline_cv, dict)
         or baseline_cv.get("evaluated_draws") != test_count
         or baseline_cv.get("random_uniform_expected_hits_out_of_6") != 0.6
+        or not isinstance(baseline_cv.get("baselines"), dict)
     ):
         raise ValueError("Chronological walk-forward counts or discovery/baseline metadata are invalid.")
 
@@ -516,6 +517,8 @@ def format_chronological_walkforward_messages(
             or (index > 0 and item.get("training_end_date") != previous_test_date.isoformat())
             or type(item.get("candidate_count")) is not int
             or item["candidate_count"] < 0
+            or type(item.get("cv_fold")) is not int
+            or not 1 <= item["cv_fold"] <= len(cv.get("folds", []))
         ):
             raise ValueError("Chronological test schedule failed its expanding-prefix checks.")
         previous_test_date = test_day
@@ -529,6 +532,8 @@ def format_chronological_walkforward_messages(
             not isinstance(item, dict)
             or type(item.get("validation_draw_count")) is not int
             or item["validation_draw_count"] < 1
+            or type(item.get("candidate_count")) is not int
+            or item["candidate_count"] < 0
             for item in folds
         )
     ):
@@ -536,6 +541,7 @@ def format_chronological_walkforward_messages(
 
     candidate_by_id = {}
     for item in candidates:
+        cv_items = item.get("time_ordered_cross_validation") if isinstance(item, dict) else None
         if (
             not isinstance(item, dict)
             or not isinstance(item.get("template_id"), str)
@@ -545,6 +551,8 @@ def format_chronological_walkforward_messages(
             or type(item.get("mean_hits_out_of_6")) not in {int, float}
             or not math.isfinite(float(item["mean_hits_out_of_6"]))
             or not 0 <= item["mean_hits_out_of_6"] <= 6
+            or not isinstance(cv_items, list)
+            or len(cv_items) != len(folds)
         ):
             raise ValueError("Chronological candidate summary is malformed.")
         if item["template_id"] in candidate_by_id:
@@ -574,16 +582,21 @@ def format_chronological_walkforward_messages(
 
     baseline_methods = ("frequency_top6", "frequency_bottom6", "adjacent_draw_overlap")
     baseline_lines = []
+    baseline_cv_lines = []
     for name in baseline_methods:
-        item = baseline["baselines"].get(name)
-        if (
-            not isinstance(item, dict)
-            or item.get("evaluated_draws") != test_count
-            or type(item.get("mean_hits_out_of_6")) not in {int, float}
-            or not math.isfinite(float(item["mean_hits_out_of_6"]))
+        for source, output, title_text in (
+            (baseline["baselines"], baseline_lines, "walk-forward"),
+            (baseline_cv["baselines"], baseline_cv_lines, "blocked CV"),
         ):
-            raise ValueError("Baseline walk-forward results are incomplete.")
-        baseline_lines.append(f"- {name}: {item['mean_hits_out_of_6']:.3f}/6")
+            item = source.get(name)
+            if (
+                not isinstance(item, dict)
+                or item.get("evaluated_draws") != test_count
+                or type(item.get("mean_hits_out_of_6")) not in {int, float}
+                or not math.isfinite(float(item["mean_hits_out_of_6"]))
+            ):
+                raise ValueError("Baseline " + title_text + " results are incomplete.")
+            output.append(f"- {name}: {item['mean_hits_out_of_6']:.3f}/6")
 
     candidate_lines = []
     for template_id in sorted(set(candidate_by_id) | set(active_by_id)):
@@ -596,6 +609,24 @@ def format_chronological_walkforward_messages(
                 f"{historical['mean_hits_out_of_6']:.3f}/6, "
                 f"{historical['evaluated_draw_count']} test"
             )
+            cv_values = []
+            for fold_item in historical["time_ordered_cross_validation"]:
+                if (
+                    not isinstance(fold_item, dict)
+                    or type(fold_item.get("evaluated_draw_count")) is not int
+                    or fold_item["evaluated_draw_count"] < 0
+                ):
+                    raise ValueError("Chronological candidate CV fold is malformed.")
+                mean = fold_item.get("mean_hits_out_of_6")
+                if fold_item["evaluated_draw_count"] == 0:
+                    if mean is not None:
+                        raise ValueError("Empty candidate CV fold contains a score.")
+                    cv_values.append("-")
+                else:
+                    if type(mean) not in {int, float} or not math.isfinite(float(mean)):
+                        raise ValueError("Candidate CV fold metric is invalid.")
+                    cv_values.append(f"{mean:.2f}")
+            result_text += "; CV=" + "/".join(cv_values)
         else:
             result_text = "historical walk-forward result unavailable"
         active_text = "active-target discovery" if active else "not eligible in final training prefix"
@@ -624,9 +655,14 @@ def format_chronological_walkforward_messages(
         "Walk-forward karşılaştırma baselineleri:",
         *baseline_lines,
         f"Teorik rastgele referans: {baseline_cv['random_uniform_expected_hits_out_of_6']:.3f}/6",
-        "Formül şablonlarının tarihsel sonuçları:",
+        "Bloklu kronolojik CV baselineleri:",
+        *baseline_cv_lines,
+        "Formül şablonlarının tarihsel sonuçları (CV bloklarıyla):",
         *candidate_lines,
-        f"Zaman sıralı CV: {len(folds)} blok; aynı walk-forward testlerinin kronolojik özeti, bağımsız ikinci doğrulama değil.",
+        (
+            f"Aday CV: {len(folds)} kronolojik blok; her blokta aday uygunluğu yalnızca blok öncesi "
+            "eğitimle belirlendi. Bloklar aynı arşivden gelir, bağımsız ikinci doğrulama değildir."
+        ),
         "Otomatik formül seçimi/terfisi: YOK. Sonuçlar keşif amaçlıdır; başarı garantisi değildir.",
     ]
     if run_url:

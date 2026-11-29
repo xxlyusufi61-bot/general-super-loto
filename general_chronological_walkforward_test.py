@@ -55,6 +55,17 @@ class FullHistoryChronologicalWalkForwardTests(unittest.TestCase):
         )
         self.assertFalse(report["time_ordered_cross_validation"]["independent_confirmation"])
         self.assertTrue(report["candidate_summaries"])
+        folds = report["time_ordered_cross_validation"]["folds"]
+        self.assertEqual(len(folds), 5)
+        self.assertEqual(
+            sum(item["validation_draw_count"] for item in folds),
+            report["evaluated_historical_draws"],
+        )
+        self.assertTrue(all(item["candidate_count"] >= 0 for item in folds))
+        for candidate in report["candidate_summaries"]:
+            self.assertEqual(
+                len(candidate["time_ordered_cross_validation"]), len(folds)
+            )
 
         self.assertEqual(report["active_target_discovery"]["training_draw_count"], len(rows))
         self.assertEqual(report["active_target_discovery"]["training_start_date"], rows[0]["date"])
@@ -146,6 +157,8 @@ class FullHistoryChronologicalWalkForwardTests(unittest.TestCase):
         self.assertIn("mod5_same_residue_frequency", rendered)
         self.assertIn("mod5_recent_same_residue_frequency_20", rendered)
         self.assertIn("frequency_top6", rendered)
+        self.assertIn("Bloklu kronolojik CV baselineleri:", rendered)
+        self.assertIn("CV=", rendered)
         self.assertNotIn("predicted number", rendered.lower())
         self.assertNotIn('"numbers"', json.dumps(report))
 

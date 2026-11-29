@@ -8,6 +8,7 @@ name: GENERAL Offline Discovery CI
       - "general_offline_hypothesis_discovery_test.py"
       - "general_chronological_walkforward.py"
       - "general_chronological_walkforward_test.py"
+      - "general_walkforward.py"
       - "general_method_registry.json"
       - "general_method_registry_test.py"
       - "general_hypothesis_execution.py"
@@ -49,6 +50,7 @@ name: GENERAL Offline Discovery CI
       - "general_offline_hypothesis_discovery_test.py"
       - "general_chronological_walkforward.py"
       - "general_chronological_walkforward_test.py"
+      - "general_walkforward.py"
       - "general_method_registry.json"
       - "general_method_registry_test.py"
       - "general_hypothesis_execution.py"
@@ -106,6 +108,7 @@ jobs:
             general_offline_hypothesis_discovery_test.py \
             general_chronological_walkforward.py \
             general_chronological_walkforward_test.py \
+            general_walkforward.py \
             general_method_registry_test.py \
             general_hypothesis_execution.py \
             general_hypothesis_proposals.py \
