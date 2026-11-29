@@ -409,6 +409,269 @@ def _validate_offline_candidate(candidate, training_count, development_count):
     }
 
 
+
+def format_chronological_walkforward_messages(
+    report, run_url="", branch="general-automation-state", title="Tam arşiv kronolojik Walk-Forward"
+):
+    """Validate and format complete walk-forward, blocked CV, active discovery, and baselines."""
+    if (
+        not isinstance(report, dict)
+        or report.get("status") != "COMPLETED_FULL_HISTORY_CHRONOLOGICAL_WALK_FORWARD"
+        or report.get("current_target_excluded_from_scoring") is not True
+        or report.get("current_target_numbers_used_for_scoring") is not False
+        or report.get("current_target_numbers_exposed") is not False
+        or report.get("target_or_future_rows_used") is not False
+        or report.get("candidate_selection") != "NONE"
+        or report.get("automatic_candidate_selection") is not False
+        or report.get("all_pre_target_dates_accounted_for") is not True
+    ):
+        raise ValueError("Chronological walk-forward report failed its isolation, coverage, or selection guards.")
+
+    target = report.get("active_target_date")
+    history_start = report.get("history_start_date")
+    history_end = report.get("history_end_date")
+    try:
+        target_day = date.fromisoformat(target)
+        start_day = date.fromisoformat(history_start)
+        end_day = date.fromisoformat(history_end)
+    except (TypeError, ValueError):
+        raise ValueError("Chronological walk-forward dates are invalid.") from None
+    if (
+        target_day.isoformat() != target
+        or start_day.isoformat() != history_start
+        or end_day.isoformat() != history_end
+        or history_start != "2020-08-02"
+        or end_day >= target_day
+    ):
+        raise ValueError("Chronological walk-forward does not cover the canonical pre-target date range.")
+
+    history_count = report.get("pre_target_history_records")
+    test_count = report.get("evaluated_historical_draws")
+    initial = report.get("initial_training_draws")
+    candidates = report.get("candidate_summaries")
+    cv = report.get("time_ordered_cross_validation")
+    schedule = report.get("test_schedule")
+    active_discovery = report.get("active_target_discovery")
+    baseline = report.get("baseline_walk_forward")
+    baseline_cv = report.get("baseline_time_ordered_cross_validation")
+    candidate_count = report.get("candidate_count")
+    if (
+        type(history_count) is not int or history_count < 41
+        or type(test_count) is not int or test_count < 1
+        or type(initial) is not int or initial != 40
+        or initial + test_count != history_count
+        or not isinstance(candidates, list)
+        or type(candidate_count) is not int or candidate_count != len(candidates)
+        or not isinstance(schedule, list) or len(schedule) != test_count
+        or not isinstance(cv, dict)
+        or cv.get("independent_confirmation") is not False
+        or cv.get("evaluated_draw_count") != test_count
+        or not isinstance(active_discovery, dict)
+        or active_discovery.get("status") != "COMPLETED_EXPLORATORY_ONLY"
+        or active_discovery.get("training_draw_count") != history_count
+        or active_discovery.get("training_start_date") != history_start
+        or active_discovery.get("training_end_date") != history_end
+        or active_discovery.get("target_numbers_used") is not False
+        or active_discovery.get("target_or_future_rows_used") is not False
+        or active_discovery.get("candidate_selection") != "NONE"
+        or active_discovery.get("automatic_candidate_selection") is not False
+        or not isinstance(active_discovery.get("candidates"), list)
+        or active_discovery.get("candidate_count") != len(active_discovery["candidates"])
+        or not isinstance(baseline, dict)
+        or baseline.get("evaluated_draws") != test_count
+        or baseline.get("first_test_date") != report.get("first_test_date")
+        or baseline.get("last_test_date") != report.get("last_test_date")
+        or not isinstance(baseline.get("baselines"), dict)
+        or not isinstance(baseline_cv, dict)
+        or baseline_cv.get("evaluated_draws") != test_count
+        or baseline_cv.get("random_uniform_expected_hits_out_of_6") != 0.6
+        or not isinstance(baseline_cv.get("baselines"), dict)
+    ):
+        raise ValueError("Chronological walk-forward counts or discovery/baseline metadata are invalid.")
+
+    if (
+        schedule[0].get("test_date") != report.get("first_test_date")
+        or schedule[-1].get("test_date") != report.get("last_test_date")
+        or schedule[-1].get("test_date") != history_end
+    ):
+        raise ValueError("Chronological test schedule does not match its reported endpoints.")
+    previous_test_date = None
+    for index, item in enumerate(schedule):
+        if not isinstance(item, dict):
+            raise ValueError("Chronological test schedule contains a malformed row.")
+        try:
+            test_day = date.fromisoformat(item.get("test_date"))
+            training_end = date.fromisoformat(item.get("training_end_date"))
+            training_start = date.fromisoformat(item.get("training_start_date"))
+        except (TypeError, ValueError):
+            raise ValueError("Chronological test schedule contains an invalid date.") from None
+        if (
+            test_day.isoformat() != item["test_date"]
+            or training_end.isoformat() != item["training_end_date"]
+            or training_start.isoformat() != item["training_start_date"]
+            or item.get("training_draw_count") != initial + index
+            or item.get("training_start_date") != history_start
+            or training_end >= test_day
+            or test_day >= target_day
+            or (previous_test_date is not None and test_day <= previous_test_date)
+            or (index > 0 and item.get("training_end_date") != previous_test_date.isoformat())
+            or type(item.get("candidate_count")) is not int
+            or item["candidate_count"] < 0
+            or type(item.get("cv_fold")) is not int
+            or not 1 <= item["cv_fold"] <= len(cv.get("folds", []))
+        ):
+            raise ValueError("Chronological test schedule failed its expanding-prefix checks.")
+        previous_test_date = test_day
+
+    folds = cv.get("folds")
+    if not isinstance(folds, list) or len(folds) < 2:
+        raise ValueError("Chronological CV fold summary is missing.")
+    if (
+        sum(item.get("validation_draw_count", 0) for item in folds if isinstance(item, dict)) != test_count
+        or any(
+            not isinstance(item, dict)
+            or type(item.get("validation_draw_count")) is not int
+            or item["validation_draw_count"] < 1
+            or type(item.get("candidate_count")) is not int
+            or item["candidate_count"] < 0
+            for item in folds
+        )
+    ):
+        raise ValueError("Chronological CV folds do not cover all walk-forward test draws.")
+
+    candidate_by_id = {}
+    for item in candidates:
+        cv_items = item.get("time_ordered_cross_validation") if isinstance(item, dict) else None
+        if (
+            not isinstance(item, dict)
+            or not isinstance(item.get("template_id"), str)
+            or not isinstance(item.get("family"), str)
+            or type(item.get("evaluated_draw_count")) is not int
+            or not 1 <= item["evaluated_draw_count"] <= test_count
+            or type(item.get("mean_hits_out_of_6")) not in {int, float}
+            or not math.isfinite(float(item["mean_hits_out_of_6"]))
+            or not 0 <= item["mean_hits_out_of_6"] <= 6
+            or not isinstance(cv_items, list)
+            or len(cv_items) != len(folds)
+        ):
+            raise ValueError("Chronological candidate summary is malformed.")
+        if item["template_id"] in candidate_by_id:
+            raise ValueError("Chronological candidate summary contains duplicate templates.")
+        candidate_by_id[item["template_id"]] = item
+
+    active_candidates = active_discovery["candidates"]
+    active_by_id = {}
+    for item in active_candidates:
+        if (
+            not isinstance(item, dict)
+            or not isinstance(item.get("template_id"), str)
+            or not isinstance(item.get("family"), str)
+            or item.get("training_draw_count") != history_count
+            or item.get("validation_data_used") is not False
+            or item.get("target_data_used") is not False
+            or type(item.get("distinct_score_values")) is not int
+            or not 2 <= item["distinct_score_values"] <= 60
+            or type(item.get("score_range")) not in {int, float}
+            or not math.isfinite(float(item["score_range"]))
+            or item["score_range"] <= 0
+        ):
+            raise ValueError("Active-target discovery candidate is malformed.")
+        if item["template_id"] in active_by_id:
+            raise ValueError("Active-target discovery contains duplicate templates.")
+        active_by_id[item["template_id"]] = item
+
+    baseline_methods = ("frequency_top6", "frequency_bottom6", "adjacent_draw_overlap")
+    baseline_lines = []
+    baseline_cv_lines = []
+    for name in baseline_methods:
+        for source, output, title_text in (
+            (baseline["baselines"], baseline_lines, "walk-forward"),
+            (baseline_cv["baselines"], baseline_cv_lines, "blocked CV"),
+        ):
+            item = source.get(name)
+            if (
+                not isinstance(item, dict)
+                or item.get("evaluated_draws") != test_count
+                or type(item.get("mean_hits_out_of_6")) not in {int, float}
+                or not math.isfinite(float(item["mean_hits_out_of_6"]))
+            ):
+                raise ValueError("Baseline " + title_text + " results are incomplete.")
+            output.append(f"- {name}: {item['mean_hits_out_of_6']:.3f}/6")
+
+    candidate_lines = []
+    for template_id in sorted(set(candidate_by_id) | set(active_by_id)):
+        historical = candidate_by_id.get(template_id)
+        active = active_by_id.get(template_id)
+        source = historical or active
+        family = source["family"]
+        if historical:
+            result_text = (
+                f"{historical['mean_hits_out_of_6']:.3f}/6, "
+                f"{historical['evaluated_draw_count']} test"
+            )
+            cv_values = []
+            for fold_item in historical["time_ordered_cross_validation"]:
+                if (
+                    not isinstance(fold_item, dict)
+                    or type(fold_item.get("evaluated_draw_count")) is not int
+                    or fold_item["evaluated_draw_count"] < 0
+                ):
+                    raise ValueError("Chronological candidate CV fold is malformed.")
+                mean = fold_item.get("mean_hits_out_of_6")
+                if fold_item["evaluated_draw_count"] == 0:
+                    if mean is not None:
+                        raise ValueError("Empty candidate CV fold contains a score.")
+                    cv_values.append("-")
+                else:
+                    if type(mean) not in {int, float} or not math.isfinite(float(mean)):
+                        raise ValueError("Candidate CV fold metric is invalid.")
+                    cv_values.append(f"{mean:.2f}")
+            result_text += "; CV=" + "/".join(cv_values)
+        else:
+            result_text = "historical walk-forward result unavailable"
+        active_text = "active-target discovery" if active else "not eligible in final training prefix"
+        candidate_lines.append(f"- {family} / {template_id}: {result_text}; {active_text}")
+
+    if (
+        type(active_discovery.get("candidate_count")) is not int
+        or active_discovery["candidate_count"] != len(active_candidates)
+    ):
+        raise ValueError("Active-target candidate count is inconsistent.")
+
+    lines = [
+        f"✅ GENERAL: {title}",
+        f"Aktif hedef: {target}",
+        "Hedef izolasyonu: BAŞARILI",
+        f"Hedef öncesi arşiv: {history_count} çekiliş ({history_start} → {history_end})",
+        f"İlk eğitim penceresi: {initial} çekiliş",
+        f"Tarih bazlı test sayısı: {test_count}",
+        f"Test aralığı: {report.get('first_test_date')} → {report.get('last_test_date')}",
+        (
+            f"Aktif hedef için son keşif: {len(active_candidates)} aday, "
+            f"{history_count} geçmiş çekiliş kullanıldı; hedef sayıları kullanılmadı."
+        ),
+        f"Tarihsel olarak test edilen formül şablonu: {len(candidate_by_id)}",
+        "Tarih başına eğitim yalnızca o tarihten önceki tüm çekilişleri içerir.",
+        "Walk-forward karşılaştırma baselineleri:",
+        *baseline_lines,
+        f"Teorik rastgele referans: {baseline_cv['random_uniform_expected_hits_out_of_6']:.3f}/6",
+        "Bloklu kronolojik CV baselineleri:",
+        *baseline_cv_lines,
+        "Formül şablonlarının tarihsel sonuçları (CV bloklarıyla):",
+        *candidate_lines,
+        (
+            f"Aday CV: {len(folds)} kronolojik blok; her blokta aday uygunluğu yalnızca blok öncesi "
+            "eğitimle belirlendi. Bloklar aynı arşivden gelir, bağımsız ikinci doğrulama değildir."
+        ),
+        "Otomatik formül seçimi/terfisi: YOK. Sonuçlar keşif amaçlıdır; başarı garantisi değildir.",
+    ]
+    if run_url:
+        lines.append("GitHub: " + run_url)
+    message = "\n".join(lines)
+    if len(message) > 3900:
+        raise ValueError("Chronological Telegram summary exceeds the safe single-message limit.")
+    return [message]
+
 def format_offline_research_messages(report, run_url="", branch="general-automation-state", title="Çevrimdışı matematiksel keşif"):
     """Format offline GENERAL discoveries without exposing draw or predicted-number values."""
     if not isinstance(report, dict) or report.get("status") != "COMPLETED_EXPLORATORY_ONLY":
@@ -637,7 +900,7 @@ def main():
     parser.add_argument("--status", required=True)
     parser.add_argument("--run-url", default="")
     parser.add_argument("--branch", default="")
-    parser.add_argument("--kind", choices=["status", "candidates", "walkforward", "research", "offline"], default="status")
+    parser.add_argument("--kind", choices=["status", "candidates", "walkforward", "research", "offline", "chronological"], default="status")
     parser.add_argument("--report-log")
     parser.add_argument(
         "--non-blocking-delivery",
@@ -649,18 +912,20 @@ def main():
     )
     args = parser.parse_args()
     if args.non_blocking_delivery and not (
-        args.kind == "offline" and args.status.lower() == "success"
+        args.kind in {"offline", "chronological"} and args.status.lower() == "success"
     ):
         parser.error(
-            "--non-blocking-delivery is only valid with --kind offline and --status success."
+            "--non-blocking-delivery is only valid with --kind offline and --status success; chronological delivery is also permitted."
         )
     report = read_report(args.report_log)
-    if args.status.lower() == "success" and args.kind in ("candidates", "walkforward", "research", "offline") and report is None:
+    if args.status.lower() == "success" and args.kind in ("candidates", "walkforward", "research", "offline", "chronological") and report is None:
         raise SystemExit("Telegram raporu gönderilemedi: toplu değerlendirme raporu okunamadı.")
     if args.kind == "research" and args.status.lower() == "success":
         messages = format_research_messages(report, args.run_url, args.branch, args.title)
     elif args.kind == "offline" and args.status.lower() == "success":
         messages = format_offline_research_messages(report, args.run_url, args.branch, args.title)
+    elif args.kind == "chronological" and args.status.lower() == "success":
+        messages = format_chronological_walkforward_messages(report, args.run_url, args.branch, args.title)
     else:
         messages = [format_message(args.title, args.status, args.run_url, args.branch, args.kind, report)]
     token = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
