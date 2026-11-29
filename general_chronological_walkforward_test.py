@@ -84,16 +84,25 @@ class FullHistoryChronologicalWalkForwardTests(unittest.TestCase):
             root = Path(directory)
             rows = synthetic_rows()
             target_date = (date.fromisoformat(rows[-1]["date"]) + timedelta(days=3)).isoformat()
-            rows.append({"date": target_date, "numbers": [1, 2, 3, 4, 5, 6]})
-            archive = root / "archive.json"
-            report_path = root / "report.json"
-            archive.write_text(json.dumps({"draws": rows}), encoding="utf-8")
-            report = wf.run_archive(archive, report_path)
-            saved = json.loads(report_path.read_text(encoding="utf-8"))
-            self.assertEqual(report, saved)
-            self.assertEqual(report["active_target_date"], target_date)
-            self.assertEqual(report["pre_target_history_records"], len(rows) - 1)
-            self.assertNotIn(target_date, [item["test_date"] for item in report["test_schedule"]])
+            first_rows = rows + [{"date": target_date, "numbers": [1, 2, 3, 4, 5, 6]}]
+            second_rows = rows + [{"date": target_date, "numbers": [10, 20, 30, 40, 50, 60]}]
+            first_archive = root / "first-archive.json"
+            second_archive = root / "second-archive.json"
+            first_report_path = root / "first-report.json"
+            second_report_path = root / "second-report.json"
+            first_archive.write_text(json.dumps({"draws": first_rows}), encoding="utf-8")
+            second_archive.write_text(json.dumps({"draws": second_rows}), encoding="utf-8")
+            first = wf.run_archive(first_archive, first_report_path)
+            second = wf.run_archive(second_archive, second_report_path)
+            saved = json.loads(first_report_path.read_text(encoding="utf-8"))
+            self.assertEqual(first, saved)
+            self.assertEqual(first["active_target_date"], target_date)
+            self.assertEqual(first["pre_target_history_records"], len(first_rows) - 1)
+            self.assertNotIn(target_date, [item["test_date"] for item in first["test_schedule"]])
+            self.assertEqual(first["candidate_summaries"], second["candidate_summaries"])
+            self.assertEqual(first["test_schedule"], second["test_schedule"])
+            self.assertFalse(first["current_target_numbers_exposed"])
+            self.assertFalse(second["current_target_numbers_exposed"])
 
     def test_telegram_report_is_safe_and_short(self):
         rows = synthetic_rows()
