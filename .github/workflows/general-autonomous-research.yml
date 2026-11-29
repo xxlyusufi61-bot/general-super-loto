@@ -136,6 +136,13 @@ jobs:
         uses: ./.github/actions/hydrate-automation-state
         with:
           token: ${{ github.token }}
+      - name: Snapshot previous verified canonical archive
+        run: |
+          if [ ! -s super_loto_archive.json ]; then
+            echo "No hydrated canonical archive watermark is available; refusing an unbounded first-run replay."
+            exit 1
+          fi
+          cp super_loto_archive.json "$RUNNER_TEMP/general-archive-before-refresh.json"
       - name: Refresh and validate the 6-of-60 canonical archive
         run: |
           if python3 general_archive_fetch.py > /tmp/general-archive-fetch.log 2>&1; then
@@ -144,6 +151,59 @@ jobs:
             echo "Archive refresh failed; no research cycle will start."
             exit 1
           fi
+      - name: Detect a newly appended verified draw
+        id: chronological_trigger
+        run: |
+          python3 general_chronological_walkforward_trigger.py detect \\
+            --previous-archive "$RUNNER_TEMP/general-archive-before-refresh.json" \\
+            --current-archive super_loto_archive.json \\
+            --github-output "$GITHUB_OUTPUT"
+          cat "$GITHUB_OUTPUT"
+      - name: Run full-history chronological walk-forward for the new draw
+        id: chronological_walkforward
+        if: ${{ steps.chronological_trigger.outputs.new_verified_draw == 'true' }}
+        run: |
+          python3 general_chronological_walkforward.py \\
+            --archive super_loto_archive.json \\
+            --report general_chronological_walkforward_report.json \\
+            --github-output "$GITHUB_OUTPUT"
+          cat "$GITHUB_OUTPUT"
+      - name: Verify exact archive binding and hidden-target isolation
+        id: verify_chronological_report
+        if: ${{ steps.chronological_walkforward.outcome == 'success' }}
+        run: |
+          python3 general_chronological_walkforward_trigger.py verify-report \\
+            --report general_chronological_walkforward_report.json \\
+            --expected-target-date "${{ steps.chronological_trigger.outputs.chronological_target_date }}" \\
+            --expected-archive-sha256 "${{ steps.chronological_trigger.outputs.chronological_archive_sha256 }}" \\
+            --expected-archive-record-count "${{ steps.chronological_trigger.outputs.chronological_archive_record_count }}" \\
+            --github-output "$GITHUB_OUTPUT"
+          cat "$GITHUB_OUTPUT"
+      - name: Send new-draw full-history walk-forward summary to Telegram
+        if: ${{ steps.verify_chronological_report.outcome == 'success' }}
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: |
+          python3 telegram_report.py \\
+            --title "Yeni çekiliş için tam arşiv kronolojik Walk-Forward" \\
+            --status success \\
+            --branch general-automation-state \\
+            --run-url "https://github.com/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \\
+            --kind chronological \\
+            --report-log general_chronological_walkforward_report.json \\
+            --non-blocking-delivery
+      - name: Upload verified full-history walk-forward report
+        if: ${{ steps.verify_chronological_report.outcome == 'success' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: general-chronological-walkforward-${{ steps.chronological_trigger.outputs.chronological_target_date }}
+          path: general_chronological_walkforward_report.json
+          if-no-files-found: error
+          retention-days: 30
+      - name: Record that no new verified draw was found
+        if: ${{ steps.chronological_trigger.outputs.new_verified_draw == 'false' }}
+        run: echo "No append-only verified draw was added; chronological walk-forward was not replayed." >> "$GITHUB_STEP_SUMMARY"
       - name: Persist the refreshed canonical archive in the state store
         id: persist_archive
         uses: ./.github/actions/publish-automation-state
