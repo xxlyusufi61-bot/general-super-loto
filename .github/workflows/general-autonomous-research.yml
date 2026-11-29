@@ -154,29 +154,29 @@ jobs:
       - name: Detect a newly appended verified draw
         id: chronological_trigger
         run: |
-          python3 general_chronological_walkforward_trigger.py detect \\
-            --previous-archive "$RUNNER_TEMP/general-archive-before-refresh.json" \\
-            --current-archive super_loto_archive.json \\
+          python3 general_chronological_walkforward_trigger.py detect \
+            --previous-archive "$RUNNER_TEMP/general-archive-before-refresh.json" \
+            --current-archive super_loto_archive.json \
             --github-output "$GITHUB_OUTPUT"
           cat "$GITHUB_OUTPUT"
       - name: Run full-history chronological walk-forward for the new draw
         id: chronological_walkforward
         if: ${{ steps.chronological_trigger.outputs.new_verified_draw == 'true' }}
         run: |
-          python3 general_chronological_walkforward.py \\
-            --archive super_loto_archive.json \\
-            --report general_chronological_walkforward_report.json \\
+          python3 general_chronological_walkforward.py \
+            --archive super_loto_archive.json \
+            --report general_chronological_walkforward_report.json \
             --github-output "$GITHUB_OUTPUT"
           cat "$GITHUB_OUTPUT"
       - name: Verify exact archive binding and hidden-target isolation
         id: verify_chronological_report
         if: ${{ steps.chronological_walkforward.outcome == 'success' }}
         run: |
-          python3 general_chronological_walkforward_trigger.py verify-report \\
-            --report general_chronological_walkforward_report.json \\
-            --expected-target-date "${{ steps.chronological_trigger.outputs.chronological_target_date }}" \\
-            --expected-archive-sha256 "${{ steps.chronological_trigger.outputs.chronological_archive_sha256 }}" \\
-            --expected-archive-record-count "${{ steps.chronological_trigger.outputs.chronological_archive_record_count }}" \\
+          python3 general_chronological_walkforward_trigger.py verify-report \
+            --report general_chronological_walkforward_report.json \
+            --expected-target-date "${{ steps.chronological_trigger.outputs.chronological_target_date }}" \
+            --expected-archive-sha256 "${{ steps.chronological_trigger.outputs.chronological_archive_sha256 }}" \
+            --expected-archive-record-count "${{ steps.chronological_trigger.outputs.chronological_archive_record_count }}" \
             --github-output "$GITHUB_OUTPUT"
           cat "$GITHUB_OUTPUT"
       - name: Send new-draw full-history walk-forward summary to Telegram
@@ -185,13 +185,13 @@ jobs:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
         run: |
-          python3 telegram_report.py \\
-            --title "Yeni çekiliş için tam arşiv kronolojik Walk-Forward" \\
-            --status success \\
-            --branch general-automation-state \\
-            --run-url "https://github.com/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \\
-            --kind chronological \\
-            --report-log general_chronological_walkforward_report.json \\
+          python3 telegram_report.py \
+            --title "Yeni çekiliş için tam arşiv kronolojik Walk-Forward" \
+            --status success \
+            --branch general-automation-state \
+            --run-url "https://github.com/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
+            --kind chronological \
+            --report-log general_chronological_walkforward_report.json \
             --non-blocking-delivery
       - name: Upload verified full-history walk-forward report
         if: ${{ steps.verify_chronological_report.outcome == 'success' }}
