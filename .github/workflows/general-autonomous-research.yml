@@ -280,7 +280,7 @@ jobs:
           cat "$GITHUB_OUTPUT"
       - name: Run full-history chronological formula walk-forward
         id: chronological_walkforward
-        if: \${{ steps.active_ready.outputs.active_available == 'true' && steps.pending_claim_check.outcome == 'success' && steps.pending_claim_check.outputs.pending_claim != 'true' }}
+        if: ${{ steps.active_ready.outputs.active_available == 'true' && steps.pending_claim_check.outcome == 'success' && steps.pending_claim_check.outputs.pending_claim != 'true' }}
         continue-on-error: true
         run: |
           python3 general_chronological_walkforward.py \
@@ -289,10 +289,10 @@ jobs:
             --github-output "$GITHUB_OUTPUT"
           cat "$GITHUB_OUTPUT"
       - name: Send full-history walk-forward summary to Telegram
-        if: \${{ steps.chronological_walkforward.outcome == 'success' }}
+        if: ${{ steps.chronological_walkforward.outcome == 'success' }}
         env:
-          TELEGRAM_BOT_TOKEN: \${{ secrets.TELEGRAM_BOT_TOKEN }}
-          TELEGRAM_CHAT_ID: \${{ secrets.TELEGRAM_CHAT_ID }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
         run: |
           python3 telegram_report.py \
             --title "Tam arşiv kronolojik formül Walk-Forward" \
@@ -303,10 +303,10 @@ jobs:
             --report-log general_chronological_walkforward_report.json \
             --non-blocking-delivery
       - name: Upload full-history walk-forward report
-        if: \${{ always() && steps.chronological_walkforward.outcome != 'skipped' }}
+        if: ${{ always() && steps.chronological_walkforward.outcome != 'skipped' }}
         uses: actions/upload-artifact@v7
         with:
-          name: general-chronological-walkforward-\${{ github.run_id }}
+          name: general-chronological-walkforward-${{ github.run_id }}
           path: general_chronological_walkforward_report.json
           if-no-files-found: ignore
           retention-days: 30

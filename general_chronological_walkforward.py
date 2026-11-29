@@ -75,8 +75,16 @@ def evaluate_full_history(
     target_date = _canonical_day(active_target_date, "active_target_date")
     if type(folds) is not int or folds < 2:
         raise ChronologicalWalkForwardError("At least two chronological CV folds are required.")
+    sequenced_history = [
+        {
+            "date": row["date"],
+            "numbers": list(row["numbers"]),
+            "sequence_index": index,
+        }
+        for index, row in enumerate(pre_target_history)
+    ]
     checked = engine._validate_rows(
-        pre_target_history,
+        sequenced_history,
         pool_size=60,
         field="full_history_walk_forward",
         maximum=engine.MAX_INPUT_HISTORY_DRAWS,
