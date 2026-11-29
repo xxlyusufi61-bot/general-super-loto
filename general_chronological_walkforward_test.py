@@ -56,6 +56,31 @@ class FullHistoryChronologicalWalkForwardTests(unittest.TestCase):
         self.assertFalse(report["time_ordered_cross_validation"]["independent_confirmation"])
         self.assertTrue(report["candidate_summaries"])
 
+        self.assertEqual(report["active_target_discovery"]["training_draw_count"], len(rows))
+        self.assertEqual(report["active_target_discovery"]["training_start_date"], rows[0]["date"])
+        self.assertEqual(report["active_target_discovery"]["training_end_date"], rows[-1]["date"])
+        self.assertFalse(report["active_target_discovery"]["target_numbers_used"])
+        self.assertEqual(
+            report["baseline_walk_forward"]["evaluated_draws"],
+            report["evaluated_historical_draws"],
+        )
+        self.assertEqual(
+            report["baseline_walk_forward"]["random_uniform_expected_hits_out_of_6"],
+            0.6,
+        )
+        self.assertEqual(
+            report["baseline_time_ordered_cross_validation"]["evaluated_draws"],
+            report["evaluated_historical_draws"],
+        )
+
+
+    def test_full_history_must_begin_at_the_canonical_scope_start(self):
+        rows = synthetic_rows()
+        target_date = (date.fromisoformat(rows[-1]["date"]) + timedelta(days=3)).isoformat()
+        with self.assertRaisesRegex(wf.ChronologicalWalkForwardError, "2020-08-02"):
+            wf.evaluate_full_history(rows[1:], active_target_date=target_date)
+
+
 
     def test_fast_scores_match_the_existing_safe_dsl_for_every_template(self):
         rows = [
@@ -101,6 +126,8 @@ class FullHistoryChronologicalWalkForwardTests(unittest.TestCase):
             self.assertNotIn(target_date, [item["test_date"] for item in first["test_schedule"]])
             self.assertEqual(first["candidate_summaries"], second["candidate_summaries"])
             self.assertEqual(first["test_schedule"], second["test_schedule"])
+
+            self.assertEqual(first["active_target_discovery"], second["active_target_discovery"])
             self.assertFalse(first["current_target_numbers_exposed"])
             self.assertFalse(second["current_target_numbers_exposed"])
 
@@ -112,10 +139,16 @@ class FullHistoryChronologicalWalkForwardTests(unittest.TestCase):
             report, "https://github.com/example/run", "main", "Tam arşiv Walk-Forward"
         )
         self.assertEqual(len(messages), 1)
-        self.assertIn("Hedef izolasyonu: BAŞARILI", messages[0])
-        self.assertIn("Tarih bazlı test sayısı:", messages[0])
-        self.assertNotIn("predicted number", messages[0].lower())
+        rendered = "\n".join(messages)
+        self.assertIn("Hedef izolasyonu: BAŞARILI", rendered)
+        self.assertIn("Tarih bazlı test sayısı:", rendered)
+        self.assertIn("Aktif hedef için son keşif:", rendered)
+        self.assertIn("mod5_same_residue_frequency", rendered)
+        self.assertIn("mod5_recent_same_residue_frequency_20", rendered)
+        self.assertIn("frequency_top6", rendered)
+        self.assertNotIn("predicted number", rendered.lower())
         self.assertNotIn('"numbers"', json.dumps(report))
+
 
 
 if __name__ == "__main__":

@@ -17,8 +17,10 @@ from typing import Any
 import general_hypothesis_execution as engine
 import general_offline_hypothesis_discovery as discovery
 import general_sealed_evaluation as sealed
+import general_walkforward as baseline_engine
 
 MIN_TRAIN_DRAWS = engine.DEFAULT_MIN_TRAIN_DRAWS
+RESEARCH_SCOPE_START = "2020-08-02"
 DEFAULT_FOLDS = 5
 VERSION = "0.1.0"
 
@@ -190,6 +192,10 @@ def evaluate_full_history(
         field="full_history_walk_forward",
         maximum=engine.MAX_INPUT_HISTORY_DRAWS,
     )
+    if checked[0]["date"] != RESEARCH_SCOPE_START:
+        raise ChronologicalWalkForwardError(
+            "Full-history walk-forward must begin at the canonical research start date 2020-08-02."
+        )
     if any(row["date"] >= target_date for row in checked):
         raise ChronologicalWalkForwardError("The active target or a future row entered walk-forward history.")
     if len(checked) <= MIN_TRAIN_DRAWS:
@@ -276,11 +282,64 @@ def evaluate_full_history(
             "template_id": template_id,
             "family": item["family"],
             "specification_sha256": item["specification_sha256"],
+            "uniform_random_expected_hits_out_of_6": 0.6,
             **_score_summary(records),
             "time_ordered_cross_validation": candidate_folds,
             "predictive_claim": False,
             "candidate_promoted": False,
         })
+
+    # The active target's discovery pass uses the complete pre-target history.
+    # The target row itself is deliberately absent from this call and report.
+    active_rankings = _training_rankings(checked)
+    active_candidates = []
+    for candidate in catalogue:
+        template_id = candidate["template_id"]
+        ranking = active_rankings[template_id]
+        values = [item["score"] for item in ranking]
+        distinct_score_values = len(set(values))
+        score_range = max(values) - min(values)
+        if distinct_score_values < 2 or score_range <= 0:
+            continue
+        active_candidates.append({
+            "template_id": template_id,
+            "family": candidate["family"],
+            "specification_sha256": candidate["specification_sha256"],
+            "training_draw_count": len(checked),
+            "distinct_score_values": distinct_score_values,
+            "score_range": score_range,
+            "validation_data_used": False,
+            "target_data_used": False,
+        })
+
+    active_target_discovery = {
+        "status": "COMPLETED_EXPLORATORY_ONLY",
+        "training_draw_count": len(checked),
+        "training_start_date": checked[0]["date"],
+        "training_end_date": checked[-1]["date"],
+        "candidate_count": len(active_candidates),
+        "candidates": active_candidates,
+        "candidate_selection": "NONE",
+        "automatic_candidate_selection": False,
+        "target_numbers_used": False,
+        "target_or_future_rows_used": False,
+    }
+
+    baseline_walk_forward = baseline_engine._forward_walk_forward(
+        checked, MIN_TRAIN_DRAWS, 60
+    )
+    baseline_cross_validation = baseline_engine._blocked_time_cv(
+        checked, MIN_TRAIN_DRAWS, fold_count, 60
+    )
+    if (
+        baseline_walk_forward.get("evaluated_draws") != len(test_schedule)
+        or baseline_cross_validation.get("evaluated_draws") != len(test_schedule)
+        or baseline_walk_forward.get("first_test_date") != test_schedule[0]["test_date"]
+        or baseline_walk_forward.get("last_test_date") != test_schedule[-1]["test_date"]
+    ):
+        raise ChronologicalWalkForwardError(
+            "Baseline evaluation does not cover the exact same chronological test dates."
+        )
 
     return {
         "schema_version": 1,
@@ -300,6 +359,9 @@ def evaluate_full_history(
         "test_schedule": test_schedule,
         "candidate_count": len(candidate_reports),
         "candidate_summaries": candidate_reports,
+        "active_target_discovery": active_target_discovery,
+        "baseline_walk_forward": baseline_walk_forward,
+        "baseline_time_ordered_cross_validation": baseline_cross_validation,
         "candidate_selection": "NONE",
         "automatic_candidate_selection": False,
         "method_registry_modified": False,
