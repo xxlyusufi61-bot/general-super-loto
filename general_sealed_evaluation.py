@@ -1031,20 +1031,54 @@ def _pending_claim_with_split(
     partition_version = entry.get("partition_version", LEGACY_PARTITION_VERSION)
     if partition_version == UNSEEN_PARTITION_VERSION:
         exposure = research_windows.package_exposure_for_attempt(
-            ledger, package_id=entry.get("research_package_id"),
+            ledger,
+            package_id=entry.get("research_package_id"),
             attempt_id=entry.get("scheduler_attempt_id"),
         )
         if exposure is None:
             raise SealedEvaluationError("Pending V3 claim has no exact package reservation.")
         package = research_windows.package_from_exposure(exposure)
+        from general_research_memory import load_memory
+
+        memory = load_memory(offline_memory_path)
+        current_unavailable = research_windows.unavailable_dates(
+            archive["rows"], ledger=ledger, memory=memory, attempts=[]
+        )
+        own_holdouts = (
+            set(package.get("validation_dates", []))
+            | set(package.get("reverse_validation_dates", []))
+        )
+        prior_unavailable = current_unavailable - own_holdouts
+        current_discovery_only = research_windows.discovery_only_dates(
+            archive["rows"], ledger=ledger, memory=memory
+        )
+        prior_discovery_only = (
+            current_discovery_only - set(package.get("discovery_dates", []))
+        )
+        if prior_unavailable != set(package.get("previously_unavailable_dates", [])):
+            raise SealedEvaluationError(
+                "Pending V3 package prior-unavailable snapshot changed."
+            )
+        research_windows.validate_package(
+            package,
+            archive["rows"],
+            archive_sha256=archive["archive_sha256"],
+            unavailable=prior_unavailable,
+            discovery_only=prior_discovery_only,
+        )
         split = research_windows.split_from_package(
-            archive["rows"], package, archive_sha256=archive["archive_sha256"]
+            archive["rows"],
+            package,
+            archive_sha256=archive["archive_sha256"],
+            discovery_only=prior_discovery_only,
         )
         split["scheduler_attempt_id"] = entry.get("scheduler_attempt_id")
         split["previously_consumed_validation_draw_count"] = len(expected_prior_dates)
         _, offline_digest = _offline_development_consumption(offline_memory_path)
         if package.get("offline_development_memory_sha256") != offline_digest:
-            raise SealedEvaluationError("Offline development memory changed after pending V3 claim.")
+            raise SealedEvaluationError(
+                "Offline development memory changed after pending V3 claim."
+            )
         split["previously_consumed_offline_development_draw_count"] = entry.get(
             "previously_consumed_offline_development_draw_count", 0
         )
