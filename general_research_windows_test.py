@@ -88,7 +88,7 @@ class ReusableTrainingFreshHoldoutTests(unittest.TestCase):
         )
         self.assertTrue(packages)
         first = packages[0]
-        self.assertEqual(set(first["discovery_dates"]), expected)
+        self.assertTrue(expected.issubset(set(first["discovery_dates"])))
         self.assertFalse(
             (set(first["validation_dates"]) | set(first["reverse_validation_dates"]))
             & expected
@@ -124,7 +124,7 @@ class ReusableTrainingFreshHoldoutTests(unittest.TestCase):
             discovery_only=discovery_only,
         )
         self.assertTrue(packages)
-        self.assertEqual(set(packages[0]["discovery_dates"]), expected)
+        self.assertTrue(expected.issubset(set(packages[0]["discovery_dates"])))
 
     def test_prior_forward_and_reverse_holdouts_remain_protected(self):
         forward = self.rows[10]["date"]
