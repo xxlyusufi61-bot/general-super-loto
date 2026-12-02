@@ -166,9 +166,9 @@ class SafeArchiveRefreshSummaryTests(unittest.TestCase):
         )
 
         log_text = (
-            "private URL https://source.invalid/path; raw detail 123456\\n"
+            "private URL https://source.invalid/path; raw detail 123456\n"
             "ARCHIVE FETCH FAILED [PRIMARY_SOURCE_HTTP_RETRY_EXHAUSTED]; "
-            "details suppressed.\\n"
+            "details suppressed.\n"
         )
         self.assertEqual(
             extract_safe_failure_category(log_text),
@@ -198,12 +198,18 @@ class SafeArchiveRefreshSummaryTests(unittest.TestCase):
         from general_archive_refresh_diagnostics import write_safe_diagnostics
 
         private_text = "https://source.invalid/secret 02.12.2026 1 2 3 4 5 6"
+        from general_archive_refresh_diagnostics import extract_safe_failure_category
+
+        log_text = (
+            private_text
+            + "\\nARCHIVE FETCH FAILED [CROSS_SOURCE_MISMATCH]; details suppressed.\\n"
+        )
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             output = root / "github-output.txt"
             summary = root / "step-summary.md"
             category = write_safe_diagnostics(
-                "CROSS_SOURCE_MISMATCH",
+                extract_safe_failure_category(log_text),
                 github_output=output,
                 step_summary=summary,
             )
