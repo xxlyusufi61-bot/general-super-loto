@@ -661,7 +661,7 @@ class PendingCandidateResumeTests(unittest.TestCase):
 
 
 class DirectionalMemoryContextTests(unittest.TestCase):
-    def test_v3_memory_rejects_invalid_package_scope_and_filters_overlapping_history(self):
+    def test_v3_memory_rejects_invalid_package_scope_and_reuses_overlapping_discovery_history(self):
         valid = sample_entry(entry_id=1, target="2026-10-20")
         valid["discovery_window"].update({
             "package_id": "c" * 64,
@@ -697,8 +697,11 @@ class DirectionalMemoryContextTests(unittest.TestCase):
                 memory_path=path,
                 package_start_date="2026-10-10",
             )
-        self.assertEqual(len(context), 1)
-        self.assertEqual(context[0]["prior_target_date"], "2026-10-20")
+        self.assertEqual(len(context), 2)
+        self.assertEqual(
+            [item["prior_target_date"] for item in context],
+            ["2026-10-25", "2026-10-20"],
+        )
 
     def test_context_uses_only_same_direction_and_older_target_entries(self):
         value = memory.empty_memory()
