@@ -228,8 +228,9 @@ class TargetAdmissionMaintenanceTests(unittest.TestCase):
         state["target_queue"] = staged
         before = copy.deepcopy(state)
         failure = sealed.SealedEvaluationError(
-            "V3 unseen-package preflight failed closed (ResearchWindowError): "
-            "No genuinely unseen contiguous package remains."
+            "V3 reusable-training/fresh-holdout preflight failed closed "
+            "(ResearchWindowError): No independent V3 package remains: fresh forward "
+            "and reverse holdouts plus at least 40 discovery draws are required."
         )
         with patch.object(admission.sealed, "preflight", side_effect=failure):
             updated, report = admission.maintain_targets(
