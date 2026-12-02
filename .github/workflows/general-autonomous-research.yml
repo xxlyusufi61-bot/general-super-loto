@@ -154,9 +154,9 @@ jobs:
           if [ "$fetch_status" -eq 0 ]; then
             echo "Archive refresh completed and validated."
           else
-            python3 general_archive_refresh_diagnostics.py \\
-              --log "$archive_log" \\
-              --github-output "$GITHUB_OUTPUT" \\
+            python3 general_archive_refresh_diagnostics.py \
+              --log "$archive_log" \
+              --github-output "$GITHUB_OUTPUT" \
               --step-summary "$GITHUB_STEP_SUMMARY"
             echo "Archive refresh failed; no research cycle will start."
             exit "$fetch_status"
