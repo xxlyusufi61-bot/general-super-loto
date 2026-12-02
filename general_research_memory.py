@@ -1891,16 +1891,23 @@ def direction_context(
                 discovery_window = offline_entry.get("discovery_window")
                 development_window = offline_entry.get("development_window")
                 if not isinstance(consumed, dict) or not isinstance(discovery_window, dict):
-                    # No complete chronological provenance means no V3 prompt reuse.
+                    # V3 requires exact provenance, even though prior training
+                    # and discovery history may be reused in later prompts.
                     continue
                 consumed_dates = consumed.get("dates")
+                prior_target = offline_entry["target_date"]
                 if (
                     not isinstance(development_window, dict)
                     or not isinstance(consumed_dates, list)
                     or len(consumed_dates) != development_window.get("draw_count")
-                    or any(not isinstance(day, str) or day >= package_start_date for day in consumed_dates)
+                    or any(
+                        not isinstance(value, str)
+                        or date.fromisoformat(value).isoformat() != value
+                        or value >= prior_target
+                        for value in consumed_dates
+                    )
                     or discovery_window.get("end_date") is None
-                    or discovery_window["end_date"] >= package_start_date
+                    or discovery_window["end_date"] >= prior_target
                 ):
                     continue
 
@@ -1960,20 +1967,6 @@ def direction_context(
         if item["direction"] == direction
         and date.fromisoformat(item["target_date"]) <= current_target
         and _validate_timestamp(item["created_at_utc"]) < now
-        and (
-            package_start_date is None
-            or (
-                (
-                    item["discovery_window"].get("partition_version") == 3
-                    and item["discovery_window"].get("package_end_date", "") < package_start_date
-                )
-                or (
-                    item["discovery_window"].get("partition_version") is None
-                    and item["target_date"] < package_start_date
-                    and item["discovery_window"]["end_date"] < package_start_date
-                )
-            )
-        )
     ]
     for entry in reversed(entries):
         compact = {
