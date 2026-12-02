@@ -150,8 +150,10 @@ def offline_dates(memory):
     if memory is None:
         return set()
     offline = memory.get("offline_research", {})
+    if not isinstance(offline, dict):
+        raise ResearchWindowError("Offline development ledger is malformed.")
     consumed = offline.get("consumed_development_windows", [])
-    if not isinstance(offline, dict) or not isinstance(consumed, list):
+    if not isinstance(consumed, list):
         raise ResearchWindowError("Offline development ledger is malformed.")
     result = set()
     for item in consumed:
