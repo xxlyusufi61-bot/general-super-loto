@@ -813,7 +813,10 @@ class DirectionalMemoryContextTests(unittest.TestCase):
             before_context = memory_path.read_bytes()
 
             forward_context = memory.direction_context(
-                "forward", target, memory_path=memory_path
+                "forward",
+                target,
+                memory_path=memory_path,
+                package_start_date=(target_day - timedelta(days=10)).isoformat(),
             )
             reverse_context = memory.direction_context(
                 "reverse", target, memory_path=memory_path
