@@ -490,13 +490,35 @@ def _validate_sealed_plan_binding(
         stored_package = general_research_windows.package_from_exposure(exposure)
         if stored_package != package:
             raise ResearchMemoryError("V3 package plan differs from the append-only exposure record.")
+        current_memory = load_memory(MEMORY_PATH)
+        current_unavailable = general_research_windows.unavailable_dates(
+            archive.get("rows"), ledger=ledger, memory=current_memory, attempts=[]
+        )
+        own_holdouts = (
+            set(stored_package.get("validation_dates", []))
+            | set(stored_package.get("reverse_validation_dates", []))
+        )
+        prior_unavailable = current_unavailable - own_holdouts
+        current_discovery_only = general_research_windows.discovery_only_dates(
+            archive.get("rows"), ledger=ledger, memory=current_memory
+        )
+        prior_discovery_only = (
+            current_discovery_only - set(stored_package.get("discovery_dates", []))
+        )
+        if prior_unavailable != set(stored_package.get("previously_unavailable_dates", [])):
+            raise ResearchMemoryError("V3 package prior-unavailable snapshot changed before memory write.")
         general_research_windows.validate_package(
-            stored_package, archive.get("rows"),
+            stored_package,
+            archive.get("rows"),
             archive_sha256=archive.get("archive_sha256", ""),
-            unavailable=set(stored_package.get("previously_unavailable_dates", [])),
+            unavailable=prior_unavailable,
+            discovery_only=prior_discovery_only,
         )
         split = general_research_windows.split_from_package(
-            archive.get("rows"), stored_package, archive_sha256=archive.get("archive_sha256", "")
+            archive.get("rows"),
+            stored_package,
+            archive_sha256=archive.get("archive_sha256", ""),
+            discovery_only=prior_discovery_only,
         )
         split["scheduler_attempt_id"] = attempt_id
         offline_dates, offline_digest = _offline_development_consumption()
