@@ -1902,12 +1902,16 @@ def main(argv: list[str] | None = None) -> int:
                         current_unavailable = research_windows.unavailable_dates(
                             archive_rows, ledger=ledger, memory=memory, attempts=[]
                         )
+                        current_discovery_only = research_windows.discovery_only_dates(
+                            archive_rows, ledger=ledger, memory=memory
+                        )
                         research_windows.reserve_research_package(
                             ledger,
                             package,
                             attempt_id=exposure_attempt_id,
                             created_at_utc=attempt["claimed_at_utc"],
                             unavailable=current_unavailable,
+                            discovery_only=current_discovery_only,
                         )
                     else:
                         existing_state = research_windows.package_exposure_status(
