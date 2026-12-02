@@ -131,6 +131,7 @@ class ReusableTrainingFreshHoldoutTests(unittest.TestCase):
         reverse = self.rows[90]["date"]
         ledger = {
             "entries": [{
+                "partition_version": 3,
                 "validation_dates": [forward],
                 "reverse_validation_dates": [reverse],
             }],
