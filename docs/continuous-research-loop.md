@@ -47,13 +47,14 @@ The controller proceeds only when all conditions pass:
    dates, and fresh directional validation windows make another attempt eligible.
 
 A `NO_ELIGIBLE_CANDIDATE` result for one V3 package is not terminal by itself.
-The session continues only when the normal scheduler preflight has already
-reserved or can safely reserve a different package with genuinely unused,
-contiguous dates. Discovery dates exposed to the model remain unavailable.
-Unclaimed dates from a prior package may be considered only when they were never
-shown to the model and were never scored; they must be bound to a fresh package
-identity. The session stops when no such package remains, or when the existing
-authorization, lock, rate-budget, report-delivery, or other safety gates fail.
+The session continues only when normal scheduler preflight can reserve another
+package with at least 40 chronological discovery draws and two independent
+holdouts in each direction. Earlier GENERAL TRAIN/DISCOVERY rows may be reused
+in the discovery role. They may never be promoted into a new forward or reverse
+holdout. Holdouts must be dates never exposed to discovery and never previously
+scored or consumed. Unclaimed holdouts from an EXPOSED package may be reused
+only when they were never shown to the model and were never scored. The session
+stops when no such independent package remains or another existing gate fails.
 
 The controller reads state through the existing verified state-store hydration
 path and checks the NVIDIA lock and rate-limit ledger read-only. It runs
@@ -86,7 +87,8 @@ The loop does not change discovery or evaluation methodology:
 - Reverse research remains a separate retrospective stress test, never
   predictive evidence.
 - Consumed sealed holdout and offline development dates remain unavailable for
-  later research.
+  later research. Prior TRAIN/DISCOVERY dates may be reused as future discovery,
+  but cannot be reclassified as independent validation holdouts.
 - A→B→C, A→T, and MOD5→T remain open research-family labels only.
 - The user's earlier manual/Pydroid formulas and reports remain outside GENERAL
   research context. GENERAL may use only its own validated append-only learning.
@@ -94,7 +96,8 @@ The loop does not change discovery or evaluation methodology:
   canonical approval.
 
 A `NO_ELIGIBLE_CANDIDATE` outcome ends the current active-target session only
-when the scheduler has no different genuinely unseen V3 package to reserve.
+when the scheduler has no independent V3 package with fresh forward/reverse
+holdouts and the fixed discovery minimum to reserve.
 The controller never invents random attempts: it continues only through the
 normal package-eligibility preflight and the existing authorization, lock,
 rate-budget, and reporting gates. If the latest archive has advanced to a
@@ -135,6 +138,6 @@ Telegram delivery occurred in production.
 
 ## V3 package chaining
 
-For each eligible active target, the existing continuous controller evaluates one complete V3 package per iteration. After terminal state and Telegram reporting are confirmed, PR #129's existing continuation job starts the next full workflow run. The next iteration selects the next package from the currently unused contiguous date blocks. It does not repeat discovery on dates already exposed by a completed package, and it does not reuse sealed holdouts.
+For each eligible active target, the existing continuous controller evaluates one complete V3 package per iteration. After terminal state and Telegram reporting are confirmed, PR #129's existing continuation job starts the next full workflow run. A later package may reuse prior GENERAL TRAIN/DISCOVERY history in its discovery middle; it must reserve fresh, disjoint forward and reverse holdouts that were never exposed to discovery and were never scored. The package identity binds both the protected-holdout snapshot and the prior-discovery snapshot.
 
-The continuous session remains open-ended subject to the existing authorization, global-lock, rolling NVIDIA budget, FIFO, reporting, and package-eligibility gates. When no package meeting the fixed chronology and history minimums remains, the session stops with `WAITING_FOR_FRESH_SEALED_WINDOWS`. No archive row is invented, no consumed holdout minimum is lowered, and no exposed discovery date is reclassified as untouched validation data.
+The continuous session remains open-ended subject to the existing authorization, global-lock, rolling NVIDIA budget, FIFO, reporting, and package-eligibility gates. When no package meeting the fixed chronology, 40-draw discovery minimum, and independent 2+2 holdout requirements remains, the session stops with `WAITING_FOR_FRESH_SEALED_WINDOWS`. No archive row is invented, no minimum is lowered, and no prior discovery date is silently reclassified as untouched validation data.
