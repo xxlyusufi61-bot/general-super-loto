@@ -33,8 +33,9 @@ INSUFFICIENT_WINDOW_ERRORS = {
 }
 INELIGIBLE_REASON_CODE = "INSUFFICIENT_FRESH_SEALED_WINDOWS"
 UNSEEN_PACKAGE_UNAVAILABLE = (
-    "V3 unseen-package preflight failed closed (ResearchWindowError): "
-    "No genuinely unseen contiguous package remains."
+    "V3 reusable-training/fresh-holdout preflight failed closed "
+    "(ResearchWindowError): No independent V3 package remains: fresh forward "
+    "and reverse holdouts plus at least 40 discovery draws are required."
 )
 
 
