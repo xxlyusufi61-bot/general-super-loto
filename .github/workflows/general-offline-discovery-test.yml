@@ -4,6 +4,10 @@ name: GENERAL Offline Discovery CI
   workflow_dispatch:
   push:
     paths:
+      - "general_archive_fetch.py"
+      - "general_archive_fetch_test.py"
+      - "general_archive_refresh_diagnostics.py"
+      - ".github/workflows/general-autonomous-research.yml"
       - "general_offline_hypothesis_discovery.py"
       - "general_offline_hypothesis_discovery_test.py"
       - "general_chronological_walkforward.py"
@@ -48,6 +52,10 @@ name: GENERAL Offline Discovery CI
     branches:
       - main
     paths:
+      - "general_archive_fetch.py"
+      - "general_archive_fetch_test.py"
+      - "general_archive_refresh_diagnostics.py"
+      - ".github/workflows/general-autonomous-research.yml"
       - "general_offline_hypothesis_discovery.py"
       - "general_offline_hypothesis_discovery_test.py"
       - "general_chronological_walkforward.py"
@@ -108,6 +116,9 @@ jobs:
       - name: Compile offline discovery modules
         run: |
           python3 -m py_compile \
+            general_archive_fetch.py \
+            general_archive_fetch_test.py \
+            general_archive_refresh_diagnostics.py \
             general_offline_hypothesis_discovery.py \
             general_offline_hypothesis_discovery_test.py \
             general_chronological_walkforward.py \
@@ -147,6 +158,7 @@ jobs:
       - name: Run offline discovery, V3 package, and orchestration regressions
         run: |
           python3 -m unittest -v \
+            general_archive_fetch_test \
             general_offline_hypothesis_discovery_test \
             general_chronological_walkforward_test \
             general_chronological_walkforward_trigger_test \
