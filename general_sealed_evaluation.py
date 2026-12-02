@@ -810,16 +810,30 @@ def get_used_validation_dates(ledger: dict[str, Any]) -> set[str]:
     return set(_used_validation_dates(ledger))
 
 
-def _build_v3_package_split(archive, ledger, *, offline_memory_path, package_id=None, attempt_id=None, allow_evaluated_recovery=False):
-    """Build or replay one exact package from dates not previously exposed."""
+def _build_v3_package_split(
+    archive, ledger, *, offline_memory_path, package_id=None, attempt_id=None,
+    allow_evaluated_recovery=False,
+):
+    """Build/replay a V3 package with reusable discovery history and fresh holdouts."""
     try:
         from general_research_memory import load_memory
+
         memory = load_memory(offline_memory_path)
-        offline_dates, offline_digest = _offline_development_consumption(offline_memory_path)
+        offline_dates, offline_digest = _offline_development_consumption(
+            offline_memory_path
+        )
+        current_unavailable = research_windows.unavailable_dates(
+            archive["rows"], ledger=ledger, memory=memory, attempts=[]
+        )
+        current_discovery_only = research_windows.discovery_only_dates(
+            archive["rows"], ledger=ledger, memory=memory
+        )
         reservation_state = None
+        prior_discovery_only = set(current_discovery_only)
+
         if package_id is not None:
             if not isinstance(attempt_id, str) or len(attempt_id) != 64 or any(
-                ch not in "0123456789abcdef" for ch in attempt_id
+                character not in "0123456789abcdef" for character in attempt_id
             ):
                 raise research_windows.ResearchWindowError(
                     "A V3 package replay requires its exact original exposure-attempt ID."
@@ -831,99 +845,140 @@ def _build_v3_package_split(archive, ledger, *, offline_memory_path, package_id=
                 raise research_windows.ResearchWindowError("Exact package reservation not found.")
             package = research_windows.package_from_exposure(exposure)
             reservation_state = research_windows.package_exposure_status(ledger, exposure)
-            research_windows.validate_package(
-                package, archive["rows"], archive_sha256=archive["archive_sha256"],
-                unavailable=set(package.get("previously_unavailable_dates", [])),
-            )
-            current_unavailable = research_windows.unavailable_dates(
-                archive["rows"], ledger=ledger, memory=memory, attempts=[]
-            )
             package_dates = set(package["dates"])
+            own_discovery = set(exposure["discovery_dates"])
+            own_holdouts = (
+                set(exposure["validation_dates"])
+                | set(exposure["reverse_validation_dates"])
+            )
+
             if reservation_state == "RELEASED":
-                # No provider ever saw this package. Treat the old reservation
-                # as released, then mint a fresh package ID from the current ledger.
+                # A released reservation proves that no provider saw the data.
+                # Rebuild under a fresh package identity from current provenance.
                 exposure = None
                 package_id = None
-            elif reservation_state == "RESERVED":
-                current_without_own = current_unavailable - package_dates
-                if current_without_own != set(package["previously_unavailable_dates"]):
-                    raise research_windows.ResearchWindowError(
-                        "Reserved package prior-unavailable snapshot changed before discovery."
-                    )
-            elif reservation_state == "EXPOSED":
-                own_discovery = set(exposure["discovery_dates"])
-                if package_dates.intersection(current_unavailable - own_discovery):
-                    raise research_windows.ResearchWindowError(
-                        "An exposed package now overlaps another consumed date or claim."
-                    )
-            elif reservation_state == "EVALUATED":
-                if allow_evaluated_recovery is not True:
-                    raise research_windows.ResearchWindowError(
-                        "An EVALUATED package can only be reopened for exact local-target-score recovery."
-                    )
-                current_without_own = current_unavailable - package_dates
-                if current_without_own != set(package.get("previously_unavailable_dates", [])):
-                    raise research_windows.ResearchWindowError(
-                        "Evaluated package prior-unavailable snapshot changed before local-score recovery."
-                    )
-                matching_claims = [
-                    entry for entry in ledger.get("entries", [])
-                    if entry.get("partition_version") == UNSEEN_PARTITION_VERSION
-                    and entry.get("research_package_id") == package_id
-                    and entry.get("scheduler_attempt_id") == attempt_id
-                    and entry.get("state") == "EVALUATED"
-                    and entry.get("target_date") == package.get("target_date")
-                    and entry.get("archive_sha256") == package.get("archive_sha256")
-                    and entry.get("archive_record_count") == package.get("archive_record_count")
-                    and entry.get("validation_dates") == package.get("validation_dates")
-                    and entry.get("reverse_validation_dates") == package.get("reverse_validation_dates")
-                    and entry.get("r60_discovery_count") == package.get("discovery_count")
-                    and entry.get("discovery_start_date") == package.get("discovery_start_date")
-                    and entry.get("discovery_end_date") == package.get("discovery_end_date")
-                ]
-                if len(matching_claims) != 1:
-                    raise research_windows.ResearchWindowError(
-                        "Evaluated package does not have one exact completed sealed claim."
-                    )
             else:
-                raise research_windows.ResearchWindowError(
-                    "A V3 package can only be resumed while reserved, discovery-exposed, or explicitly recovered after evaluation."
+                if reservation_state == "RESERVED":
+                    own_locked_dates = package_dates
+                elif reservation_state in {"CLAIMED", "EVALUATED"}:
+                    own_locked_dates = own_holdouts
+                elif reservation_state == "EXPOSED":
+                    own_locked_dates = set()
+                else:
+                    raise research_windows.ResearchWindowError(
+                        "A V3 package has an unknown lifecycle state."
+                    )
+
+                prior_unavailable = current_unavailable - own_locked_dates
+                if prior_unavailable != set(package.get("previously_unavailable_dates", [])):
+                    raise research_windows.ResearchWindowError(
+                        "Package prior-unavailable snapshot changed before replay."
+                    )
+
+                if reservation_state in {"EXPOSED", "CLAIMED", "EVALUATED"}:
+                    prior_discovery_only = current_discovery_only - own_discovery
+                else:
+                    prior_discovery_only = set(current_discovery_only)
+
+                if (
+                    "previously_discovery_only_date_count" in package
+                    and (
+                        package.get("previously_discovery_only_date_count")
+                        != len(prior_discovery_only)
+                        or package.get("previously_discovery_only_dates_sha256")
+                        != research_windows.digest(sorted(prior_discovery_only))
+                    )
+                ):
+                    raise research_windows.ResearchWindowError(
+                        "Package prior-discovery snapshot changed before replay."
+                    )
+
+                research_windows.validate_package(
+                    package,
+                    archive["rows"],
+                    archive_sha256=archive["archive_sha256"],
+                    unavailable=prior_unavailable,
+                    discovery_only=prior_discovery_only,
                 )
+
+                if reservation_state == "EVALUATED":
+                    if allow_evaluated_recovery is not True:
+                        raise research_windows.ResearchWindowError(
+                            "An EVALUATED package can only be reopened for exact local-target-score recovery."
+                        )
+                    matching_claims = [
+                        entry for entry in ledger.get("entries", [])
+                        if entry.get("partition_version") == UNSEEN_PARTITION_VERSION
+                        and entry.get("research_package_id") == package_id
+                        and entry.get("scheduler_attempt_id") == attempt_id
+                        and entry.get("state") == "EVALUATED"
+                        and entry.get("target_date") == package.get("target_date")
+                        and entry.get("archive_sha256") == package.get("archive_sha256")
+                        and entry.get("archive_record_count") == package.get("archive_record_count")
+                        and entry.get("validation_dates") == package.get("validation_dates")
+                        and entry.get("reverse_validation_dates") == package.get("reverse_validation_dates")
+                        and entry.get("r60_discovery_count") == package.get("discovery_count")
+                        and entry.get("discovery_start_date") == package.get("discovery_start_date")
+                        and entry.get("discovery_end_date") == package.get("discovery_end_date")
+                    ]
+                    if len(matching_claims) != 1:
+                        raise research_windows.ResearchWindowError(
+                            "Evaluated package does not have one exact completed sealed claim."
+                        )
+
         if package_id is None:
-            unavailable = research_windows.unavailable_dates(
-                archive["rows"], ledger=ledger, memory=memory, attempts=[]
-            )
-            sequences = [
-                e.get("package_sequence", 0) for e in ledger.get("discovery_exposures", [])
-                if isinstance(e, dict) and e.get("kind") == "RESEARCH_PACKAGE"
-                and e.get("target_date") == archive["last_date"]
-                and e.get("archive_sha256") == archive["archive_sha256"]
-            ]
             packages = research_windows.build_research_packages(
-                archive["rows"], archive_sha256=archive["archive_sha256"],
-                unavailable=unavailable, sequence_start=max(sequences, default=0) + 1,
+                archive["rows"],
+                archive_sha256=archive["archive_sha256"],
+                unavailable=current_unavailable,
+                discovery_only=current_discovery_only,
+                sequence_start=max(
+                    [
+                        exposure.get("package_sequence", 0)
+                        for exposure in ledger.get("discovery_exposures", [])
+                        if isinstance(exposure, dict)
+                        and exposure.get("kind") == "RESEARCH_PACKAGE"
+                        and exposure.get("target_date") == archive["last_date"]
+                        and exposure.get("archive_sha256") == archive["archive_sha256"]
+                    ],
+                    default=0,
+                ) + 1,
                 offline_memory_sha256=offline_digest,
             )
             if not packages:
-                raise research_windows.ResearchWindowError("No genuinely unseen contiguous package remains.")
+                raise research_windows.ResearchWindowError(
+                    "No independent V3 package remains: fresh forward and reverse "
+                    "holdouts plus at least 40 discovery draws are required."
+                )
             package, exposure = packages[0], None
+            prior_discovery_only = set(current_discovery_only)
+
         if package.get("offline_development_memory_sha256") != offline_digest:
-            raise research_windows.ResearchWindowError("Offline development memory digest changed.")
+            raise research_windows.ResearchWindowError(
+                "Offline development memory digest changed."
+            )
         split = research_windows.split_from_package(
-            archive["rows"], package, archive_sha256=archive["archive_sha256"]
+            archive["rows"],
+            package,
+            archive_sha256=archive["archive_sha256"],
+            discovery_only=prior_discovery_only,
         )
         split["evaluated_package_recovery"] = reservation_state == "EVALUATED"
         split["scheduler_attempt_id"] = (
             attempt_id if exposure is not None else None
         )
-        split["previously_consumed_validation_draw_count"] = len(_used_validation_dates(ledger))
-        split["previously_consumed_offline_development_draw_count"] = len(offline_dates)
+        split["previously_consumed_validation_draw_count"] = len(
+            _used_validation_dates(ledger)
+        )
+        split["previously_consumed_offline_development_draw_count"] = len(
+            offline_dates
+        )
         return split, exposure
     except Exception as exc:
         raise SealedEvaluationError(
-            "V3 unseen-package preflight failed closed (" + type(exc).__name__ + "): " + str(exc)
+            "V3 reusable-training/fresh-holdout preflight failed closed ("
+            + type(exc).__name__ + "): " + str(exc)
         ) from None
-
 
 def _pending_claim_with_split(
     archive: dict[str, Any],
