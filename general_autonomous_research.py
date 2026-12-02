@@ -1883,11 +1883,16 @@ def main(argv: list[str] | None = None) -> int:
                     package = plan.get("research_package")
                     if not isinstance(package, dict) or package.get("package_id") != attempt["research_package_id"]:
                         raise AutonomousResearchError("V3 attempt does not contain its exact frozen package.")
+                    archive_rows = sealed.load_archive(args.archive)["rows"]
+                    current_discovery_only = research_windows.discovery_only_dates(
+                        archive_rows, ledger=ledger, memory=memory
+                    )
                     research_windows.validate_package(
                         package,
-                        sealed.load_archive(args.archive)["rows"],
+                        archive_rows,
                         archive_sha256=attempt["archive_sha256"],
                         unavailable=set(package.get("previously_unavailable_dates", [])),
+                        discovery_only=current_discovery_only,
                     )
                     exposure_attempt_id = attempt.get(
                         "research_package_attempt_id", attempt["attempt_id"]
@@ -1898,12 +1903,8 @@ def main(argv: list[str] | None = None) -> int:
                         attempt_id=exposure_attempt_id,
                     )
                     if existing_exposure is None:
-                        archive_rows = sealed.load_archive(args.archive)["rows"]
                         current_unavailable = research_windows.unavailable_dates(
                             archive_rows, ledger=ledger, memory=memory, attempts=[]
-                        )
-                        current_discovery_only = research_windows.discovery_only_dates(
-                            archive_rows, ledger=ledger, memory=memory
                         )
                         research_windows.reserve_research_package(
                             ledger,
