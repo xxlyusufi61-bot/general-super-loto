@@ -1139,7 +1139,7 @@ def prepare_cycle(
             or "adjacency-safe bidirectional partition" in lower
             or "r60 discovery history is shorter than the default minimum training window" in lower
             or "discovery history is shorter than the default minimum" in lower
-            or "no genuinely unseen contiguous package remains" in lower
+            or "no independent v3 package remains" in lower
         ):
             return {
                 "status": "WAITING_FOR_FRESH_SEALED_WINDOWS",
