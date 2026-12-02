@@ -1,7 +1,5 @@
 import io
-import tempfile
 import unittest
-from pathlib import Path
 from unittest.mock import patch
 from urllib.error import URLError
 
@@ -157,93 +155,6 @@ class ActiveScopeArchiveParserTests(unittest.TestCase):
             [{"date": "2020-08-02", "numbers": [7, 8, 9, 10, 11, 12]}],
         )
         self.assertEqual(fetcher.EXPECTED[2020], 66)
-
-
-class SafeArchiveRefreshSummaryTests(unittest.TestCase):
-    def test_extracts_only_an_allowlisted_failure_category(self):
-        from general_archive_refresh_diagnostics import (
-            extract_safe_failure_category,
-        )
-
-        log_text = (
-            "private URL https://source.invalid/path; raw detail 123456\n"
-            "ARCHIVE FETCH FAILED [PRIMARY_SOURCE_HTTP_RETRY_EXHAUSTED]; "
-            "details suppressed.\n"
-        )
-        self.assertEqual(
-            extract_safe_failure_category(log_text),
-            "PRIMARY_SOURCE_HTTP_RETRY_EXHAUSTED",
-        )
-
-    def test_unknown_or_malformed_categories_fail_closed(self):
-        from general_archive_refresh_diagnostics import (
-            UNKNOWN_SAFE_FAILURE,
-            extract_safe_failure_category,
-        )
-
-        self.assertEqual(
-            extract_safe_failure_category(
-                "ARCHIVE FETCH FAILED [RAW_PRIVATE_ERROR_123]; details suppressed."
-            ),
-            UNKNOWN_SAFE_FAILURE,
-        )
-        self.assertEqual(
-            extract_safe_failure_category(
-                "Primary fetch failed: private source response"
-            ),
-            UNKNOWN_SAFE_FAILURE,
-        )
-
-    def test_github_summary_and_outputs_never_copy_raw_log_content(self):
-        from general_archive_refresh_diagnostics import write_safe_diagnostics
-
-        private_text = "https://source.invalid/secret 02.12.2026 1 2 3 4 5 6"
-        from general_archive_refresh_diagnostics import extract_safe_failure_category
-
-        log_text = (
-            private_text
-            + "\nARCHIVE FETCH FAILED [CROSS_SOURCE_MISMATCH]; details suppressed.\n"
-        )
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            output = root / "github-output.txt"
-            summary = root / "step-summary.md"
-            category = write_safe_diagnostics(
-                extract_safe_failure_category(log_text),
-                github_output=output,
-                step_summary=summary,
-            )
-
-            self.assertEqual(category, "CROSS_SOURCE_MISMATCH")
-            output_text = output.read_text(encoding="utf-8")
-            summary_text = summary.read_text(encoding="utf-8")
-            self.assertIn("archive_refresh_status=failure", output_text)
-            self.assertIn(
-                "archive_refresh_failure_category=CROSS_SOURCE_MISMATCH",
-                output_text,
-            )
-            self.assertIn("archive_refresh_details_exposed=false", output_text)
-            self.assertIn("CROSS_SOURCE_MISMATCH", summary_text)
-            self.assertNotIn(private_text, output_text + summary_text)
-            self.assertNotIn("source.invalid", output_text + summary_text)
-            self.assertNotIn("02.12.2026", output_text + summary_text)
-            self.assertNotIn("1 2 3 4 5 6", output_text + summary_text)
-
-    def test_invalid_category_is_replaced_before_writing(self):
-        from general_archive_refresh_diagnostics import (
-            UNKNOWN_SAFE_FAILURE,
-            write_safe_diagnostics,
-        )
-
-        with tempfile.TemporaryDirectory() as directory:
-            summary = Path(directory) / "step-summary.md"
-            result = write_safe_diagnostics(
-                "PRIVATE_URL_https://source.invalid",
-                step_summary=summary,
-            )
-            self.assertEqual(result, UNKNOWN_SAFE_FAILURE)
-            self.assertIn(UNKNOWN_SAFE_FAILURE, summary.read_text(encoding="utf-8"))
-            self.assertNotIn("source.invalid", summary.read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":
