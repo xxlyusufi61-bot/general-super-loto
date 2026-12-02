@@ -144,12 +144,22 @@ jobs:
           fi
           cp super_loto_archive.json "$RUNNER_TEMP/general-archive-before-refresh.json"
       - name: Refresh and validate the 6-of-60 canonical archive
+        id: archive_fetch
         run: |
-          if python3 general_archive_fetch.py > /tmp/general-archive-fetch.log 2>&1; then
+          archive_log="$RUNNER_TEMP/general-archive-fetch.log"
+          set +e
+          python3 general_archive_fetch.py > "$archive_log" 2>&1
+          fetch_status=$?
+          set -e
+          if [ "$fetch_status" -eq 0 ]; then
             echo "Archive refresh completed and validated."
           else
+            python3 general_archive_refresh_diagnostics.py \\
+              --log "$archive_log" \\
+              --github-output "$GITHUB_OUTPUT" \\
+              --step-summary "$GITHUB_STEP_SUMMARY"
             echo "Archive refresh failed; no research cycle will start."
-            exit 1
+            exit "$fetch_status"
           fi
       - name: Detect a newly appended verified draw
         id: chronological_trigger
