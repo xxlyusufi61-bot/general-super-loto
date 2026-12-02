@@ -202,7 +202,7 @@ class SafeArchiveRefreshSummaryTests(unittest.TestCase):
 
         log_text = (
             private_text
-            + "\\nARCHIVE FETCH FAILED [CROSS_SOURCE_MISMATCH]; details suppressed.\\n"
+            + "\nARCHIVE FETCH FAILED [CROSS_SOURCE_MISMATCH]; details suppressed.\n"
         )
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
