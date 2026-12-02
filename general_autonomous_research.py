@@ -1887,13 +1887,6 @@ def main(argv: list[str] | None = None) -> int:
                     current_discovery_only = research_windows.discovery_only_dates(
                         archive_rows, ledger=ledger, memory=memory
                     )
-                    research_windows.validate_package(
-                        package,
-                        archive_rows,
-                        archive_sha256=attempt["archive_sha256"],
-                        unavailable=set(package.get("previously_unavailable_dates", [])),
-                        discovery_only=current_discovery_only,
-                    )
                     exposure_attempt_id = attempt.get(
                         "research_package_attempt_id", attempt["attempt_id"]
                     )
@@ -1901,6 +1894,20 @@ def main(argv: list[str] | None = None) -> int:
                         ledger,
                         package_id=attempt["research_package_id"],
                         attempt_id=exposure_attempt_id,
+                    )
+                    prior_discovery_only = set(current_discovery_only)
+                    if existing_exposure is not None and research_windows.package_exposure_status(
+                        ledger, existing_exposure
+                    ) in {"EXPOSED", "CLAIMED", "EVALUATED"}:
+                        prior_discovery_only.difference_update(
+                            set(package.get("discovery_dates", []))
+                        )
+                    research_windows.validate_package(
+                        package,
+                        archive_rows,
+                        archive_sha256=attempt["archive_sha256"],
+                        unavailable=set(package.get("previously_unavailable_dates", [])),
+                        discovery_only=prior_discovery_only,
                     )
                     if existing_exposure is None:
                         current_unavailable = research_windows.unavailable_dates(
