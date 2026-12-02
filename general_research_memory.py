@@ -392,6 +392,8 @@ def _validate_sealed_plan_binding(
     archive: dict[str, Any],
     ledger: dict[str, Any],
     claim: dict[str, Any] | None,
+    *,
+    memory_path: str | Path = MEMORY_PATH,
 ) -> None:
     """Prove that the redaction plan belongs to this exact archive/target."""
     if not isinstance(plan, dict) or not isinstance(archive, dict) or not isinstance(ledger, dict):
@@ -490,7 +492,7 @@ def _validate_sealed_plan_binding(
         stored_package = general_research_windows.package_from_exposure(exposure)
         if stored_package != package:
             raise ResearchMemoryError("V3 package plan differs from the append-only exposure record.")
-        current_memory = load_memory(MEMORY_PATH)
+        current_memory = load_memory(memory_path)
         current_unavailable = general_research_windows.unavailable_dates(
             archive.get("rows"), ledger=ledger, memory=current_memory, attempts=[]
         )
@@ -521,7 +523,7 @@ def _validate_sealed_plan_binding(
             discovery_only=prior_discovery_only,
         )
         split["scheduler_attempt_id"] = attempt_id
-        offline_dates, offline_digest = _offline_development_consumption()
+        offline_dates, offline_digest = _offline_development_consumption(memory_path)
         if stored_package.get("offline_development_memory_sha256") != offline_digest:
             raise ResearchMemoryError("V3 package no longer matches the offline-memory digest.")
         split["previously_consumed_validation_draw_count"] = len(get_used_validation_dates(ledger))
@@ -1516,7 +1518,7 @@ def record_cycle(
         or run_status.get("failed_direction") in {"forward", "reverse"}
     )
     if needs_directional_record:
-        _validate_sealed_plan_binding(plan, archive, ledger, claim)
+        _validate_sealed_plan_binding(plan, archive, ledger, claim, memory_path=memory_path)
     reserved_report_dates = _reserved_validation_dates(plan) if needs_directional_record else set()
     if needs_directional_record and isinstance(plan.get("research_package"), dict):
         reserved_report_dates.update(
