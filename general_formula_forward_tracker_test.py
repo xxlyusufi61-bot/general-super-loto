@@ -122,6 +122,13 @@ class ForwardFormulaTrackingTests(unittest.TestCase):
             self.assertNotIn('"predicted_numbers"', serialized)
             self.assertEqual(result["new_forward_draw_evaluations"], 3)
             self.assertEqual(result["reverse_formulas_tracked"], 0)
+            self.assertTrue(result["notification_recommended"])
+            summary = result["formula_summaries"][0]
+            self.assertEqual(summary["evaluation_count"], 3)
+            self.assertEqual(summary["new_evaluations_this_run"], 3)
+            self.assertIsInstance(summary["mean_hits_out_of_6"], float)
+            self.assertEqual(sum(summary["hit_distribution"].values()), 3)
+            self.assertFalse(result["predictive_claim"])
             tracker.validate_tracking_archive_bindings(updated, rows)
             changed_archive = copy.deepcopy(rows)
             changed_archive[0]["numbers"] = [1, 2, 3, 4, 5, 7]
@@ -153,6 +160,9 @@ class ForwardFormulaTrackingTests(unittest.TestCase):
             self.assertEqual(updated["entries"][0]["discovery_target_date"], rows[-1]["date"])
             self.assertEqual(updated["entries"][0]["evaluations"], [])
             self.assertEqual(result["new_forward_draw_evaluations"], 0)
+            self.assertTrue(result["notification_recommended"])
+            self.assertEqual(result["formula_summaries"][0]["evaluation_count"], 0)
+            self.assertIsNone(result["formula_summaries"][0]["mean_hits_out_of_6"])
 
     def test_old_memory_entries_are_not_retroactively_registered_or_backfilled(self):
         rows = synthetic_rows(43)
