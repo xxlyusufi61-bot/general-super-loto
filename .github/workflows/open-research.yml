@@ -36,6 +36,8 @@ name: GENERAL Blank-Slate Research
       - "docs/safe-hypothesis-execution.md"
       - "general_research_memory.py"
       - "general_research_memory_test.py"
+      - "general_formula_forward_tracker.py"
+      - "general_formula_forward_tracker_test.py"
       - "general_offline_hypothesis_discovery.py"
       - "general_offline_hypothesis_discovery_test.py"
       - "docs/general-offline-hypothesis-discovery.md"
@@ -83,6 +85,8 @@ name: GENERAL Blank-Slate Research
       - "docs/safe-hypothesis-execution.md"
       - "general_research_memory.py"
       - "general_research_memory_test.py"
+      - "general_formula_forward_tracker.py"
+      - "general_formula_forward_tracker_test.py"
       - "general_offline_hypothesis_discovery.py"
       - "general_offline_hypothesis_discovery_test.py"
       - "docs/general-offline-hypothesis-discovery.md"
@@ -132,8 +136,8 @@ jobs:
         run: python -m pip install --disable-pip-version-check --no-input -r requirements.txt
       - name: Compile and test blank-slate runner
         run: |
-          python3 -m py_compile general_autonomous_research.py general_autonomous_research_test.py general_target_queue.py general_target_queue_test.py general_open_research.py general_open_research_test.py general_hypothesis_proposals.py general_hypothesis_proposals_test.py general_hypothesis_execution.py general_hypothesis_execution_test.py general_execution_spec_dispatch.py general_execution_spec_dispatch_test.py general_hypothesis_execution_v2.py general_hypothesis_execution_v2_test.py general_bidirectional_evaluation.py general_bidirectional_evaluation_test.py general_execution_spec_parser.py general_execution_spec_parser_test.py general_sealed_evaluation.py general_sealed_evaluation_test.py general_sealed_evaluation_v2_test.py general_source_context.py general_source_context_test.py general_research_memory.py general_research_memory_test.py general_offline_hypothesis_discovery.py general_offline_hypothesis_discovery_test.py general_single_request_token_test.py general_single_request_token_test_test.py
-          python3 -m unittest -v general_live_consent_test general_hypothesis_proposals_test general_open_research_test general_target_queue_test general_autonomous_research_test general_single_request_token_test_test general_hypothesis_execution_test general_execution_spec_dispatch_test general_hypothesis_execution_v2_test general_bidirectional_evaluation_test general_execution_spec_parser_test general_sealed_evaluation_test general_sealed_evaluation_v2_test general_source_context_test general_research_memory_test general_offline_hypothesis_discovery_test
+          python3 -m py_compile general_autonomous_research.py general_autonomous_research_test.py general_target_queue.py general_target_queue_test.py general_open_research.py general_open_research_test.py general_hypothesis_proposals.py general_hypothesis_proposals_test.py general_hypothesis_execution.py general_hypothesis_execution_test.py general_execution_spec_dispatch.py general_execution_spec_dispatch_test.py general_hypothesis_execution_v2.py general_hypothesis_execution_v2_test.py general_bidirectional_evaluation.py general_bidirectional_evaluation_test.py general_execution_spec_parser.py general_execution_spec_parser_test.py general_sealed_evaluation.py general_sealed_evaluation_test.py general_sealed_evaluation_v2_test.py general_source_context.py general_source_context_test.py general_research_memory.py general_research_memory_test.py general_formula_forward_tracker.py general_formula_forward_tracker_test.py general_offline_hypothesis_discovery.py general_offline_hypothesis_discovery_test.py general_single_request_token_test.py general_single_request_token_test_test.py
+          python3 -m unittest -v general_live_consent_test general_hypothesis_proposals_test general_open_research_test general_target_queue_test general_autonomous_research_test general_single_request_token_test_test general_hypothesis_execution_test general_execution_spec_dispatch_test general_hypothesis_execution_v2_test general_bidirectional_evaluation_test general_execution_spec_parser_test general_sealed_evaluation_test general_sealed_evaluation_v2_test general_source_context_test general_research_memory_test general_formula_forward_tracker_test general_offline_hypothesis_discovery_test
 
   research:
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.confirm_live_calls == 'I_CONFIRM_FREE_ONLY_NO_BILLING_AND_APPROVE_SHARED_1500_PER_24H_NVIDIA_BUDGET' && inputs.confirm_free_usage_verified == true }}
@@ -331,6 +335,7 @@ jobs:
         run: python3 general_rule_change.py submit-report --report open_research_report.md
 
       - name: Append sanitized GENERAL research memory
+        id: research_memory
         if: ${{ always() && (steps.nvidia-research.outcome == 'success' || steps.nvidia-research.outcome == 'failure') }}
         env:
           NVIDIA_OUTCOME: ${{ steps.nvidia-research.outcome }}
@@ -360,9 +365,22 @@ jobs:
           fi
           echo "Research-memory candidate prepared for the dedicated state-store commit."
 
+      - name: Evaluate prior GENERAL formulas on later draws and register this cycle's forward formula
+        id: forward_formula_tracking
+        if: ${{ always() && (steps.nvidia-research.outcome == 'success' || steps.nvidia-research.outcome == 'failure') && steps.research_memory.outcome == 'success' }}
+        run: |
+          python3 general_formula_forward_tracker.py process \
+            --archive super_loto_archive.json \
+            --memory general_research_memory.json \
+            --run-id "$GITHUB_RUN_ID" \
+            --run-attempt "$GITHUB_RUN_ATTEMPT" \
+            --github-output "$GITHUB_OUTPUT" \
+            --report general_formula_forward_tracking_report.json
+          cat "$GITHUB_OUTPUT"
+
       - name: Publish sanitized GENERAL research memory
         id: persist-research-memory
-        if: ${{ always() && (steps.nvidia-research.outcome == 'success' || steps.nvidia-research.outcome == 'failure') }}
+        if: ${{ always() && (steps.nvidia-research.outcome == 'success' || steps.nvidia-research.outcome == 'failure') && steps.forward_formula_tracking.outcome == 'success' }}
         uses: ./.github/actions/publish-automation-state
         with:
           app_client_id: ${{ vars.GENERAL_AUTOMATION_STATE_WRITER_APP_CLIENT_ID }}
@@ -371,6 +389,21 @@ jobs:
           expected_generation: ${{ steps.persist-sealed-evaluation.outputs.generation || steps.persist-sealed-claim.outputs.generation || steps.publish-archive.outputs.generation || steps.state_bootstrap.outputs.generation }}
           objects: research_memory
           message: "Record sanitized GENERAL directional research memory"
+
+      - name: Send prospective forward formula tracking results to Telegram
+        if: ${{ always() && steps.forward_formula_tracking.outcome == 'success' && steps.forward_formula_tracking.outputs.forward_tracking_notification_recommended == 'true' && steps.persist-research-memory.outcome == 'success' }}
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: |
+          python3 telegram_report.py \
+            --title "İleriye dönük formül ölçümü" \
+            --status success \
+            --branch general-automation-state \
+            --run-url "https://github.com/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
+            --kind forward-tracking \
+            --report-log general_formula_forward_tracking_report.json \
+            --non-blocking-delivery
 
       - name: Upload direction-isolated hypothesis reports and safe metadata
         if: ${{ always() }}
@@ -392,5 +425,6 @@ jobs:
             open_research_run_status.json
             open_research_retry_audit.json
             general_evaluation_ledger.json
+            general_formula_forward_tracking_report.json
           if-no-files-found: ignore
           retention-days: 14

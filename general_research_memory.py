@@ -29,8 +29,8 @@ from general_execution_spec_dispatch import (
     validate_execution_spec,
 )
 
-VERSION = "0.2.0"
-SCHEMA_VERSION = 3
+VERSION = "0.3.0"
+SCHEMA_VERSION = 4
 PROJECT = "GENERAL Super Loto"
 RESEARCH_EPOCH = "general-open-research-memory-v2"
 RESEARCH_SCOPE_START = date(2020, 8, 2)
@@ -586,6 +586,7 @@ def empty_memory() -> dict[str, Any]:
     # Offline symbolic learning is a separate append-only namespace within the
     # existing research_memory state object. It is not a fifth state-store object.
     from general_offline_hypothesis_discovery import empty_memory as empty_offline_memory
+    from general_formula_forward_tracker import empty_tracking_document
     return {
         "schema_version": SCHEMA_VERSION,
         "project": PROJECT,
@@ -598,6 +599,7 @@ def empty_memory() -> dict[str, Any]:
         ),
         "entries": [],
         "offline_research": empty_offline_memory(),
+        "forward_formula_tracking": empty_tracking_document(),
     }
 
 
@@ -934,16 +936,24 @@ def load_memory(path: str | Path = MEMORY_PATH) -> dict[str, Any]:
     except (OSError, UnicodeError, json.JSONDecodeError):
         raise ResearchMemoryError("Research-memory file could not be read as valid UTF-8 JSON.") from None
     legacy_keys = {"schema_version", "project", "research_epoch", "purpose", "entries"}
-    current_keys = legacy_keys | {"offline_research"}
+    schema3_keys = legacy_keys | {"offline_research"}
+    current_keys = schema3_keys | {"forward_formula_tracking"}
     if not isinstance(payload, dict):
         raise ResearchMemoryError("Research-memory file has an invalid schema; failing closed.")
-    # Existing schema-v2 state is upgraded in memory only. The next legitimate
-    # append through the established research_memory state object persists v3.
+    # Older schema-v2/v3 state is upgraded in memory only. The next legitimate
+    # generation-guarded research_memory write persists schema v4.
     if payload.get("schema_version") == 2 and set(payload) == legacy_keys:
         payload = dict(payload)
         payload["schema_version"] = SCHEMA_VERSION
         from general_offline_hypothesis_discovery import empty_memory as empty_offline_memory
+        from general_formula_forward_tracker import empty_tracking_document
         payload["offline_research"] = empty_offline_memory()
+        payload["forward_formula_tracking"] = empty_tracking_document()
+    elif payload.get("schema_version") == 3 and set(payload) == schema3_keys:
+        payload = dict(payload)
+        payload["schema_version"] = SCHEMA_VERSION
+        from general_formula_forward_tracker import empty_tracking_document
+        payload["forward_formula_tracking"] = empty_tracking_document()
     if (
         set(payload) != current_keys
         or type(payload.get("schema_version")) is not int
@@ -956,11 +966,13 @@ def load_memory(path: str | Path = MEMORY_PATH) -> dict[str, Any]:
     ):
         raise ResearchMemoryError("Research-memory file has an invalid schema; failing closed.")
     from general_offline_hypothesis_discovery import validate_memory_document
+    from general_formula_forward_tracker import validate_tracking_document
     try:
         validate_memory_document(payload["offline_research"])
+        validate_tracking_document(payload["forward_formula_tracking"])
     except Exception as exc:
         raise ResearchMemoryError(
-            "Offline research-memory namespace failed its independent validator: "
+            "A GENERAL research-memory namespace failed its independent validator: "
             + type(exc).__name__
         ) from None
     seen_cycles: set[str] = set()
@@ -974,6 +986,14 @@ def load_memory(path: str | Path = MEMORY_PATH) -> dict[str, Any]:
         if previous_target is not None and current_target < previous_target:
             raise ResearchMemoryError("Research-memory entries must remain chronological.")
         previous_target = current_target
+    from general_formula_forward_tracker import validate_tracking_sources
+    try:
+        validate_tracking_sources(payload["forward_formula_tracking"], payload["entries"])
+    except Exception as exc:
+        raise ResearchMemoryError(
+            "Forward formula tracking provenance failed its GENERAL-memory binding: "
+            + type(exc).__name__
+        ) from None
     return payload
 
 
@@ -1808,6 +1828,19 @@ def _write_memory(memory: dict[str, Any], path: str | Path) -> None:
         or memory["offline_research"] != checked["offline_research"]
     ):
         raise ResearchMemoryError("Memory update is not append-only; sealed entries or the offline namespace changed.")
+    from general_formula_forward_tracker import is_append_only_update
+    if not is_append_only_update(
+        checked["forward_formula_tracking"], memory["forward_formula_tracking"]
+    ):
+        raise ResearchMemoryError("Forward formula tracking may only be extended append-only.")
+    from general_formula_forward_tracker import validate_tracking_sources
+    try:
+        validate_tracking_sources(memory["forward_formula_tracking"], memory["entries"])
+    except Exception as exc:
+        raise ResearchMemoryError(
+            "Forward formula tracking update lacks an exact GENERAL source-memory entry: "
+            + type(exc).__name__
+        ) from None
     if len(memory["entries"]) < len(checked["entries"]):
         raise ResearchMemoryError("Memory entries cannot be deleted.")
     # The persisted prefix was already validated by load_memory above and is
@@ -1829,6 +1862,29 @@ def _write_memory(memory: dict[str, Any], path: str | Path) -> None:
     temp = target.with_name(target.name + ".tmp")
     temp.write_text(json.dumps(memory, ensure_ascii=False, indent=2, allow_nan=False) + "\n", encoding="utf-8")
     temp.replace(target)
+
+
+def update_forward_formula_tracking(
+    updated_tracking: dict[str, Any],
+    *,
+    path: str | Path = MEMORY_PATH,
+) -> dict[str, Any]:
+    """Append forward formula evaluations/registrations within the existing state object."""
+    from general_formula_forward_tracker import (
+        is_append_only_update,
+        validate_tracking_document,
+    )
+    current = load_memory(path)
+    checked = validate_tracking_document(updated_tracking)
+    previous = current["forward_formula_tracking"]
+    if checked == previous:
+        return {"status": "NO_CHANGE", "entries": len(checked["entries"])}
+    if not is_append_only_update(previous, checked):
+        raise ResearchMemoryError("Forward formula tracking update is not append-only.")
+    updated = dict(current)
+    updated["forward_formula_tracking"] = checked
+    _write_memory(updated, path)
+    return {"status": "APPENDED", "entries": len(checked["entries"])}
 
 
 def _compact_proposal(proposal: dict[str, Any]) -> dict[str, Any]:

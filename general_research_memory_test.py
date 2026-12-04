@@ -1514,34 +1514,62 @@ class ResearchMemoryWorkflowWiringTests(unittest.TestCase):
         self.assertNotIn("git add general_evaluation_ledger.json", workflow)
         self.assertNotIn("git add general_research_memory.json", workflow)
         self.assertIn("general_research_memory_test.py", workflow)
+        self.assertIn("general_formula_forward_tracker.py process", workflow)
+        self.assertIn("--report general_formula_forward_tracking_report.json", workflow)
+        self.assertIn("--kind forward-tracking", workflow)
+        self.assertIn("general_formula_forward_tracking_report.json", workflow)
+        tracker_step = workflow.index("- name: Evaluate prior GENERAL formulas on later draws")
+        publish_step = workflow.index("- name: Publish sanitized GENERAL research memory")
+        self.assertLess(tracker_step, publish_step)
+        publish_end = workflow.index("- name: Send prospective forward formula tracking results to Telegram")
+        self.assertIn("steps.research_memory.outcome == 'success'", workflow[tracker_step:publish_step])
+        self.assertIn("steps.forward_formula_tracking.outcome == 'success'", workflow[publish_step:publish_end])
+        self.assertIn("--report general_formula_forward_tracking_report.json", workflow[tracker_step:publish_step])
+        telegram_step = workflow.index("- name: Send prospective forward formula tracking results to Telegram")
+        self.assertLess(publish_step, telegram_step)
+        self.assertIn("--kind forward-tracking", workflow[telegram_step:])
 
     def test_autonomous_workflow_persists_memory_before_atomic_terminal_fifo_outcome(self):
         workflow = Path(".github/workflows/general-autonomous-research.yml").read_text(encoding="utf-8")
         self.assertIn("python3 general_research_memory.py record-cycle", workflow)
         self.assertIn("objects: archive", workflow)
         self.assertIn("objects: evaluation_ledger", workflow)
-        self.assertIn("objects: autonomous_research_state research_memory", workflow)
+        self.assertIn("'autonomous_research_state research_memory evaluation_ledger'", workflow)
+        self.assertIn("'autonomous_research_state evaluation_ledger'", workflow)
+        self.assertIn("general_formula_forward_tracker.py process", workflow)
+        self.assertIn("--report general_formula_forward_tracking_report.json", workflow)
+        self.assertIn("--kind forward-tracking", workflow)
+        self.assertIn("- name: Send safe forward formula tracking results to Telegram", workflow)
+        self.assertIn("general_formula_forward_tracking_report.json", workflow)
         self.assertIn("general_evaluation_snapshots/", workflow)
         self.assertNotIn("git rebase origin/main", workflow)
         self.assertIn("steps.attempt_reservation.outputs.attempt_id != ''", workflow)
+        self.assertIn("--report general_formula_forward_tracking_report.json", workflow)
+        self.assertIn("--kind forward-tracking", workflow)
 
         memory_step = workflow.index("- name: Append sanitized GENERAL research memory")
+        tracker_step = workflow.index("- name: Evaluate prior GENERAL formulas on later chronological draws")
+        persist_tracking_without_attempt = workflow.index("- name: Persist forward formula tracking when no research attempt was reserved")
         success_step = workflow.index("- name: Record successful evaluation outcome")
         no_candidate_step = workflow.index("- name: Record no-candidate outcome without scoring the archive")
         failure_step = workflow.index("- name: Record failed claimed cycle")
         persist_step = workflow.index("- name: Persist final scheduler state and sanitized research memory")
-        self.assertLess(memory_step, success_step)
-        self.assertLess(memory_step, no_candidate_step)
+        self.assertLess(memory_step, tracker_step)
+        self.assertLess(tracker_step, success_step)
+        self.assertLess(tracker_step, no_candidate_step)
+        self.assertLess(persist_tracking_without_attempt, success_step)
         self.assertLess(memory_step, failure_step)
         self.assertLess(success_step, persist_step)
         self.assertLess(no_candidate_step, persist_step)
         self.assertLess(failure_step, persist_step)
 
-        self.assertIn("id: research_memory", workflow[memory_step:success_step])
-        self.assertIn("steps.research_memory.outcome == 'success'", workflow[success_step:no_candidate_step])
-        self.assertIn("steps.research_memory.outcome == 'success'", workflow[no_candidate_step:failure_step])
+        self.assertIn("id: research_memory", workflow[memory_step:tracker_step])
+        self.assertIn("steps.research_memory.outcome == 'success'", workflow[tracker_step:success_step])
+        self.assertIn("steps.forward_formula_tracking.outcome == 'success'", workflow[success_step:no_candidate_step])
+        self.assertIn("steps.forward_formula_tracking.outcome == 'success'", workflow[no_candidate_step:failure_step])
         failed_block = workflow[failure_step:persist_step]
         self.assertIn("steps.research_memory.outcome == 'failure'", failed_block)
+        self.assertIn("steps.forward_formula_tracking.outcome == 'failure'", failed_block)
         self.assertIn("steps.finish_evaluation.outcome == 'failure'", failed_block)
         self.assertIn("steps.finish_no_candidate.outcome == 'failure'", failed_block)
         self.assertIn("FINISH_EVALUATION_OUTCOME", failed_block)
@@ -1557,7 +1585,12 @@ class ResearchMemoryWorkflowWiringTests(unittest.TestCase):
         self.assertNotIn("steps.persist_final_state.outcome", persist_eval_step)
         self.assertIn("steps.persist_final_state.outcome == 'success'", evaluation_telegram)
         self.assertIn("steps.persist_final_state.outcome == 'success'", no_candidate_telegram)
+        forward_tracking_telegram = workflow[workflow.index("- name: Send safe forward formula tracking results to Telegram"):workflow.index("- name: Upload forward formula tracking report when no research attempt was reserved")]
+        self.assertIn("steps.forward_formula_tracking.outputs.forward_tracking_notification_recommended == 'true'", forward_tracking_telegram)
+        self.assertIn("--kind forward-tracking", forward_tracking_telegram)
+        self.assertIn("--non-blocking-delivery", forward_tracking_telegram)
         self.assertIn("steps.research_memory.outcome == 'failure'", failure_telegram)
+        self.assertIn("steps.forward_formula_tracking.outcome == 'failure'", failure_telegram)
         self.assertIn("steps.persist_final_state.outcome == 'failure'", failure_telegram)
 
 
@@ -1878,17 +1911,58 @@ class AutonomousResearchMemoryIntegrationTests(unittest.TestCase):
 
 
 
-    def test_schema_v2_memory_reads_as_schema_v3_without_mutating_the_file(self):
+
+    def test_schema_v3_memory_reads_as_schema_v4_without_mutating_the_file(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "research-memory.json"
+            legacy = memory.empty_memory()
+            legacy.pop("forward_formula_tracking")
+            legacy["schema_version"] = 3
+            original = json.dumps(legacy, ensure_ascii=False, indent=2) + "\n"
+            path.write_text(original, encoding="utf-8")
+            loaded = memory.load_memory(path)
+            self.assertEqual(loaded["schema_version"], 4)
+            self.assertEqual(loaded["forward_formula_tracking"]["entries"], [])
+            self.assertEqual(path.read_text(encoding="utf-8"), original)
+
+    def test_forward_formula_tracking_updates_are_generation_store_append_only(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "research-memory.json"
+            path.write_text(
+                json.dumps(memory.empty_memory(), ensure_ascii=False, indent=2) + "\n",
+                encoding="utf-8",
+            )
+            tracking = memory.empty_memory()["forward_formula_tracking"]
+            tracking["activated_at_utc"] = "2026-12-04T10:00:00+00:00"
+            tracking["activation_target_date"] = "2026-12-03"
+            result = memory.update_forward_formula_tracking(tracking, path=path)
+            self.assertEqual(result["status"], "APPENDED")
+            saved = memory.load_memory(path)
+            self.assertEqual(
+                saved["forward_formula_tracking"]["activation_target_date"],
+                "2026-12-03",
+            )
+
+            tampered = copy.deepcopy(saved["forward_formula_tracking"])
+            tampered["activation_target_date"] = "2026-12-04"
+            with self.assertRaisesRegex(
+                memory.ResearchMemoryError, "append-only"
+            ):
+                memory.update_forward_formula_tracking(tampered, path=path)
+
+    def test_schema_v2_memory_reads_as_schema_v4_without_mutating_the_file(self):
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp) / "research-memory.json"
             legacy = memory.empty_memory()
             legacy.pop("offline_research")
+            legacy.pop("forward_formula_tracking")
             legacy["schema_version"] = 2
             original = json.dumps(legacy, ensure_ascii=False, indent=2) + "\n"
             path.write_text(original, encoding="utf-8")
             loaded = memory.load_memory(path)
-            self.assertEqual(loaded["schema_version"], 3)
+            self.assertEqual(loaded["schema_version"], 4)
             self.assertEqual(loaded["offline_research"]["entries"], [])
+            self.assertEqual(loaded["forward_formula_tracking"]["entries"], [])
             self.assertEqual(path.read_text(encoding="utf-8"), original)
 
     def test_combined_research_memory_rejects_duplicate_root_keys(self):
