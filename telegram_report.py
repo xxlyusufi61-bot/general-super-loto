@@ -850,8 +850,8 @@ def format_forward_formula_tracking_messages(
         raise ValueError("Forward formula-tracking report has no new result to notify.")
     expected_summary_keys = {
         "formula_id", "source_entry_id", "discovery_target_date",
-        "evaluation_count", "new_evaluations_this_run",
-        "first_evaluated_date", "last_evaluated_date",
+        "evaluation_count", "newly_registered_this_run",
+        "new_evaluations_this_run", "first_evaluated_date", "last_evaluated_date",
         "mean_hits_out_of_6", "uniform_random_expected_hits_out_of_6",
         "mean_minus_random_baseline", "hit_distribution",
     }
@@ -901,14 +901,24 @@ def format_forward_formula_tracking_messages(
             last_day = canonical_day(item["last_evaluated_date"], "last evaluation date")
             if not (discovery_day < first_day <= last_day <= active_target):
                 raise ValueError("Forward formula evaluation dates violate discovery chronology.")
+        if type(item["newly_registered_this_run"]) is not bool:
+            raise ValueError("Forward formula registration flag is invalid.")
         new_eval_sum += new_count
         safe_summaries.append(item)
-    if new_eval_sum != report["new_forward_draw_evaluations"]:
-        raise ValueError("Forward formula new-evaluation total is inconsistent.")
-    if not (report["registered_formula_count"] or report["new_forward_draw_evaluations"]):
+    new_registration_sum = sum(item["newly_registered_this_run"] for item in safe_summaries)
+    if (
+        new_eval_sum != report["new_forward_draw_evaluations"]
+        or new_registration_sum != report["registered_formula_count"]
+    ):
+        raise ValueError("Forward formula new-result totals are inconsistent.")
+    notified_summaries = [
+        item for item in safe_summaries
+        if item["newly_registered_this_run"] or item["new_evaluations_this_run"] > 0
+    ]
+    if not notified_summaries:
         raise ValueError("Forward formula-tracking report has nothing new to report.")
 
-    chunks = [safe_summaries[index:index + 5] for index in range(0, len(safe_summaries), 5)]
+    chunks = [notified_summaries[index:index + 5] for index in range(0, len(notified_summaries), 5)]
     messages = []
     for chunk_index, chunk in enumerate(chunks):
         lines = [
