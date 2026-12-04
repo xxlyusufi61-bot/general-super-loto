@@ -361,6 +361,7 @@ def _new_formula_entry(memory_entry: dict[str, Any], *, registered_at_utc: str) 
 def _formula_summary(
     formula: dict[str, Any],
     *,
+    newly_registered_this_run: bool,
     new_evaluations_this_run: int,
 ) -> dict[str, Any]:
     evaluations = formula["evaluations"]
@@ -371,6 +372,7 @@ def _formula_summary(
         "source_entry_id": formula["source_entry_id"],
         "discovery_target_date": formula["discovery_target_date"],
         "evaluation_count": len(evaluations),
+        "newly_registered_this_run": newly_registered_this_run,
         "new_evaluations_this_run": new_evaluations_this_run,
         "first_evaluated_date": evaluations[0]["target_date"] if evaluations else None,
         "last_evaluated_date": evaluations[-1]["target_date"] if evaluations else None,
@@ -493,6 +495,7 @@ def process_tracking(
     ).hexdigest()
     known_ids = {item["formula_id"] for item in tracking["entries"]}
     registrations = 0
+    newly_registered_ids: set[str] = set()
     for memory_entry in memory["entries"]:
         if memory_entry["cycle_id"] != cycle_id:
             continue
@@ -511,6 +514,7 @@ def process_tracking(
         tracking["entries"].append(candidate)
         known_ids.add(candidate["formula_id"])
         registrations += 1
+        newly_registered_ids.add(candidate["formula_id"])
         changed = True
 
     validate_tracking_document(tracking)
@@ -531,6 +535,7 @@ def process_tracking(
         "formula_summaries": [
             _formula_summary(
                 formula,
+                newly_registered_this_run=formula["formula_id"] in newly_registered_ids,
                 new_evaluations_this_run=new_evaluations_by_formula.get(formula["formula_id"], 0),
             )
             for formula in tracking["entries"]
