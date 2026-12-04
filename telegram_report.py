@@ -796,7 +796,7 @@ def format_forward_formula_tracking_messages(
     """Format safe prospective formula metrics; never expose draw/prediction values."""
     required = {
         "schema_version", "purpose", "status", "active_target_date",
-        "activation_target_date", "registered_formula_count",
+        "activation_target_date", "updated", "registered_formula_count",
         "tracked_formula_count", "new_forward_draw_evaluations",
         "reverse_formulas_tracked", "formula_summaries",
         "notification_recommended", "target_numbers_stored",
@@ -810,7 +810,8 @@ def format_forward_formula_tracking_messages(
         type(report.get("schema_version")) is not int
         or report.get("schema_version") != 1
         or report.get("purpose") != "APPEND_ONLY_PROSPECTIVE_FORWARD_FORMULA_MONITORING"
-        or report.get("status") not in {"UPDATED", "NO_CHANGE"}
+        or report.get("status") != "UPDATED"
+        or report.get("updated") is not True
         or report.get("reverse_formulas_tracked") != 0
         or report.get("target_numbers_stored") is not False
         or report.get("predicted_numbers_stored") is not False
@@ -833,7 +834,9 @@ def format_forward_formula_tracking_messages(
         return parsed
 
     active_target = canonical_day(report["active_target_date"], "active target date")
-    canonical_day(report["activation_target_date"], "tracking activation date")
+    activation_target = canonical_day(report["activation_target_date"], "tracking activation date")
+    if activation_target > active_target:
+        raise ValueError("Forward formula-tracking activation is after the active target.")
     for field in (
         "registered_formula_count", "tracked_formula_count",
         "new_forward_draw_evaluations",
@@ -877,6 +880,14 @@ def format_forward_formula_tracking_messages(
             raise ValueError("Forward formula evaluation counts are invalid.")
         if item["uniform_random_expected_hits_out_of_6"] != 0.6:
             raise ValueError("Forward formula random baseline is invalid.")
+        if type(item["newly_registered_this_run"]) is not bool:
+            raise ValueError("Forward formula registration flag is invalid.")
+        if item["newly_registered_this_run"] and (
+            count != 0
+            or new_count != 0
+            or item["discovery_target_date"] != report["active_target_date"]
+        ):
+            raise ValueError("A newly registered formula cannot have same-run forward test results.")
         distribution = item["hit_distribution"]
         if (
             not isinstance(distribution, dict)
@@ -902,8 +913,12 @@ def format_forward_formula_tracking_messages(
             last_day = canonical_day(item["last_evaluated_date"], "last evaluation date")
             if not (discovery_day < first_day <= last_day <= active_target):
                 raise ValueError("Forward formula evaluation dates violate discovery chronology.")
-        if type(item["newly_registered_this_run"]) is not bool:
-            raise ValueError("Forward formula registration flag is invalid.")
+        if count > 0:
+            distribution_mean = sum(
+                value * distribution[str(value)] for value in range(7)
+            ) / count
+            if abs(mean - distribution_mean) > 0.00001:
+                raise ValueError("Forward formula mean does not match its hit distribution.")
         new_eval_sum += new_count
         safe_summaries.append(item)
     new_registration_sum = sum(item["newly_registered_this_run"] for item in safe_summaries)
