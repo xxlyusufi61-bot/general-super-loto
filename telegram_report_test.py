@@ -11,11 +11,116 @@ from pathlib import Path
 from unittest.mock import patch
 
 import telegram_report
-from telegram_report import format_message, format_offline_research_messages, format_research_messages, read_report
+from telegram_report import (
+    format_message,
+    format_forward_formula_tracking_messages,
+    format_offline_research_messages,
+    format_research_messages,
+    read_report,
+)
 from general_hypothesis_proposals import _render_expression
 
 
 class TelegramReportTests(unittest.TestCase):
+    def _forward_tracking_fixture(self):
+        return {
+            "schema_version": 1,
+            "purpose": "APPEND_ONLY_PROSPECTIVE_FORWARD_FORMULA_MONITORING",
+            "status": "UPDATED",
+            "active_target_date": "2026-12-05",
+            "activation_target_date": "2026-12-01",
+            "registered_formula_count": 1,
+            "tracked_formula_count": 1,
+            "new_forward_draw_evaluations": 2,
+            "reverse_formulas_tracked": 0,
+            "formula_summaries": [{
+                "formula_id": "a" * 64,
+                "source_entry_id": 7,
+                "discovery_target_date": "2026-12-01",
+                "evaluation_count": 2,
+                "newly_registered_this_run": True,
+                "new_evaluations_this_run": 2,
+                "first_evaluated_date": "2026-12-04",
+                "last_evaluated_date": "2026-12-05",
+                "mean_hits_out_of_6": 2.0,
+                "uniform_random_expected_hits_out_of_6": 0.6,
+                "mean_minus_random_baseline": 1.4,
+                "hit_distribution": {
+                    "0": 0, "1": 0, "2": 2, "3": 0,
+                    "4": 0, "5": 0, "6": 0,
+                },
+            }],
+            "notification_recommended": True,
+            "target_numbers_stored": False,
+            "predicted_numbers_stored": False,
+            "target_values_sent_to_model": False,
+            "tracking_results_added_to_model_context": False,
+            "predictive_claim": False,
+            "method_registry_modified": False,
+        }
+
+
+    def test_forward_formula_tracking_message_reports_metrics_without_number_sets(self):
+        report = self._forward_tracking_fixture()
+        messages = format_forward_formula_tracking_messages(
+            report,
+            "https://github.com/example/run",
+            "general-automation-state",
+        )
+        self.assertEqual(len(messages), 1)
+        message = messages[0]
+        self.assertIn("İleriye dönük formül ölçümü", message)
+        self.assertIn("Ortalama isabet: 2.000/6", message)
+        self.assertIn("Rastgele referans: 0.600/6", message)
+        self.assertIn("Yeni ileriye dönük test: 2", message)
+        self.assertIn("Ters yön formülleri", message)
+        self.assertIn("tahmin üstünlüğü", message)
+        self.assertNotIn('"numbers"', message)
+        self.assertNotIn('"predicted_numbers"', message)
+        self.assertNotIn('"execution_spec"', message)
+        self.assertNotIn("a" * 64, message)
+
+    def test_forward_formula_tracking_message_fails_closed_on_target_exposure(self):
+        report = self._forward_tracking_fixture()
+        report["target_numbers_stored"] = True
+        with self.assertRaisesRegex(ValueError, "safety contract"):
+            format_forward_formula_tracking_messages(report)
+
+    def test_forward_formula_tracking_message_rejects_inconsistent_registration_totals(self):
+        report = self._forward_tracking_fixture()
+        report["formula_summaries"][0]["newly_registered_this_run"] = False
+        with self.assertRaisesRegex(ValueError, "new-result totals"):
+            format_forward_formula_tracking_messages(report)
+
+    def test_forward_formula_tracking_cli_uses_nonblocking_delivery_after_validation(self):
+        with tempfile.TemporaryDirectory() as temp:
+            report_path = Path(temp) / "forward-tracking-report.json"
+            report_path.write_text(
+                json.dumps(self._forward_tracking_fixture()), encoding="utf-8"
+            )
+            argv = [
+                "telegram_report.py", "--title", "Formül takibi",
+                "--status", "success", "--branch", "general-automation-state",
+                "--run-url", "https://github.com/example/run",
+                "--kind", "forward-tracking", "--report-log", str(report_path),
+                "--non-blocking-delivery",
+            ]
+            output = io.StringIO()
+            with (
+                patch.object(sys, "argv", argv),
+                patch.dict(os.environ, {
+                    "TELEGRAM_BOT_TOKEN": "test-token",
+                    "TELEGRAM_CHAT_ID": "12345",
+                }, clear=True),
+                patch.object(telegram_report, "_send_message") as send,
+                redirect_stdout(output),
+            ):
+                exit_code = telegram_report.main()
+            self.assertEqual(exit_code, 0)
+            send.assert_called_once()
+            self.assertIn("TELEGRAM RAPOR TESLİMİ: BAŞARILI", output.getvalue())
+
+
     def test_candidate_report_is_turkish_and_includes_experimental_caveat(self):
         report = {"forward_walk_forward": {"baselines": {
             "abc_transition_to_c": {"evaluated_draws": 12, "mean_hits_out_of_6": 0.7}
@@ -307,6 +412,8 @@ class TelegramReportTests(unittest.TestCase):
             ("research", "success"),
             ("offline", "failure"),
             ("offline", "cancelled"),
+            ("forward-tracking", "failure"),
+            ("forward-tracking", "cancelled"),
         )
         for kind, status in invalid_combinations:
             with self.subTest(kind=kind, status=status):
