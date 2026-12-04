@@ -1,10 +1,10 @@
-# GENERAL internal research memory v0.3
+# GENERAL internal research memory v0.4
 
 ## Purpose
 
 This file documents the dedicated, persistent memory used only by GENERAL's blank-slate Super Loto formula-research runner. Later cycles may use the safe text-only narrative portions of GENERAL's own earlier reports, validated hypotheses and definitions, failed approaches, structured learning notes, safe aggregate evaluation feedback, and failure metadata. Narrative retention is intentionally conservative: free-form narrative containing any Arabic digit is omitted. Structured text is separately screened for numeric and written-out candidate values, partial rankings, and holdout dates written with English or Turkish month names.
 
-The memory begins empty. Its schema-v3 root contains the original sealed directional entries plus a separate offline_research namespace. It is not backfilled from existing Actions artifacts, generic agent memory, old reports, or any earlier manual formula experiment.
+The memory begins empty. Its schema-v4 root contains the original sealed directional entries, the separate offline_research namespace, and a separate forward_formula_tracking namespace. Schema-v2 and schema-v3 documents are upgraded in memory with empty newer namespaces and are persisted only through the existing generation-guarded state writer. The new tracking namespace is not backfilled from existing Actions artifacts, generic agent memory, old reports, or earlier manual formula experiments.
 
 ## Hard provenance boundary
 
@@ -121,9 +121,21 @@ PR #63 remains unchanged:
 
 The memory writer checks that evaluation feedback matches the candidate/specification frozen for that direction and that the evaluation report is backed by an `EVALUATED` ledger entry for the current archive and target. If an evaluation report exists locally but the ledger is still only `CLAIMED`, its scores are discarded from memory. The claim remains reserved for its exact frozen candidate pair and can resume with the same immutable holdout; it is not treated as a completed evaluation until the ledger reaches `EVALUATED`.
 
+## Prospective forward-formula tracking
+
+The schema-v4 `forward_formula_tracking` namespace is a separate append-only measurement ledger inside the existing `research_memory` state object. It tracks only validated, executable, forward-direction DSL formulas produced by the current GENERAL/open-research cycle. Reverse proposals, generic agent memory, user/Pydroid experiments, and legacy reports are not imported.
+
+A formula is registered once by its canonical execution-specification SHA-256. Registration is bound to the exact GENERAL research-memory source entry, source cycle, discovery target date, discovery-window bounds, and DSL version. Existing memory is not retroactively registered or scored when the tracker is first activated. A just-discovered formula is not scored against the target that was active during its discovery cycle.
+
+The first eligible evaluation date must be strictly later than that formula's discovery target date. On each later canonical target, every previously registered formula is evaluated locally using only the exact chronological prefix before that target. The initial reference history must contain at least 40 draws. If multiple canonical draws become available between runs, they are evaluated sequentially in date order; after each test, that draw is part of the reference history for later tests. The execution specification is frozen at registration and is never tuned or replaced using its subsequent results.
+
+Each evaluation receipt stores only the target date, a SHA-256 digest of the canonical archive prefix through that target, reference-draw count, aggregate hit count from zero to six, the fixed 0.600/6 random baseline, and evaluation timestamp. It does not store target number sets, predicted values, rankings, or raw archive rows. A reverse formula is never registered, and reverse results are never included in this forward measurement ledger.
+
+Tracking receipts are deliberately excluded from `direction_context` and are not sent to a model as discovery/training feedback. They are measurement history only; they do not promote formulas, modify the method registry, or establish a predictive mechanism. Updating the ledger may run without a provider request and uses the same generation-guarded state-store writer. The ledger's activation metadata, formula definitions, and completed per-draw receipts are append-only.
+
 ## Persistence and immutability
 
-`general_research_memory.json` is append-only within the existing research_memory state object. The sealed directional entries cannot be edited, reordered, or deleted by either writer. Offline symbolic discoveries and their consumed-development ledger are isolated under offline_research and are appended only by the offline validator. The regular sealed-memory writer verifies that this namespace is unchanged before it writes. Duplicate run/direction entries are rejected. Each entry has a SHA-256 content hash. The file has a bounded safety limit of 10,000 entries; when that limit is reached, writes fail closed rather than deleting history. New entries must preserve non-decreasing target-date chronology. The writer validates only the newly appended suffix against the final persisted target date; the existing prefix is validated on load and is not rechecked as if it were new data.
+`general_research_memory.json` is append-only within the existing research_memory state object. The sealed directional entries cannot be edited, reordered, or deleted by either writer. Offline symbolic discoveries and their consumed-development ledger are isolated under offline_research and are appended only by the offline validator. The regular sealed-memory writer verifies that this namespace is unchanged before it writes. Forward formula registrations and their prospective per-draw receipts are independently validated and may only be appended under forward_formula_tracking. Duplicate run/direction entries are rejected. Each entry has a SHA-256 content hash. The file has a bounded safety limit of 10,000 entries; when that limit is reached, writes fail closed rather than deleting history. New entries must preserve non-decreasing target-date chronology. The writer validates only the newly appended suffix against the final persisted target date; the existing prefix is validated on load and is not rechecked as if it were new data.
 
 The manual blank-slate and scheduled autonomous workflows publish the research_memory object through the existing generation-guarded four-object state-store writer. The offline runner updates only the offline_research namespace within this object; it adds no fifth object, branch, or direct main-branch data push. It may also stage an archive file that the preceding validated archive-refresh step already produced, so the memory entry's archive hash points to a durable source archive. The memory writer itself never edits archive rows, the method registry, the global NVIDIA lock, or autonomous authorization state.
 
@@ -141,7 +153,10 @@ The offline test suite covers:
 - Same-direction context selection and rejection of cross-direction memory.
 - Binding evaluation feedback to the correct frozen candidate/specification.
 - Consumed-holdout markers and retrospective-only reverse results.
-- Exclusion of per-draw data and holdout date lists from memory.
+- Prospective forward-formula registration, strictly post-discovery scoring, exact expanding-prefix draw counts, deduplication, and append-only receipt validation.
+- Rejection of reverse proposals from the forward tracker and exclusion of tracker feedback from model prompt context.
+- Exclusion of predicted number values, target number sets, and raw archive rows from tracking receipts.
+- Exclusion of per-draw data and holdout date lists from the sealed research-memory feedback records.
 - Sanitization of safe same-direction text-only narratives, including reserved validation-window dates before ledger consumption, previously consumed dates, secrets, number sets, Arabic-digit narrative, malformed blocks, and size-limit rejection.
 - Fail-closed rejection of incomplete, reversed, malformed, or oversized reserved validation windows.
 - Detection of numeric and English/Turkish word-form number sets, explicit single candidate values and partial rankings, plus English/Turkish month-name dates in structured text; exact forbidden-date redaction in learning notes; and strict proposal/specification date rejection.
