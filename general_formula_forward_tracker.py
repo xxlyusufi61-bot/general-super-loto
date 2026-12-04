@@ -273,6 +273,43 @@ def validate_tracking_sources(
             raise ForwardFormulaTrackingError("Tracked formula does not match its exact GENERAL source-memory entry.")
 
 
+def validate_tracking_archive_bindings(
+    tracking: dict[str, Any],
+    archive_rows: list[dict[str, Any]],
+) -> None:
+    """Recompute stored prefix hashes before extending tracking on a refreshed archive."""
+    date_to_index = {row["date"]: index for index, row in enumerate(archive_rows)}
+    activation_date = tracking["activation_target_date"]
+    if activation_date is not None and activation_date not in date_to_index:
+        raise ForwardFormulaTrackingError("Tracking activation target is absent from the canonical archive.")
+    for formula in tracking["entries"]:
+        discovery_date = formula["discovery_target_date"]
+        if discovery_date not in date_to_index:
+            raise ForwardFormulaTrackingError("Tracked formula discovery target is absent from the canonical archive.")
+        if (
+            formula["discovery_window_start_date"] not in date_to_index
+            or formula["discovery_window_end_date"] not in date_to_index
+        ):
+            raise ForwardFormulaTrackingError("Tracked formula discovery window is absent from the canonical archive.")
+        for evaluation in formula["evaluations"]:
+            index = date_to_index.get(evaluation["target_date"])
+            if index is None:
+                raise ForwardFormulaTrackingError("A tracked evaluation target is absent from the canonical archive.")
+            earlier = archive_rows[:index]
+            through_target = archive_rows[:index + 1]
+            if (
+                evaluation["available_prior_draw_count"] != len(earlier)
+                or evaluation["reference_prefix_sha256"] != _prefix_hash(earlier)
+                or evaluation["prefix_sha256"] != _prefix_hash(through_target)
+            ):
+                raise ForwardFormulaTrackingError("A tracked evaluation prefix no longer matches the canonical archive.")
+            expected_context = _effective_reference_count(
+                formula["execution_spec"], earlier
+            )
+            if evaluation["reference_draw_count"] != expected_context:
+                raise ForwardFormulaTrackingError("A tracked evaluation scoring context no longer matches its frozen DSL.")
+
+
 def _effective_reference_count(spec: dict[str, Any], prior_history: list[dict[str, Any]]) -> int:
     """Return the actual history slice consumed by the frozen DSL version."""
     version = execution_dispatch.execution_spec_version(spec)
@@ -342,6 +379,7 @@ def process_tracking(
     memory = research_memory.load_memory(memory_path)
     tracking = copy.deepcopy(validate_tracking_document(memory["forward_formula_tracking"]))
     validate_tracking_sources(tracking, memory["entries"])
+    validate_tracking_archive_bindings(tracking, rows)
     changed = False
     if tracking["activated_at_utc"] is None:
         tracking["activated_at_utc"] = timestamp
