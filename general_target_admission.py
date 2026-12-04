@@ -32,9 +32,10 @@ INSUFFICIENT_WINDOW_ERRORS = {
         "DISCOVERY_HISTORY_BELOW_MINIMUM",
 }
 INELIGIBLE_REASON_CODE = "INSUFFICIENT_FRESH_SEALED_WINDOWS"
-UNSEEN_PACKAGE_UNAVAILABLE = (
-    "V3 unseen-package preflight failed closed (ResearchWindowError): "
-    "No genuinely unseen contiguous package remains."
+INDEPENDENT_PACKAGE_UNAVAILABLE = (
+    "V3 reusable-training/fresh-holdout preflight failed closed "
+    "(ResearchWindowError): No independent V3 package remains: fresh forward "
+    "and reverse holdouts plus at least 40 discovery draws are required."
 )
 
 
@@ -66,8 +67,8 @@ def _preflight_snapshot(
         )
     except sealed.SealedEvaluationError as exc:
         reason_code = INSUFFICIENT_WINDOW_ERRORS.get(str(exc))
-        if reason_code is None and str(exc) == UNSEEN_PACKAGE_UNAVAILABLE:
-            reason_code = "NO_GENUINELY_UNSEEN_PACKAGE"
+        if reason_code is None and str(exc) == INDEPENDENT_PACKAGE_UNAVAILABLE:
+            reason_code = "NO_INDEPENDENT_V3_PACKAGE"
         if reason_code is None:
             raise TargetAdmissionError(
                 "Sealed preflight failed for a reason that is not an approved insufficient-window condition."

@@ -1139,7 +1139,7 @@ def prepare_cycle(
             or "adjacency-safe bidirectional partition" in lower
             or "r60 discovery history is shorter than the default minimum training window" in lower
             or "discovery history is shorter than the default minimum" in lower
-            or "no genuinely unseen contiguous package remains" in lower
+            or "no independent v3 package remains" in lower
         ):
             return {
                 "status": "WAITING_FOR_FRESH_SEALED_WINDOWS",
@@ -1883,11 +1883,9 @@ def main(argv: list[str] | None = None) -> int:
                     package = plan.get("research_package")
                     if not isinstance(package, dict) or package.get("package_id") != attempt["research_package_id"]:
                         raise AutonomousResearchError("V3 attempt does not contain its exact frozen package.")
-                    research_windows.validate_package(
-                        package,
-                        sealed.load_archive(args.archive)["rows"],
-                        archive_sha256=attempt["archive_sha256"],
-                        unavailable=set(package.get("previously_unavailable_dates", [])),
+                    archive_rows = sealed.load_archive(args.archive)["rows"]
+                    current_discovery_only = research_windows.discovery_only_dates(
+                        archive_rows, ledger=ledger, memory=memory
                     )
                     exposure_attempt_id = attempt.get(
                         "research_package_attempt_id", attempt["attempt_id"]
@@ -1897,8 +1895,21 @@ def main(argv: list[str] | None = None) -> int:
                         package_id=attempt["research_package_id"],
                         attempt_id=exposure_attempt_id,
                     )
+                    prior_discovery_only = set(current_discovery_only)
+                    if existing_exposure is not None and research_windows.package_exposure_status(
+                        ledger, existing_exposure
+                    ) in {"EXPOSED", "CLAIMED", "EVALUATED"}:
+                        prior_discovery_only.difference_update(
+                            set(package.get("discovery_dates", []))
+                        )
+                    research_windows.validate_package(
+                        package,
+                        archive_rows,
+                        archive_sha256=attempt["archive_sha256"],
+                        unavailable=set(package.get("previously_unavailable_dates", [])),
+                        discovery_only=prior_discovery_only,
+                    )
                     if existing_exposure is None:
-                        archive_rows = sealed.load_archive(args.archive)["rows"]
                         current_unavailable = research_windows.unavailable_dates(
                             archive_rows, ledger=ledger, memory=memory, attempts=[]
                         )
@@ -1908,6 +1919,7 @@ def main(argv: list[str] | None = None) -> int:
                             attempt_id=exposure_attempt_id,
                             created_at_utc=attempt["claimed_at_utc"],
                             unavailable=current_unavailable,
+                            discovery_only=current_discovery_only,
                         )
                     else:
                         existing_state = research_windows.package_exposure_status(

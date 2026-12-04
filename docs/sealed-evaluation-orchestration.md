@@ -66,34 +66,41 @@ Unit tests and offline preflight do not send hosted inference requests or score 
 - Lottery draws are uncertain; no prediction guarantee or advantage claim is made.
 
 
-## V3: genuinely unseen sequential research packages
+## V3: reusable training history with independent holdouts
 
-Partition V1 and V2 remain supported exactly for their recorded historical claims. New autonomous research uses partition V3 and may only build a package from pre-target draw dates that have never previously been exposed to GENERAL discovery and have never been used by sealed or offline development evaluation.
+Partition V1 and V2 remain supported exactly for their recorded historical claims. New autonomous research continues to use partition V3, with a corrected separation between reusable TRAIN/DISCOVERY history and protected VALIDATION/HOLDOUT dates.
 
-The unavailable-date set is the union of:
-- both directional holdout dates in the append-only sealed evaluation ledger, including dates reserved by a pending claim;
-- dates in the offline development consumption ledger and complete offline-symbolic discovery intervals recorded in its separate memory namespace;
-- dates in previous V3 research-package exposures, according to their lifecycle state;
-- the complete date intervals covered by legacy GENERAL discovery-memory records;
-- the discovery intervals recorded directly in pre-V3 V1/V2 sealed claims, even when a corresponding research-memory entry is absent. These intervals are reconstructed conservatively from the canonical archive; missing or unreconstructable provenance fails closed.
+The admission planner maintains two distinct date sets:
 
-Both legacy sources are checked independently, so a claim cannot become a fresh V3 holdout merely because its matching memory write was interrupted.
+- **Discovery-only history:** dates previously supplied to GENERAL in a TRAIN or DISCOVERY role, including legacy GENERAL memory intervals, V1/V2 discovery intervals, and prior V3 discovery exposures. These dates may be supplied again as training/discovery in later research. They are never eligible to become a new forward or reverse holdout.
+- **Unavailable dates:** dates already used or reserved as forward/reverse validation holdouts, consumed offline development dates, and every date in a still-RESERVED V3 package. These dates remain excluded from all new package roles. Claimed/evaluated V3 holdouts remain protected; discovery rows from those packages remain reusable.
 
-V3 does not compact rows across an unavailable date. Every package is one exact contiguous chronological interval and is divided into a reverse holdout, a discovery middle, and a forward holdout. The minimums remain 40 discovery draws and at least two validation draws in each direction; each directional holdout is bounded to 30 draws and a package is limited to 100 rows. The exact canonical neighbouring context required by the DSL remains inside the package's chronological roles. The target row and every later row remain outside the package.
+Missing or unreconstructable historical provenance still fails closed. Discovery history is reconstructed for audit and role separation, but it is no longer treated as permanently consumed training data.
 
-The planner walks eligible contiguous blocks from oldest to newest and divides them into disjoint packages. Only one package is reserved for an individual research attempt. Its canonical package ID binds the archive, target, role dates, prior-unavailable-date snapshot, and offline-development-memory digest. The package reservation is appended to the same evaluation ledger before either provider request can run. The scheduler state and evaluation ledger are persisted together before discovery is enabled.
+Every V3 package remains one exact contiguous chronological interval, with a reverse holdout, a discovery middle, and a forward holdout. The existing minimums and bounds remain unchanged:
+- at least 40 discovery draws;
+- at least two independent validation draws in each direction;
+- at most 30 draws per directional holdout;
+- no package larger than 100 rows;
+- no compaction across protected holdout dates;
+- target and all post-target rows excluded.
+
+The discovery middle may reuse previously exposed TRAIN/DISCOVERY dates. Both holdout windows must consist only of dates that were not previously exposed as discovery and were not already consumed as validation/development feedback. The two holdouts must be disjoint and chronologically ordered. This prevents an old discovery row from being silently promoted into a supposedly independent test.
+
+The canonical package ID binds the archive, target, role dates, prior unavailable-date snapshot, prior discovery-only snapshot, and offline-development-memory digest. The reservation is appended to the same evaluation ledger before either provider request can run.
 
 Package lifecycle:
-- `RESERVED`: exact package reserved before provider access.
-- `EXPOSED`: discovery was submitted to the provider; discovery dates remain unavailable, while unclaimed holdout rows may be considered by later fresh packages.
-- `CLAIMED`: an exact frozen directional pair owns the two holdouts; recovery must resume the same claim and dates.
-- `EVALUATED`: exact sealed evaluation completed; all package dates remain unavailable.
-- `RELEASED`: workflow proves that no provider request was sent; none of the package dates were exposed. A later attempt must create a fresh package reservation and identity from the current unavailable-date snapshot.
+- `RESERVED`: all package dates are temporarily locked before provider access.
+- `EXPOSED`: discovery was submitted to the provider. Discovery dates remain reusable only in future discovery roles; unclaimed holdout rows may be considered for a new package because they were not shown to the model or scored.
+- `CLAIMED`: an exact frozen directional pair owns the two holdouts. The same claim and dates must be resumed after interruption.
+- `EVALUATED`: the sealed evaluation completed. Both holdouts remain permanently protected; discovery rows remain reusable as training/discovery.
+- `RELEASED`: the workflow proves no provider request was sent. No package date was exposed, and a later attempt requires a fresh package identity.
 
-A same-package retry after discovery exposure must use the exact original package and exposure identity. A pending sealed claim always takes precedence and can only resume with its original candidates, package, archive snapshot, and holdout dates. A successful research package does not exhaust the active target: the existing continuous scheduler may proceed to the next eligible package. If fewer than 44 genuinely unseen contiguous rows remain, the scheduler waits for new archive data; previously exposed discovery rows are never recycled as a new holdout.
+A same-package retry after discovery exposure must use the exact original package and exposure identity. A pending sealed claim takes precedence and can only resume with its original candidates, archive snapshot, and holdout dates. A successful package does not exhaust the active target; the existing scheduler may continue when another independent package exists.
+
+Full-archive training reuse does not waive independent validation. If the remaining chronology cannot provide two fresh holdouts in each direction plus the 40-draw discovery minimum, the scheduler waits for genuinely new eligible history. It must not recycle old discovery as a holdout, lower the minima, or expose the target to manufacture an eligible package.
 
 The package registry contains only dates and safe provenance metadata, not draw-number sets, target values, or per-draw scores. Reverse results remain retrospective-only.
-
 
 ## Recovery after a completed V3 sealed evaluation
 
