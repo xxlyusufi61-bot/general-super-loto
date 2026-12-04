@@ -962,6 +962,14 @@ def load_memory(path: str | Path = MEMORY_PATH) -> dict[str, Any]:
         if previous_target is not None and current_target < previous_target:
             raise ResearchMemoryError("Research-memory entries must remain chronological.")
         previous_target = current_target
+    from general_formula_forward_tracker import validate_tracking_sources
+    try:
+        validate_tracking_sources(payload["forward_formula_tracking"], payload["entries"])
+    except Exception as exc:
+        raise ResearchMemoryError(
+            "Forward formula tracking provenance failed its GENERAL-memory binding: "
+            + type(exc).__name__
+        ) from None
     return payload
 
 
@@ -1801,6 +1809,14 @@ def _write_memory(memory: dict[str, Any], path: str | Path) -> None:
         checked["forward_formula_tracking"], memory["forward_formula_tracking"]
     ):
         raise ResearchMemoryError("Forward formula tracking may only be extended append-only.")
+    from general_formula_forward_tracker import validate_tracking_sources
+    try:
+        validate_tracking_sources(memory["forward_formula_tracking"], memory["entries"])
+    except Exception as exc:
+        raise ResearchMemoryError(
+            "Forward formula tracking update lacks an exact GENERAL source-memory entry: "
+            + type(exc).__name__
+        ) from None
     if len(memory["entries"]) < len(checked["entries"]):
         raise ResearchMemoryError("Memory entries cannot be deleted.")
     # The persisted prefix was already validated by load_memory above and is
