@@ -789,6 +789,175 @@ def format_offline_research_messages(report, run_url="", branch="general-automat
 
 
 
+def format_forward_formula_tracking_messages(
+    report, run_url="", branch="general-automation-state",
+    title="İleriye dönük formül ölçümü",
+):
+    """Format safe prospective formula metrics; never expose draw/prediction values."""
+    required = {
+        "schema_version", "purpose", "status", "active_target_date",
+        "activation_target_date", "registered_formula_count",
+        "tracked_formula_count", "new_forward_draw_evaluations",
+        "reverse_formulas_tracked", "formula_summaries",
+        "notification_recommended", "target_numbers_stored",
+        "predicted_numbers_stored", "target_values_sent_to_model",
+        "tracking_results_added_to_model_context", "predictive_claim",
+        "method_registry_modified",
+    }
+    if not isinstance(report, dict) or set(report) != required:
+        raise ValueError("Forward formula-tracking report schema is invalid.")
+    if (
+        report.get("schema_version") != 1
+        or report.get("purpose") != "APPEND_ONLY_PROSPECTIVE_FORWARD_FORMULA_MONITORING"
+        or report.get("status") not in {"UPDATED", "NO_CHANGE"}
+        or report.get("reverse_formulas_tracked") != 0
+        or report.get("target_numbers_stored") is not False
+        or report.get("predicted_numbers_stored") is not False
+        or report.get("target_values_sent_to_model") is not False
+        or report.get("tracking_results_added_to_model_context") is not False
+        or report.get("predictive_claim") is not False
+        or report.get("method_registry_modified") is not False
+    ):
+        raise ValueError("Forward formula-tracking safety contract is invalid.")
+
+    def canonical_day(value, field):
+        if not isinstance(value, str):
+            raise ValueError(field + " is invalid.")
+        try:
+            parsed = date.fromisoformat(value)
+        except ValueError:
+            raise ValueError(field + " is invalid.") from None
+        if parsed.isoformat() != value:
+            raise ValueError(field + " is invalid.")
+        return parsed
+
+    active_target = canonical_day(report["active_target_date"], "active target date")
+    canonical_day(report["activation_target_date"], "tracking activation date")
+    for field in (
+        "registered_formula_count", "tracked_formula_count",
+        "new_forward_draw_evaluations",
+    ):
+        if type(report[field]) is not int or report[field] < 0:
+            raise ValueError(field + " is invalid.")
+    summaries = report["formula_summaries"]
+    if (
+        not isinstance(summaries, list)
+        or report["tracked_formula_count"] != len(summaries)
+        or report["registered_formula_count"] > len(summaries)
+    ):
+        raise ValueError("Forward formula summary counts are inconsistent.")
+    if report["notification_recommended"] is not True:
+        raise ValueError("Forward formula-tracking report has no new result to notify.")
+    expected_summary_keys = {
+        "formula_id", "source_entry_id", "discovery_target_date",
+        "evaluation_count", "new_evaluations_this_run",
+        "first_evaluated_date", "last_evaluated_date",
+        "mean_hits_out_of_6", "uniform_random_expected_hits_out_of_6",
+        "mean_minus_random_baseline", "hit_distribution",
+    }
+    seen_ids = set()
+    new_eval_sum = 0
+    safe_summaries = []
+    for item in summaries:
+        if not isinstance(item, dict) or set(item) != expected_summary_keys:
+            raise ValueError("Forward formula summary schema is invalid.")
+        formula_id = item["formula_id"]
+        if not isinstance(formula_id, str) or not re.fullmatch(r"[0-9a-f]{64}", formula_id):
+            raise ValueError("Forward formula identifier is invalid.")
+        if formula_id in seen_ids:
+            raise ValueError("Forward formula identifiers must be unique.")
+        seen_ids.add(formula_id)
+        if type(item["source_entry_id"]) is not int or item["source_entry_id"] < 1:
+            raise ValueError("Forward formula source identifier is invalid.")
+        discovery_day = canonical_day(item["discovery_target_date"], "formula discovery date")
+        count = item["evaluation_count"]
+        new_count = item["new_evaluations_this_run"]
+        if type(count) is not int or count < 0 or type(new_count) is not int or not 0 <= new_count <= count:
+            raise ValueError("Forward formula evaluation counts are invalid.")
+        if item["uniform_random_expected_hits_out_of_6"] != 0.6:
+            raise ValueError("Forward formula random baseline is invalid.")
+        distribution = item["hit_distribution"]
+        if (
+            not isinstance(distribution, dict)
+            or set(distribution) != {str(value) for value in range(7)}
+            or any(type(distribution[str(value)]) is not int or distribution[str(value)] < 0 for value in range(7))
+            or sum(distribution.values()) != count
+        ):
+            raise ValueError("Forward formula hit distribution is invalid.")
+        mean = item["mean_hits_out_of_6"]
+        delta = item["mean_minus_random_baseline"]
+        if count == 0:
+            if mean is not None or delta is not None or item["first_evaluated_date"] is not None or item["last_evaluated_date"] is not None:
+                raise ValueError("Untested formula must not contain invented performance metrics.")
+        else:
+            if (
+                isinstance(mean, bool) or not isinstance(mean, (int, float))
+                or not math.isfinite(mean) or not 0 <= mean <= 6
+                or isinstance(delta, bool) or not isinstance(delta, (int, float))
+                or not math.isfinite(delta) or abs(delta - (mean - 0.6)) > 0.00001
+            ):
+                raise ValueError("Forward formula aggregate metric is invalid.")
+            first_day = canonical_day(item["first_evaluated_date"], "first evaluation date")
+            last_day = canonical_day(item["last_evaluated_date"], "last evaluation date")
+            if not (discovery_day < first_day <= last_day <= active_target):
+                raise ValueError("Forward formula evaluation dates violate discovery chronology.")
+        new_eval_sum += new_count
+        safe_summaries.append(item)
+    if new_eval_sum != report["new_forward_draw_evaluations"]:
+        raise ValueError("Forward formula new-evaluation total is inconsistent.")
+    if not (report["registered_formula_count"] or report["new_forward_draw_evaluations"]):
+        raise ValueError("Forward formula-tracking report has nothing new to report.")
+
+    chunks = [safe_summaries[index:index + 5] for index in range(0, len(safe_summaries), 5)]
+    messages = []
+    for chunk_index, chunk in enumerate(chunks):
+        lines = [
+            "📊 GENERAL: " + title,
+            "Hedef tarihi: " + report["active_target_date"],
+            "Yeni formül kaydı: " + str(report["registered_formula_count"]),
+            "Yeni ileriye dönük test: " + str(report["new_forward_draw_evaluations"]),
+            "Takipteki formül: " + str(report["tracked_formula_count"]),
+        ]
+        for item in chunk:
+            lines.append("")
+            lines.append("Formül kimliği: " + item["formula_id"][:12])
+            lines.append("Keşif hedefi: " + item["discovery_target_date"])
+            if item["evaluation_count"] == 0:
+                lines.append("İleriye dönük test henüz yok; sonraki uygun çekiliş bekleniyor.")
+            else:
+                lines.append(
+                    "Test: " + str(item["evaluation_count"])
+                    + " (bu çalışmada yeni: " + str(item["new_evaluations_this_run"]) + ")"
+                )
+                lines.append(
+                    "Ortalama isabet: " + f'{item["mean_hits_out_of_6"]:.3f}/6'
+                    + " | Rastgele referans: 0.600/6"
+                    + " | Fark: " + f'{item["mean_minus_random_baseline"]:+.3f}'
+                )
+                lines.append(
+                    "Test aralığı: " + item["first_evaluated_date"]
+                    + " – " + item["last_evaluated_date"]
+                )
+                lines.append(
+                    "İsabet dağılımı (0–6): "
+                    + ", ".join(str(value) + ":" + str(item["hit_distribution"][str(value)]) for value in range(7))
+                )
+        lines.append("")
+        lines.append("Ters yön formülleri bu tahmin ölçümüne dahil edilmedi.")
+        lines.append("Bu gözlemsel ölçümler bağımsız doğrulama, tahmin üstünlüğü veya formül onayı değildir.")
+        if branch:
+            lines.append("Dal: " + branch)
+        if run_url:
+            lines.append("GitHub Actions: " + run_url)
+        if len(chunks) > 1:
+            lines.append("Bölüm: " + str(chunk_index + 1) + "/" + str(len(chunks)))
+        message = "\n".join(lines)
+        if len(message) > 3800:
+            raise ValueError("A forward formula-tracking Telegram message exceeds the safe length limit.")
+        messages.append(message)
+    return messages
+
+
 def format_message(title, status, run_url, branch, kind="status", report=None):
     normalized_status = status.lower()
     basarili = normalized_status == "success"
