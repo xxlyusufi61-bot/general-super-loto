@@ -92,6 +92,19 @@ The loop does not change discovery or evaluation methodology:
   research context. GENERAL may use only its own validated append-only learning.
 - Candidates remain hypotheses. There is no automatic selection, promotion, or
   canonical approval.
+- Validated forward DSL formulas from each GENERAL/open-research cycle are
+  registered in the append-only forward_formula_tracking namespace. A formula
+  is scored only on canonical draws strictly later than its discovery target,
+  using each target's exact earlier chronological prefix and a frozen spec.
+  Newly registered formulas are not backtested on already-observed draws.
+- Every later draw is added to the reference prefix only after its own score is
+  recorded. Reverse formulas are excluded from this predictive tracker; reverse
+  evaluation remains retrospective stress testing only.
+- Per-draw tracking receipts retain aggregate hit counts and prefix hashes,
+  never target/predicted number sets or rankings. Tracking receipts are not
+  included in model prompt context, are not tuned against, and do not promote
+  formulas or modify the method registry. The tracking pass itself makes no
+  provider request and may run even when no hosted research attempt is eligible.
 
 A `NO_ELIGIBLE_CANDIDATE` outcome ends the current active-target session only
 when the scheduler has no different genuinely unseen V3 package to reserve.
