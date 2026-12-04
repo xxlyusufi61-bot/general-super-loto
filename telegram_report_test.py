@@ -435,7 +435,7 @@ class TelegramReportTests(unittest.TestCase):
                             telegram_report.main()
                     self.assertEqual(raised.exception.code, 2)
                     self.assertIn(
-                        "--non-blocking-delivery is only valid with --kind offline and --status success",
+                        "--non-blocking-delivery is only valid for successful offline, chronological, or forward-tracking reports.",
                         stderr.getvalue(),
                     )
                     send.assert_not_called()
