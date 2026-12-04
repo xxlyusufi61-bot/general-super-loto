@@ -366,6 +366,7 @@ def process_tracking(
         research_memory.update_forward_formula_tracking(tracking, path=memory_path)
     return {
         "status": "UPDATED" if changed else "NO_CHANGE",
+        "updated": changed,
         "active_target_date": current_target,
         "registered_formula_count": registrations,
         "tracked_formula_count": len(tracking["entries"]),
@@ -386,6 +387,7 @@ def main(argv: list[str] | None = None) -> int:
     process.add_argument("--memory", type=Path, default=Path("general_research_memory.json"))
     process.add_argument("--run-id", required=True)
     process.add_argument("--run-attempt", default="1")
+    process.add_argument("--github-output")
     args = parser.parse_args(argv)
     try:
         result = process_tracking(
@@ -397,6 +399,11 @@ def main(argv: list[str] | None = None) -> int:
     except Exception as exc:
         print("FORWARD FORMULA TRACKING FAILED:", type(exc).__name__, str(exc), file=sys.stderr)
         return 1
+    if args.github_output:
+        with Path(args.github_output).open("a", encoding="utf-8") as handle:
+            handle.write("forward_tracking_updated=" + str(result["updated"]).lower() + "\\n")
+            handle.write("forward_tracking_registered=" + str(result["registered_formula_count"]) + "\\n")
+            handle.write("forward_tracking_new_draw_evaluations=" + str(result["new_forward_draw_evaluations"]) + "\\n")
     print(json.dumps(result, ensure_ascii=False, sort_keys=True))
     return 0
 
