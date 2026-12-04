@@ -95,6 +95,7 @@ class ForwardFormulaTrackingTests(unittest.TestCase):
             tracking_doc["activation_target_date"] = rows[40]["date"]
             tracking_doc["entries"] = [formula]
             memory_doc = research_memory.empty_memory()
+            memory_doc["entries"] = [old_entry]
             memory_doc["forward_formula_tracking"] = tracking_doc
             saved = {}
 
@@ -201,6 +202,7 @@ class ForwardFormulaTrackingTests(unittest.TestCase):
         formula["evaluations"] = [{
             "target_date": rows[39]["date"],
             "prefix_sha256": "b" * 64,
+            "available_prior_draw_count": 40,
             "reference_draw_count": 40,
             "hit_count": 2,
             "uniform_random_expected_hits_out_of_6": 0.6,
@@ -213,6 +215,30 @@ class ForwardFormulaTrackingTests(unittest.TestCase):
         doc["entries"] = [formula]
         with self.assertRaisesRegex(tracker.ForwardFormulaTrackingError, "strictly after discovery"):
             tracker.validate_tracking_document(doc)
+
+
+    def test_tracking_source_binding_rejects_changed_source_specification(self):
+        rows = synthetic_rows(43)
+        archive_sha = "a" * 64
+        source = memory_source_entry(rows[:41], archive_sha, "source-run")
+        formula = tracker._new_formula_entry(
+            source, registered_at_utc="2026-12-04T10:00:00+00:00"
+        )
+        tracking_doc = tracker.empty_tracking_document()
+        tracking_doc["activated_at_utc"] = "2026-12-04T10:00:00+00:00"
+        tracking_doc["activation_target_date"] = rows[-1]["date"]
+        tracking_doc["entries"] = [formula]
+        tracker.validate_tracking_sources(tracking_doc, [source])
+
+        tampered_source = copy.deepcopy(source)
+        tampered_source["execution_spec"] = {
+            "schema_version": 1,
+            "score_expression": {"op": "const", "value": 1},
+        }
+        with self.assertRaisesRegex(
+            tracker.ForwardFormulaTrackingError, "does not match its exact GENERAL source"
+        ):
+            tracker.validate_tracking_sources(tracking_doc, [tampered_source])
 
     def test_append_only_guard_allows_only_new_draw_receipts(self):
         rows = synthetic_rows(43)
@@ -231,6 +257,7 @@ class ForwardFormulaTrackingTests(unittest.TestCase):
         updated["entries"][0]["evaluations"].append({
             "target_date": rows[40]["date"],
             "prefix_sha256": "c" * 64,
+            "available_prior_draw_count": 40,
             "reference_draw_count": 40,
             "hit_count": 3,
             "uniform_random_expected_hits_out_of_6": 0.6,
