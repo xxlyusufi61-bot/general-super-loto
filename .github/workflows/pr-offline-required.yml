@@ -44,6 +44,8 @@ jobs:
             general_research_memory_test.py \
             general_formula_forward_tracker.py \
             general_formula_forward_tracker_test.py \
+            telegram_report.py \
+            telegram_report_test.py \
             general_nvidia_guard.py \
             tests/test_general_nvidia_guard.py \
             tests/test_general_writer_auth.py \
@@ -57,7 +59,8 @@ jobs:
             general_automation_state_integrity_audit_test \
             general_automation_state_cutover_workflow_test \
             general_research_memory_test \
-            general_formula_forward_tracker_test
+            general_formula_forward_tracker_test \
+            telegram_report_test
 
       - name: Run coordinator offline regression tests
         run: |
