@@ -374,7 +374,8 @@ jobs:
             --memory general_research_memory.json \
             --run-id "$GITHUB_RUN_ID" \
             --run-attempt "$GITHUB_RUN_ATTEMPT" \
-            --github-output "$GITHUB_OUTPUT"
+            --github-output "$GITHUB_OUTPUT" \
+            --report general_formula_forward_tracking_report.json
           cat "$GITHUB_OUTPUT"
 
       - name: Publish sanitized GENERAL research memory
@@ -388,6 +389,21 @@ jobs:
           expected_generation: ${{ steps.persist-sealed-evaluation.outputs.generation || steps.persist-sealed-claim.outputs.generation || steps.publish-archive.outputs.generation || steps.state_bootstrap.outputs.generation }}
           objects: research_memory
           message: "Record sanitized GENERAL directional research memory"
+
+      - name: Send prospective forward formula tracking results to Telegram
+        if: ${{ always() && steps.forward_formula_tracking.outcome == 'success' && steps.forward_formula_tracking.outputs.forward_tracking_notification_recommended == 'true' && steps.persist-research-memory.outcome == 'success' }}
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: |
+          python3 telegram_report.py \\
+            --title "İleriye dönük formül ölçümü" \\
+            --status success \\
+            --branch general-automation-state \\
+            --run-url "https://github.com/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \\
+            --kind forward-tracking \\
+            --report-log general_formula_forward_tracking_report.json \\
+            --non-blocking-delivery
 
       - name: Upload direction-isolated hypothesis reports and safe metadata
         if: ${{ always() }}
@@ -409,5 +425,6 @@ jobs:
             open_research_run_status.json
             open_research_retry_audit.json
             general_evaluation_ledger.json
+            general_formula_forward_tracking_report.json
           if-no-files-found: ignore
           retention-days: 14
