@@ -157,12 +157,14 @@ def _validate_formula_entry(value: Any, expected_index: int | None = None) -> di
     if not isinstance(evaluations, list) or len(evaluations) > MAX_EVALUATIONS_PER_FORMULA:
         raise ForwardFormulaTrackingError("Tracked formula evaluation list is invalid.")
     previous_date = None
+    if version == 1:
+        import general_hypothesis_execution as execution_v1
+        context_limit = execution_v1.MAX_HISTORY_DRAWS
+    else:
+        context_limit = 2
     for item in evaluations:
         _validate_evaluation(item, discovery_target_date=discovery_date, previous_date=previous_date)
-        expected_context_count = (
-            min(item["available_prior_draw_count"], 64)
-            if version == 1 else min(item["available_prior_draw_count"], 2)
-        )
+        expected_context_count = min(item["available_prior_draw_count"], context_limit)
         if item["reference_draw_count"] != expected_context_count:
             raise ForwardFormulaTrackingError("Forward receipt scoring-context count does not match the frozen DSL version.")
         previous_date = item["target_date"]
