@@ -122,6 +122,13 @@ class ForwardFormulaTrackingTests(unittest.TestCase):
             self.assertNotIn('"predicted_numbers"', serialized)
             self.assertEqual(result["new_forward_draw_evaluations"], 3)
             self.assertEqual(result["reverse_formulas_tracked"], 0)
+            tracker.validate_tracking_archive_bindings(updated, rows)
+            changed_archive = copy.deepcopy(rows)
+            changed_archive[0]["numbers"] = [1, 2, 3, 4, 5, 7]
+            with self.assertRaisesRegex(
+                tracker.ForwardFormulaTrackingError, "prefix no longer matches"
+            ):
+                tracker.validate_tracking_archive_bindings(updated, changed_archive)
 
     def test_new_formula_is_registered_but_never_backtested_on_its_discovery_target(self):
         rows = synthetic_rows(43)
