@@ -63,8 +63,8 @@ def _timestamp(value: Any, field: str) -> None:
         parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
     except ValueError:
         raise ForwardFormulaTrackingError(field + " is invalid.") from None
-    if parsed.tzinfo is None:
-        raise ForwardFormulaTrackingError(field + " must include a timezone.")
+    if parsed.tzinfo is None or parsed.utcoffset() is None or parsed.utcoffset().total_seconds() != 0:
+        raise ForwardFormulaTrackingError(field + " must be a UTC timestamp.")
 
 
 def empty_tracking_document() -> dict[str, Any]:
@@ -85,9 +85,9 @@ def _formula_hash(entry: dict[str, Any]) -> str:
 
 def _validate_evaluation(value: Any, *, discovery_target_date: str, previous_date: str | None) -> dict[str, Any]:
     keys = {
-        "target_date", "prefix_sha256", "reference_draw_count",
-        "hit_count", "uniform_random_expected_hits_out_of_6",
-        "evaluated_at_utc",
+        "target_date", "prefix_sha256", "available_prior_draw_count",
+        "reference_draw_count", "hit_count",
+        "uniform_random_expected_hits_out_of_6", "evaluated_at_utc",
     }
     if not isinstance(value, dict) or set(value) != keys:
         raise ForwardFormulaTrackingError("Forward evaluation receipt schema is invalid.")
@@ -96,8 +96,13 @@ def _validate_evaluation(value: Any, *, discovery_target_date: str, previous_dat
         raise ForwardFormulaTrackingError("Forward evaluation dates must be strictly after discovery and chronological.")
     if not isinstance(value["prefix_sha256"], str) or not HEX64.fullmatch(value["prefix_sha256"]):
         raise ForwardFormulaTrackingError("Forward evaluation prefix hash is invalid.")
-    if type(value["reference_draw_count"]) is not int or value["reference_draw_count"] < MIN_REFERENCE_DRAWS:
-        raise ForwardFormulaTrackingError("Forward evaluation reference history is below the 40-draw minimum.")
+    if type(value["available_prior_draw_count"]) is not int or value["available_prior_draw_count"] < MIN_REFERENCE_DRAWS:
+        raise ForwardFormulaTrackingError("Forward evaluation available earlier history is below the 40-draw minimum.")
+    if (
+        type(value["reference_draw_count"]) is not int
+        or not 1 <= value["reference_draw_count"] <= value["available_prior_draw_count"]
+    ):
+        raise ForwardFormulaTrackingError("Forward evaluation scoring-context count is invalid.")
     if type(value["hit_count"]) is not int or not 0 <= value["hit_count"] <= 6:
         raise ForwardFormulaTrackingError("Forward evaluation hit count is outside 0..6.")
     if type(value["uniform_random_expected_hits_out_of_6"]) not in {int, float} or value["uniform_random_expected_hits_out_of_6"] != 0.6:
@@ -224,6 +229,50 @@ def is_append_only_update(previous: Any, updated: Any) -> bool:
     return True
 
 
+def validate_tracking_sources(
+    tracking: dict[str, Any],
+    research_entries: list[dict[str, Any]],
+) -> None:
+    """Bind every tracking row back to its exact immutable GENERAL memory entry."""
+    by_cycle: dict[str, list[dict[str, Any]]] = {}
+    for entry in research_entries:
+        if isinstance(entry, dict) and isinstance(entry.get("cycle_id"), str):
+            by_cycle.setdefault(entry["cycle_id"], []).append(entry)
+    for formula in tracking["entries"]:
+        matches = by_cycle.get(formula["source_cycle_id"], [])
+        if len(matches) != 1:
+            raise ForwardFormulaTrackingError("Tracked formula has no unique GENERAL source-memory entry.")
+        source = matches[0]
+        window = source.get("discovery_window")
+        if not isinstance(window, dict):
+            raise ForwardFormulaTrackingError("Tracked formula source discovery window is missing.")
+        if (
+            source.get("entry_id") != formula["source_entry_id"]
+            or source.get("source") != "GENERAL/open-research"
+            or source.get("direction") != "forward"
+            or source.get("target_date") != formula["discovery_target_date"]
+            or window.get("start_date") != formula["discovery_window_start_date"]
+            or window.get("end_date") != formula["discovery_window_end_date"]
+            or window.get("draw_count") != formula["discovery_window_draw_count"]
+            or source.get("execution_spec_status") != "VALIDATED_SPECS"
+            or source.get("proposal_status") != "VALID_PROPOSALS"
+            or source.get("execution_spec") != formula["execution_spec"]
+            or source.get("execution_spec_sha256") != formula["execution_spec_sha256"]
+        ):
+            raise ForwardFormulaTrackingError("Tracked formula does not match its exact GENERAL source-memory entry.")
+
+
+def _effective_reference_count(spec: dict[str, Any], prior_history: list[dict[str, Any]]) -> int:
+    """Return the actual history slice consumed by the frozen DSL version."""
+    version = execution_dispatch.execution_spec_version(spec)
+    if version == 1:
+        import general_hypothesis_execution as execution_v1
+        return min(len(prior_history), execution_v1.MAX_HISTORY_DRAWS)
+    # DSL v2 uses exactly the two immediately preceding states as A/B;
+    # the complete prefix is still passed and checked as canonical provenance.
+    return min(len(prior_history), 2)
+
+
 def _prefix_hash(rows: list[dict[str, Any]]) -> str:
     return _sha(_canonical([
         {"date": row["date"], "numbers": row["numbers"]}
@@ -276,9 +325,12 @@ def process_tracking(
     archive = load_archive(archive_path)
     rows = archive["rows"]
     current_target = archive["last_date"]
+    if now is not None and (now.tzinfo is None or now.utcoffset() is None):
+        raise ForwardFormulaTrackingError("Injected tracking timestamp must be timezone-aware.")
     timestamp = (now or datetime.now(timezone.utc)).astimezone(timezone.utc).isoformat()
     memory = research_memory.load_memory(memory_path)
     tracking = copy.deepcopy(validate_tracking_document(memory["forward_formula_tracking"]))
+    validate_tracking_sources(tracking, memory["entries"])
     changed = False
     if tracking["activated_at_utc"] is None:
         tracking["activated_at_utc"] = timestamp
@@ -317,7 +369,10 @@ def process_tracking(
             evaluation = {
                 "target_date": target["date"],
                 "prefix_sha256": _prefix_hash(rows[:index + 1]),
-                "reference_draw_count": len(prior_history),
+                "available_prior_draw_count": len(prior_history),
+                "reference_draw_count": _effective_reference_count(
+                    formula["execution_spec"], prior_history
+                ),
                 "hit_count": hit_count,
                 "uniform_random_expected_hits_out_of_6": 0.6,
                 "evaluated_at_utc": timestamp,
@@ -401,9 +456,9 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     if args.github_output:
         with Path(args.github_output).open("a", encoding="utf-8") as handle:
-            handle.write("forward_tracking_updated=" + str(result["updated"]).lower() + "\\n")
-            handle.write("forward_tracking_registered=" + str(result["registered_formula_count"]) + "\\n")
-            handle.write("forward_tracking_new_draw_evaluations=" + str(result["new_forward_draw_evaluations"]) + "\\n")
+            handle.write("forward_tracking_updated=" + str(result["updated"]).lower() + "\n")
+            handle.write("forward_tracking_registered=" + str(result["registered_formula_count"]) + "\n")
+            handle.write("forward_tracking_new_draw_evaluations=" + str(result["new_forward_draw_evaluations"]) + "\n")
     print(json.dumps(result, ensure_ascii=False, sort_keys=True))
     return 0
 
