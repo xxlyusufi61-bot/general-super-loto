@@ -85,8 +85,8 @@ def _formula_hash(entry: dict[str, Any]) -> str:
 
 def _validate_evaluation(value: Any, *, discovery_target_date: str, previous_date: str | None) -> dict[str, Any]:
     keys = {
-        "target_date", "prefix_sha256", "available_prior_draw_count",
-        "reference_draw_count", "hit_count",
+        "target_date", "prefix_sha256", "reference_prefix_sha256",
+        "available_prior_draw_count", "reference_draw_count", "hit_count",
         "uniform_random_expected_hits_out_of_6", "evaluated_at_utc",
     }
     if not isinstance(value, dict) or set(value) != keys:
@@ -94,7 +94,12 @@ def _validate_evaluation(value: Any, *, discovery_target_date: str, previous_dat
     target_date = _day(value["target_date"], "Forward evaluation target date")
     if target_date <= discovery_target_date or (previous_date and target_date <= previous_date):
         raise ForwardFormulaTrackingError("Forward evaluation dates must be strictly after discovery and chronological.")
-    if not isinstance(value["prefix_sha256"], str) or not HEX64.fullmatch(value["prefix_sha256"]):
+    if (
+        not isinstance(value["prefix_sha256"], str)
+        or not HEX64.fullmatch(value["prefix_sha256"])
+        or not isinstance(value["reference_prefix_sha256"], str)
+        or not HEX64.fullmatch(value["reference_prefix_sha256"])
+    ):
         raise ForwardFormulaTrackingError("Forward evaluation prefix hash is invalid.")
     if type(value["available_prior_draw_count"]) is not int or value["available_prior_draw_count"] < MIN_REFERENCE_DRAWS:
         raise ForwardFormulaTrackingError("Forward evaluation available earlier history is below the 40-draw minimum.")
@@ -154,6 +159,12 @@ def _validate_formula_entry(value: Any, expected_index: int | None = None) -> di
     previous_date = None
     for item in evaluations:
         _validate_evaluation(item, discovery_target_date=discovery_date, previous_date=previous_date)
+        expected_context_count = (
+            min(item["available_prior_draw_count"], 64)
+            if version == 1 else min(item["available_prior_draw_count"], 2)
+        )
+        if item["reference_draw_count"] != expected_context_count:
+            raise ForwardFormulaTrackingError("Forward receipt scoring-context count does not match the frozen DSL version.")
         previous_date = item["target_date"]
     if not isinstance(value["content_sha256"], str) or value["content_sha256"] != _formula_hash(value):
         raise ForwardFormulaTrackingError("Tracked formula content hash does not match its record.")
@@ -369,6 +380,7 @@ def process_tracking(
             evaluation = {
                 "target_date": target["date"],
                 "prefix_sha256": _prefix_hash(rows[:index + 1]),
+                "reference_prefix_sha256": _prefix_hash(prior_history),
                 "available_prior_draw_count": len(prior_history),
                 "reference_draw_count": _effective_reference_count(
                     formula["execution_spec"], prior_history
@@ -417,6 +429,7 @@ def process_tracking(
         changed = True
 
     validate_tracking_document(tracking)
+    validate_tracking_sources(tracking, memory["entries"])
     if changed:
         research_memory.update_forward_formula_tracking(tracking, path=memory_path)
     return {
