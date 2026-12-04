@@ -392,6 +392,8 @@ def _validate_sealed_plan_binding(
     archive: dict[str, Any],
     ledger: dict[str, Any],
     claim: dict[str, Any] | None,
+    *,
+    memory_path: str | Path = MEMORY_PATH,
 ) -> None:
     """Prove that the redaction plan belongs to this exact archive/target."""
     if not isinstance(plan, dict) or not isinstance(archive, dict) or not isinstance(ledger, dict):
@@ -490,16 +492,38 @@ def _validate_sealed_plan_binding(
         stored_package = general_research_windows.package_from_exposure(exposure)
         if stored_package != package:
             raise ResearchMemoryError("V3 package plan differs from the append-only exposure record.")
+        current_memory = load_memory(memory_path)
+        current_unavailable = general_research_windows.unavailable_dates(
+            archive.get("rows"), ledger=ledger, memory=current_memory, attempts=[]
+        )
+        own_holdouts = (
+            set(stored_package.get("validation_dates", []))
+            | set(stored_package.get("reverse_validation_dates", []))
+        )
+        prior_unavailable = current_unavailable - own_holdouts
+        current_discovery_only = general_research_windows.discovery_only_dates(
+            archive.get("rows"), ledger=ledger, memory=current_memory
+        )
+        prior_discovery_only = (
+            current_discovery_only - set(stored_package.get("discovery_dates", []))
+        )
+        if prior_unavailable != set(stored_package.get("previously_unavailable_dates", [])):
+            raise ResearchMemoryError("V3 package prior-unavailable snapshot changed before memory write.")
         general_research_windows.validate_package(
-            stored_package, archive.get("rows"),
+            stored_package,
+            archive.get("rows"),
             archive_sha256=archive.get("archive_sha256", ""),
-            unavailable=set(stored_package.get("previously_unavailable_dates", [])),
+            unavailable=prior_unavailable,
+            discovery_only=prior_discovery_only,
         )
         split = general_research_windows.split_from_package(
-            archive.get("rows"), stored_package, archive_sha256=archive.get("archive_sha256", "")
+            archive.get("rows"),
+            stored_package,
+            archive_sha256=archive.get("archive_sha256", ""),
+            discovery_only=prior_discovery_only,
         )
         split["scheduler_attempt_id"] = attempt_id
-        offline_dates, offline_digest = _offline_development_consumption()
+        offline_dates, offline_digest = _offline_development_consumption(memory_path)
         if stored_package.get("offline_development_memory_sha256") != offline_digest:
             raise ResearchMemoryError("V3 package no longer matches the offline-memory digest.")
         split["previously_consumed_validation_draw_count"] = len(get_used_validation_dates(ledger))
@@ -1514,7 +1538,7 @@ def record_cycle(
         or run_status.get("failed_direction") in {"forward", "reverse"}
     )
     if needs_directional_record:
-        _validate_sealed_plan_binding(plan, archive, ledger, claim)
+        _validate_sealed_plan_binding(plan, archive, ledger, claim, memory_path=memory_path)
     reserved_report_dates = _reserved_validation_dates(plan) if needs_directional_record else set()
     if needs_directional_record and isinstance(plan.get("research_package"), dict):
         reserved_report_dates.update(
@@ -1947,14 +1971,20 @@ def direction_context(
                 discovery_window = offline_entry.get("discovery_window")
                 development_window = offline_entry.get("development_window")
                 if not isinstance(consumed, dict) or not isinstance(discovery_window, dict):
-                    # No complete chronological provenance means no V3 prompt reuse.
+                    # V3 requires exact provenance, even though prior training
+                    # and discovery history may be reused in later prompts.
                     continue
                 consumed_dates = consumed.get("dates")
                 if (
                     not isinstance(development_window, dict)
                     or not isinstance(consumed_dates, list)
                     or len(consumed_dates) != development_window.get("draw_count")
-                    or any(not isinstance(day, str) or day >= package_start_date for day in consumed_dates)
+                    or any(
+                        not isinstance(value, str)
+                        or date.fromisoformat(value).isoformat() != value
+                        or value >= package_start_date
+                        for value in consumed_dates
+                    )
                     or discovery_window.get("end_date") is None
                     or discovery_window["end_date"] >= package_start_date
                 ):

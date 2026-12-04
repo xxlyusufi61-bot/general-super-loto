@@ -170,10 +170,16 @@ Offline tests do not make hosted NVIDIA requests and do not claim a formula has 
 
 This repository is public. Persistent memory records, hypotheses, definitions, aggregate results, and failure metadata committed here are visible to repository visitors. The memory format intentionally excludes raw draw rows and predicted number values, but its research content is still public.
 
-## V3 chronological package context
+## V3 reusable chronological research context
 
-A V3 research prompt is bound to one immutable, contiguous package. The discovery data supplied to the model are only the package's discovery middle; neither directional holdout is sent to discovery. A later package can use a previous V3 same-direction memory entry only when that entry's complete package interval ends strictly before the later package's first date. Legacy V1/V2 memory has no immutable package-end field, so it is eligible only when both its target date and its recorded discovery interval end strictly before the later package's first date. Overlapping, later, or otherwise chronologically ambiguous records are omitted.
+A V3 research prompt is bound to one immutable, contiguous package. The model receives only the package's discovery middle; neither directional holdout is sent to discovery. Prior GENERAL same-direction research memory may be reused when its target date is not later than the active target and its record predates the current request. The prior package's discovery interval does not have to end before the new package begins. This includes earlier V3 memory and legacy V1/V2 memory with validated provenance. Earlier formulas, hypotheses, aggregate evaluation feedback, failures, and learning notes remain historical development context, not independent confirmation.
 
-The forward offline-symbolic namespace remains forward-only. A prior offline cycle may enter a V3 forward prompt only when both its discovery interval and every date in its consumed development window are strictly earlier than the active package. Reverse prompts never receive offline forward context. If the consumed-window provenance is missing, it is omitted rather than guessed.
+Forward and reverse model contexts remain isolated. A forward candidate list, report, or memory item is never passed to reverse discovery, and vice versa. The offline symbolic namespace remains forward-only. A prior offline cycle may enter a later forward prompt when its discovery and consumed-development provenance is complete and chronologically valid. Its structured candidate records and aggregate feedback may inform later research; raw consumed development rows and holdout dates are never reintroduced as prompt data. Reverse prompts never receive offline forward context. Missing or ambiguous provenance is omitted rather than guessed.
 
-The V3 package ID and prior-unavailable-date snapshot are validated against the append-only evaluation ledger before any research-memory write. Previously exposed dates are also included in the memory redaction set, so learning notes cannot reintroduce them as date-specific recommendations. V1/V2 sealed-memory binding remains unchanged.
+V3 package construction keeps separate snapshots for:
+- prior unavailable dates: sealed forward/reverse holdouts, consumed offline development dates, and active reservations;
+- prior discovery-only dates: earlier TRAIN/DISCOVERY exposures that can be reused in the discovery role but cannot become current validation holdouts.
+
+The package ID binds both snapshots together with the immutable archive/target identity and offline-memory digest. The append-only evaluation ledger validates the package identity before any research-memory write. A prior discovery date may be used again as training, but it cannot be promoted into a fresh forward or reverse holdout. Previously consumed holdouts remain excluded from discovery, tuning, selection, and future holdout windows.
+
+Previously exposed dates remain in the memory redaction set so learning notes cannot reintroduce them as date-specific recommendations. V1/V2 sealed-memory binding remains unchanged.
