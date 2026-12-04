@@ -711,7 +711,8 @@ jobs:
             --memory general_research_memory.json \
             --run-id "$GITHUB_RUN_ID" \
             --run-attempt "$GITHUB_RUN_ATTEMPT" \
-            --github-output "$GITHUB_OUTPUT"
+            --github-output "$GITHUB_OUTPUT" \
+            --report general_formula_forward_tracking_report.json
           cat "$GITHUB_OUTPUT"
 
       - name: Persist forward formula tracking when no research attempt was reserved
@@ -865,6 +866,30 @@ jobs:
             --status failure \
             --branch general-automation-state \
             --run-url "https://github.com/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+      - name: Send safe forward formula tracking results to Telegram
+        if: ${{ always() && steps.forward_formula_tracking.outcome == 'success' && steps.forward_formula_tracking.outputs.forward_tracking_notification_recommended == 'true' && ((steps.attempt_reservation.outputs.attempt_id != '' && steps.persist_final_state.outcome == 'success') || (steps.attempt_reservation.outputs.attempt_id == '' && steps.persist_forward_tracking.outcome == 'success')) }}
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: |
+          python3 telegram_report.py \\
+            --title "İleriye dönük formül ölçümü" \\
+            --status success \\
+            --branch general-automation-state \\
+            --run-url "https://github.com/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \\
+            --kind forward-tracking \\
+            --report-log general_formula_forward_tracking_report.json \\
+            --non-blocking-delivery
+
+      - name: Upload forward formula tracking report when no research attempt was reserved
+        if: ${{ always() && steps.attempt_reservation.outputs.attempt_id == '' && steps.forward_formula_tracking.outputs.forward_tracking_notification_recommended == 'true' && steps.persist_forward_tracking.outcome == 'success' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: general-forward-formula-tracking-${{ github.run_id }}
+          path: general_formula_forward_tracking_report.json
+          if-no-files-found: ignore
+          retention-days: 30
+
       - name: Notify Telegram after forward formula tracking failure without a reserved research attempt
         if: ${{ always() && steps.active_ready.outputs.active_available == 'true' && steps.attempt_reservation.outputs.attempt_id == '' && steps.forward_formula_tracking.outcome == 'failure' }}
         env:
@@ -895,6 +920,7 @@ jobs:
             open_research_evaluation_report.json
             open_research_run_status.json
             open_research_retry_audit.json
+            general_formula_forward_tracking_report.json
           if-no-files-found: ignore
           retention-days: 14
 
