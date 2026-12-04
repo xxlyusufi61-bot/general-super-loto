@@ -365,11 +365,11 @@ jobs:
         id: forward_formula_tracking
         if: ${{ always() && (steps.nvidia-research.outcome == 'success' || steps.nvidia-research.outcome == 'failure') && steps.research_memory.outcome == 'success' }}
         run: |
-          python3 general_formula_forward_tracker.py process \\
-            --archive super_loto_archive.json \\
-            --memory general_research_memory.json \\
-            --run-id "$GITHUB_RUN_ID" \\
-            --run-attempt "$GITHUB_RUN_ATTEMPT" \\
+          python3 general_formula_forward_tracker.py process \
+            --archive super_loto_archive.json \
+            --memory general_research_memory.json \
+            --run-id "$GITHUB_RUN_ID" \
+            --run-attempt "$GITHUB_RUN_ATTEMPT" \
             --github-output "$GITHUB_OUTPUT"
           cat "$GITHUB_OUTPUT"
 
