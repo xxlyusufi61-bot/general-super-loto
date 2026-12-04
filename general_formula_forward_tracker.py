@@ -13,6 +13,7 @@ import copy
 import hashlib
 import json
 import re
+import statistics
 import sys
 from datetime import date, datetime, timezone
 from pathlib import Path
@@ -357,6 +358,46 @@ def _new_formula_entry(memory_entry: dict[str, Any], *, registered_at_utc: str) 
     return _validate_formula_entry(entry)
 
 
+def _formula_summary(
+    formula: dict[str, Any],
+    *,
+    new_evaluations_this_run: int,
+) -> dict[str, Any]:
+    evaluations = formula["evaluations"]
+    hits = [item["hit_count"] for item in evaluations]
+    mean_hits = round(statistics.fmean(hits), 6) if hits else None
+    return {
+        "formula_id": formula["formula_id"],
+        "source_entry_id": formula["source_entry_id"],
+        "discovery_target_date": formula["discovery_target_date"],
+        "evaluation_count": len(evaluations),
+        "new_evaluations_this_run": new_evaluations_this_run,
+        "first_evaluated_date": evaluations[0]["target_date"] if evaluations else None,
+        "last_evaluated_date": evaluations[-1]["target_date"] if evaluations else None,
+        "mean_hits_out_of_6": mean_hits,
+        "uniform_random_expected_hits_out_of_6": 0.6,
+        "mean_minus_random_baseline": (
+            round(mean_hits - 0.6, 6) if mean_hits is not None else None
+        ),
+        "hit_distribution": {
+            str(value): sum(score == value for score in hits)
+            for value in range(7)
+        },
+    }
+
+
+def _write_report(path: str | Path, report: dict[str, Any]) -> None:
+    target = Path(path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    raw = json.dumps(report, ensure_ascii=False, indent=2, allow_nan=False) + "\n"
+    temporary = target.with_name(target.name + ".tmp")
+    try:
+        temporary.write_text(raw, encoding="utf-8")
+        temporary.replace(target)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
 def process_tracking(
     archive_path: str | Path,
     memory_path: str | Path,
@@ -389,6 +430,7 @@ def process_tracking(
         changed = True
 
     evaluated_count = 0
+    new_evaluations_by_formula: dict[str, int] = {}
     for formula in tracking["entries"]:
         last_evaluated = (
             formula["evaluations"][-1]["target_date"]
@@ -437,6 +479,9 @@ def process_tracking(
             formula["evaluations"].append(evaluation)
             last_evaluated = target["date"]
             evaluated_count += 1
+            new_evaluations_by_formula[formula["formula_id"]] = (
+                new_evaluations_by_formula.get(formula["formula_id"], 0) + 1
+            )
             changed = True
         formula["content_sha256"] = _formula_hash(formula)
 
@@ -472,19 +517,33 @@ def process_tracking(
     validate_tracking_sources(tracking, memory["entries"])
     if changed:
         research_memory.update_forward_formula_tracking(tracking, path=memory_path)
-    return {
+    result = {
+        "schema_version": 1,
+        "purpose": PURPOSE,
         "status": "UPDATED" if changed else "NO_CHANGE",
         "updated": changed,
         "active_target_date": current_target,
+        "activation_target_date": tracking["activation_target_date"],
         "registered_formula_count": registrations,
         "tracked_formula_count": len(tracking["entries"]),
         "new_forward_draw_evaluations": evaluated_count,
         "reverse_formulas_tracked": 0,
+        "formula_summaries": [
+            _formula_summary(
+                formula,
+                new_evaluations_this_run=new_evaluations_by_formula.get(formula["formula_id"], 0),
+            )
+            for formula in tracking["entries"]
+        ],
+        "notification_recommended": bool(registrations or evaluated_count),
         "target_numbers_stored": False,
         "predicted_numbers_stored": False,
         "target_values_sent_to_model": False,
         "tracking_results_added_to_model_context": False,
+        "predictive_claim": False,
+        "method_registry_modified": False,
     }
+    return result
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -496,6 +555,7 @@ def main(argv: list[str] | None = None) -> int:
     process.add_argument("--run-id", required=True)
     process.add_argument("--run-attempt", default="1")
     process.add_argument("--github-output")
+    process.add_argument("--report", type=Path)
     args = parser.parse_args(argv)
     try:
         result = process_tracking(
@@ -504,6 +564,8 @@ def main(argv: list[str] | None = None) -> int:
             run_id=args.run_id,
             run_attempt=args.run_attempt,
         )
+        if args.report:
+            _write_report(args.report, result)
     except Exception as exc:
         print("FORWARD FORMULA TRACKING FAILED:", type(exc).__name__, str(exc), file=sys.stderr)
         return 1
@@ -512,6 +574,7 @@ def main(argv: list[str] | None = None) -> int:
             handle.write("forward_tracking_updated=" + str(result["updated"]).lower() + "\n")
             handle.write("forward_tracking_registered=" + str(result["registered_formula_count"]) + "\n")
             handle.write("forward_tracking_new_draw_evaluations=" + str(result["new_forward_draw_evaluations"]) + "\n")
+            handle.write("forward_tracking_notification_recommended=" + str(result["notification_recommended"]).lower() + "\n")
     print(json.dumps(result, ensure_ascii=False, sort_keys=True))
     return 0
 
