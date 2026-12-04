@@ -120,7 +120,7 @@ def _validate_evaluation(value: Any, *, discovery_target_date: str, previous_dat
 def _validate_formula_entry(value: Any, expected_index: int | None = None) -> dict[str, Any]:
     keys = {
         "formula_id", "source", "direction", "source_entry_id",
-        "source_cycle_id", "discovery_target_date",
+        "source_cycle_id", "discovery_archive_sha256", "discovery_target_date",
         "discovery_window_start_date", "discovery_window_end_date",
         "discovery_window_draw_count", "execution_spec_dsl_version",
         "execution_spec", "execution_spec_sha256", "registered_at_utc",
@@ -136,6 +136,8 @@ def _validate_formula_entry(value: Any, expected_index: int | None = None) -> di
         raise ForwardFormulaTrackingError("Tracked formula source entry ID is invalid.")
     if not isinstance(value["source_cycle_id"], str) or not HEX64.fullmatch(value["source_cycle_id"]):
         raise ForwardFormulaTrackingError("Tracked formula source cycle ID is invalid.")
+    if not isinstance(value["discovery_archive_sha256"], str) or not HEX64.fullmatch(value["discovery_archive_sha256"]):
+        raise ForwardFormulaTrackingError("Tracked formula discovery archive hash is invalid.")
     discovery_date = _day(value["discovery_target_date"], "Formula discovery target date")
     start_date = _day(value["discovery_window_start_date"], "Formula discovery-window start")
     end_date = _day(value["discovery_window_end_date"], "Formula discovery-window end")
@@ -265,6 +267,7 @@ def validate_tracking_sources(
             or source.get("source") != "GENERAL/open-research"
             or source.get("direction") != "forward"
             or source.get("target_date") != formula["discovery_target_date"]
+            or source.get("archive_sha256") != formula["discovery_archive_sha256"]
             or window.get("start_date") != formula["discovery_window_start_date"]
             or window.get("end_date") != formula["discovery_window_end_date"]
             or window.get("draw_count") != formula["discovery_window_draw_count"]
@@ -344,6 +347,7 @@ def _new_formula_entry(memory_entry: dict[str, Any], *, registered_at_utc: str) 
         "direction": "forward",
         "source_entry_id": memory_entry["entry_id"],
         "source_cycle_id": memory_entry["cycle_id"],
+        "discovery_archive_sha256": memory_entry["archive_sha256"],
         "discovery_target_date": memory_entry["target_date"],
         "discovery_window_start_date": window["start_date"],
         "discovery_window_end_date": window["end_date"],
