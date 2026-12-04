@@ -202,6 +202,7 @@ class ForwardFormulaTrackingTests(unittest.TestCase):
         formula["evaluations"] = [{
             "target_date": rows[39]["date"],
             "prefix_sha256": "b" * 64,
+            "reference_prefix_sha256": "c" * 64,
             "available_prior_draw_count": 40,
             "reference_draw_count": 40,
             "hit_count": 2,
@@ -216,6 +217,26 @@ class ForwardFormulaTrackingTests(unittest.TestCase):
         with self.assertRaisesRegex(tracker.ForwardFormulaTrackingError, "strictly after discovery"):
             tracker.validate_tracking_document(doc)
 
+
+
+    def test_dsl_v2_uses_two_state_context_while_retaining_full_prefix_provenance(self):
+        spec = {
+            "schema_version": 2,
+            "direction": "forward",
+            "score_expression": {
+                "op": "bool_to_number",
+                "arg": {
+                    "op": "contains_candidate",
+                    "state": {"op": "state_ref", "slot": "A"},
+                },
+            },
+        }
+        checked = research_memory.validate_execution_spec(spec)
+        self.assertEqual(tracker._effective_reference_count(checked, synthetic_rows(90)), 2)
+        legacy_spec = offline._candidate_templates()[4][3]
+        self.assertEqual(tracker._effective_reference_count(
+            legacy_spec, synthetic_rows(90)
+        ), 64)
 
     def test_tracking_source_binding_rejects_changed_source_specification(self):
         rows = synthetic_rows(43)
@@ -257,6 +278,7 @@ class ForwardFormulaTrackingTests(unittest.TestCase):
         updated["entries"][0]["evaluations"].append({
             "target_date": rows[40]["date"],
             "prefix_sha256": "c" * 64,
+            "reference_prefix_sha256": "d" * 64,
             "available_prior_draw_count": 40,
             "reference_draw_count": 40,
             "hit_count": 3,
