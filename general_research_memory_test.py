@@ -1522,6 +1522,10 @@ class ResearchMemoryWorkflowWiringTests(unittest.TestCase):
         publish_step = workflow.index("- name: Publish sanitized GENERAL research memory")
         self.assertLess(tracker_step, publish_step)
         self.assertIn("steps.forward_formula_tracking.outcome == 'success'", workflow[tracker_step:publish_step])
+        self.assertIn("--report general_formula_forward_tracking_report.json", workflow[tracker_step:publish_step])
+        telegram_step = workflow.index("- name: Send prospective forward formula tracking results to Telegram")
+        self.assertLess(publish_step, telegram_step)
+        self.assertIn("--kind forward-tracking", workflow[telegram_step:])
 
     def test_autonomous_workflow_persists_memory_before_atomic_terminal_fifo_outcome(self):
         workflow = Path(".github/workflows/general-autonomous-research.yml").read_text(encoding="utf-8")
@@ -1538,6 +1542,8 @@ class ResearchMemoryWorkflowWiringTests(unittest.TestCase):
         self.assertIn("general_evaluation_snapshots/", workflow)
         self.assertNotIn("git rebase origin/main", workflow)
         self.assertIn("steps.attempt_reservation.outputs.attempt_id != ''", workflow)
+        self.assertIn("--report general_formula_forward_tracking_report.json", workflow)
+        self.assertIn("--kind forward-tracking", workflow)
 
         memory_step = workflow.index("- name: Append sanitized GENERAL research memory")
         tracker_step = workflow.index("- name: Evaluate prior GENERAL formulas on later chronological draws")
@@ -1577,6 +1583,10 @@ class ResearchMemoryWorkflowWiringTests(unittest.TestCase):
         self.assertNotIn("steps.persist_final_state.outcome", persist_eval_step)
         self.assertIn("steps.persist_final_state.outcome == 'success'", evaluation_telegram)
         self.assertIn("steps.persist_final_state.outcome == 'success'", no_candidate_telegram)
+        forward_tracking_telegram = workflow[workflow.index("- name: Send safe forward formula tracking results to Telegram"):workflow.index("- name: Upload forward formula tracking report when no research attempt was reserved")]
+        self.assertIn("steps.forward_formula_tracking.outputs.forward_tracking_notification_recommended == 'true'", forward_tracking_telegram)
+        self.assertIn("--kind forward-tracking", forward_tracking_telegram)
+        self.assertIn("--non-blocking-delivery", forward_tracking_telegram)
         self.assertIn("steps.research_memory.outcome == 'failure'", failure_telegram)
         self.assertIn("steps.forward_formula_tracking.outcome == 'failure'", failure_telegram)
         self.assertIn("steps.persist_final_state.outcome == 'failure'", failure_telegram)
