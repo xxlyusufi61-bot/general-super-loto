@@ -807,7 +807,8 @@ def format_forward_formula_tracking_messages(
     if not isinstance(report, dict) or set(report) != required:
         raise ValueError("Forward formula-tracking report schema is invalid.")
     if (
-        report.get("schema_version") != 1
+        type(report.get("schema_version")) is not int
+        or report.get("schema_version") != 1
         or report.get("purpose") != "APPEND_ONLY_PROSPECTIVE_FORWARD_FORMULA_MONITORING"
         or report.get("status") not in {"UPDATED", "NO_CHANGE"}
         or report.get("reverse_formulas_tracked") != 0
@@ -1079,7 +1080,7 @@ def main():
     parser.add_argument("--status", required=True)
     parser.add_argument("--run-url", default="")
     parser.add_argument("--branch", default="")
-    parser.add_argument("--kind", choices=["status", "candidates", "walkforward", "research", "offline", "chronological"], default="status")
+    parser.add_argument("--kind", choices=["status", "candidates", "walkforward", "research", "offline", "chronological", "forward-tracking"], default="status")
     parser.add_argument("--report-log")
     parser.add_argument(
         "--non-blocking-delivery",
@@ -1091,13 +1092,13 @@ def main():
     )
     args = parser.parse_args()
     if args.non_blocking_delivery and not (
-        args.kind in {"offline", "chronological"} and args.status.lower() == "success"
+        args.kind in {"offline", "chronological", "forward-tracking"} and args.status.lower() == "success"
     ):
         parser.error(
-            "--non-blocking-delivery is only valid with --kind offline and --status success; chronological delivery is also permitted."
+            "--non-blocking-delivery is only valid for successful offline, chronological, or forward-tracking reports."
         )
     report = read_report(args.report_log)
-    if args.status.lower() == "success" and args.kind in ("candidates", "walkforward", "research", "offline", "chronological") and report is None:
+    if args.status.lower() == "success" and args.kind in ("candidates", "walkforward", "research", "offline", "chronological", "forward-tracking") and report is None:
         raise SystemExit("Telegram raporu gönderilemedi: toplu değerlendirme raporu okunamadı.")
     if args.kind == "research" and args.status.lower() == "success":
         messages = format_research_messages(report, args.run_url, args.branch, args.title)
@@ -1105,6 +1106,8 @@ def main():
         messages = format_offline_research_messages(report, args.run_url, args.branch, args.title)
     elif args.kind == "chronological" and args.status.lower() == "success":
         messages = format_chronological_walkforward_messages(report, args.run_url, args.branch, args.title)
+    elif args.kind == "forward-tracking" and args.status.lower() == "success":
+        messages = format_forward_formula_tracking_messages(report, args.run_url, args.branch, args.title)
     else:
         messages = [format_message(args.title, args.status, args.run_url, args.branch, args.kind, report)]
     token = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
@@ -1128,7 +1131,7 @@ def main():
                 )
                 return 0
             raise
-        if args.kind == "offline" and index + 1 < len(messages):
+        if args.kind in {"offline", "forward-tracking"} and index + 1 < len(messages):
             time.sleep(1.1)
     print("TELEGRAM RAPOR TESLİMİ: BAŞARILI (" + str(len(messages)) + " mesaj)")
     return 0
