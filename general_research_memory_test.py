@@ -1892,6 +1892,45 @@ class AutonomousResearchMemoryIntegrationTests(unittest.TestCase):
 
 
 
+
+    def test_schema_v3_memory_reads_as_schema_v4_without_mutating_the_file(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "research-memory.json"
+            legacy = memory.empty_memory()
+            legacy.pop("forward_formula_tracking")
+            legacy["schema_version"] = 3
+            original = json.dumps(legacy, ensure_ascii=False, indent=2) + "\n"
+            path.write_text(original, encoding="utf-8")
+            loaded = memory.load_memory(path)
+            self.assertEqual(loaded["schema_version"], 4)
+            self.assertEqual(loaded["forward_formula_tracking"]["entries"], [])
+            self.assertEqual(path.read_text(encoding="utf-8"), original)
+
+    def test_forward_formula_tracking_updates_are_generation_store_append_only(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "research-memory.json"
+            path.write_text(
+                json.dumps(memory.empty_memory(), ensure_ascii=False, indent=2) + "\n",
+                encoding="utf-8",
+            )
+            tracking = memory.empty_memory()["forward_formula_tracking"]
+            tracking["activated_at_utc"] = "2026-12-04T10:00:00+00:00"
+            tracking["activation_target_date"] = "2026-12-03"
+            result = memory.update_forward_formula_tracking(tracking, path=path)
+            self.assertEqual(result["status"], "APPENDED")
+            saved = memory.load_memory(path)
+            self.assertEqual(
+                saved["forward_formula_tracking"]["activation_target_date"],
+                "2026-12-03",
+            )
+
+            tampered = copy.deepcopy(saved["forward_formula_tracking"])
+            tampered["activation_target_date"] = "2026-12-04"
+            with self.assertRaisesRegex(
+                memory.ResearchMemoryError, "append-only"
+            ):
+                memory.update_forward_formula_tracking(tampered, path=path)
+
     def test_schema_v2_memory_reads_as_schema_v4_without_mutating_the_file(self):
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp) / "research-memory.json"
