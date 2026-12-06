@@ -82,7 +82,11 @@ class FullHistoryV4PartitionTests(unittest.TestCase):
         self.assertFalse(split["target_in_validation"])
         self.assertFalse(split["target_in_reverse_validation"])
         self.assertTrue(split["directional_validation_windows_disjoint"])
-        self.assertTrue(split["evaluation_available"])
+        self.assertFalse(split["evaluation_available"])
+        self.assertEqual(split["regimes"]["R60"]["status"], "DISCOVERY_ONLY_READY")
+        self.assertEqual(split["regimes"]["R60"]["validation_rows"], [])
+        self.assertEqual(split["regimes"]["R60"]["reverse_validation_rows"], [])
+        self.assertEqual(split["discovery_count"], len(pre_target))
 
     def test_old_holdout_and_discovery_dates_become_later_discovery_not_fresh_holdout(self):
         history = self.archive["rows"][:-1]
@@ -123,17 +127,10 @@ class FullHistoryV4PartitionTests(unittest.TestCase):
         self.assertTrue(prior_discovery.issubset(discovery_dates))
         self.assertIn(history[40]["date"], discovery_dates)
         self.assertIn(old_offline_development, discovery_dates)
-        self.assertFalse(current_holds.intersection({old_forward, old_reverse}))
-        self.assertFalse(current_holds.intersection(prior_discovery))
-        self.assertFalse(current_holds.intersection({old_offline_development}))
-        self.assertEqual(
-            len(discovery_dates) + len(current_holds),
-            len(history),
-        )
-        self.assertEqual(
-            discovery_dates | current_holds,
-            {row["date"] for row in history},
-        )
+        self.assertEqual(current_holds, set())
+        self.assertEqual(discovery_dates, {row["date"] for row in history})
+        self.assertEqual(regime["discovery_count"], len(history))
+        self.assertFalse(split["evaluation_available"])
 
     def test_when_fresh_edges_are_exhausted_v4_returns_discovery_only(self):
         history = self.archive["rows"][:-1]
@@ -164,6 +161,7 @@ class FullHistoryV4PartitionTests(unittest.TestCase):
             {row["date"] for row in regime["discovery_rows"]},
             {row["date"] for row in history},
         )
+        self.assertEqual(regime["discovery_count"], len(history))
 
     def test_preflight_does_not_block_when_a_fresh_holdout_pair_is_unavailable(self):
         short_rows = self.archive["rows"][:4] + [self.archive["rows"][-1]]
