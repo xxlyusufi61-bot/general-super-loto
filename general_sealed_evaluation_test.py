@@ -194,7 +194,11 @@ class SealedEvaluationTests(unittest.TestCase):
 
         # Simulate a workflow crash after the CLAIMED ledger commit but before
         # the evaluation can change the ledger state to EVALUATED.
-        resumed_preflight = sealed.preflight(self.archive_path, self.ledger_path)
+        resumed_preflight = sealed.preflight(
+            self.archive_path,
+            self.ledger_path,
+            partition_version=sealed.PARTITION_VERSION,
+        )
         self.assertTrue(resumed_preflight["pending_claim_resume_available"])
         self.assertEqual(resumed_preflight["pending_claim_id"], first["claim_id"])
         self.assertEqual(resumed_preflight["forward_validation_dates"], original_forward)
