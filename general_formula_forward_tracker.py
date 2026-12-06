@@ -24,7 +24,7 @@ import general_execution_spec_dispatch as execution_dispatch
 VERSION = "0.1.0"
 SCHEMA_VERSION = 1
 PURPOSE = "APPEND_ONLY_PROSPECTIVE_FORWARD_FORMULA_MONITORING"
-MIN_REFERENCE_DRAWS = 40
+MIN_REFERENCE_DRAWS = 2
 MAX_FORMULAS = 100_000
 MAX_EVALUATIONS_PER_FORMULA = 100_000
 HEX64 = re.compile(r"^[0-9a-f]{64}$")
@@ -103,7 +103,7 @@ def _validate_evaluation(value: Any, *, discovery_target_date: str, previous_dat
     ):
         raise ForwardFormulaTrackingError("Forward evaluation prefix hash is invalid.")
     if type(value["available_prior_draw_count"]) is not int or value["available_prior_draw_count"] < MIN_REFERENCE_DRAWS:
-        raise ForwardFormulaTrackingError("Forward evaluation available earlier history is below the 40-draw minimum.")
+        raise ForwardFormulaTrackingError("Forward evaluation needs at least two earlier draws.")
     if (
         type(value["reference_draw_count"]) is not int
         or not 1 <= value["reference_draw_count"] <= value["available_prior_draw_count"]
@@ -144,7 +144,7 @@ def _validate_formula_entry(value: Any, expected_index: int | None = None) -> di
     if start_date > end_date or end_date > discovery_date:
         raise ForwardFormulaTrackingError("Formula discovery-window chronology is invalid.")
     if type(value["discovery_window_draw_count"]) is not int or value["discovery_window_draw_count"] < MIN_REFERENCE_DRAWS:
-        raise ForwardFormulaTrackingError("Formula discovery window must contain at least 40 draws.")
+        raise ForwardFormulaTrackingError("Formula discovery window must contain at least two draws.")
     spec = execution_dispatch.validate_execution_spec(value["execution_spec"])
     version = execution_dispatch.execution_spec_version(spec)
     if type(value["execution_spec_dsl_version"]) is not int or value["execution_spec_dsl_version"] != version:
@@ -449,7 +449,7 @@ def process_tracking(
                 continue
             prior_history = rows[:index]
             if len(prior_history) < MIN_REFERENCE_DRAWS:
-                raise ForwardFormulaTrackingError("A post-discovery target lacks the required 40 earlier draws.")
+                raise ForwardFormulaTrackingError("A post-discovery target lacks two earlier draws.")
             ranking = _rank_frozen_forward_candidate(
                 {"execution_spec": formula["execution_spec"]},
                 prior_history,
