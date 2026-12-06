@@ -41,11 +41,13 @@ from general_hypothesis_execution import (
 )
 
 VERSION = "0.6.0"
-PARTITION_VERSION = 2
+PARTITION_VERSION = 2  # Retained for immutable V1/V2 claim replay.
 LEGACY_PARTITION_VERSION = 1
-UNSEEN_PARTITION_VERSION = 3
+UNSEEN_PARTITION_VERSION = 3  # Retained for existing V3 package records.
+FULL_HISTORY_PARTITION_VERSION = 4
+FULL_HISTORY_MIN_TRAIN_DRAWS = 2
 RESEARCH_SCOPE_START = date(2020, 8, 2)
-DEFAULT_MIN_TRAIN_DRAWS = 40
+DEFAULT_MIN_TRAIN_DRAWS = 40  # Historical V1/V2 compatibility only.
 DEFAULT_MAX_VALIDATION_DRAWS = 30
 MIN_VALIDATION_DRAWS = 2
 LEDGER_SCHEMA_VERSION = 1
@@ -313,6 +315,189 @@ def _split_archive_legacy(
     }
 
 
+
+def _split_archive_full_history(
+    rows: list[dict[str, Any]],
+    *,
+    archive_sha256: str,
+    used_validation_dates: set[str] | None,
+    offline_memory_path: str | Path,
+    evaluation_ledger: dict[str, Any] | None,
+) -> dict[str, Any]:
+    """V4: all pre-target rows are discovery unless they are fresh current holdouts.
+
+    Historical HOLDOUT and offline-development rows are reusable training data.
+    They are never relabelled as fresh holdouts. Only never-before-exposed rows at
+    the actual canonical archive edges may form new directional holdouts.
+    """
+    try:
+        checked = guard.validate_archive(rows)
+    except Exception:
+        raise SealedEvaluationError("Data Guard rejected the archive before V4 splitting.") from None
+    for row in rows:
+        if row.get("numbers") != sorted(row.get("numbers", [])):
+            raise SealedEvaluationError("Archive number sets must be sorted; no silent normalization is allowed.")
+
+    target_date = checked.get("last_date")
+    if not isinstance(target_date, str):
+        raise SealedEvaluationError("Data Guard did not provide a target date.")
+    try:
+        target_day = date.fromisoformat(target_date)
+        isolation = guard.isolate_target(rows, target_date)
+    except Exception:
+        raise SealedEvaluationError("Latest target isolation failed.") from None
+    if isolation.get("isolation_pass") is not True or isolation.get("target_present_in_archive") is not True:
+        raise SealedEvaluationError("Latest target isolation failed.")
+    pre_target = isolation.get("train")
+    if not isinstance(pre_target, list):
+        raise SealedEvaluationError("Data Guard returned a malformed pre-target partition.")
+    expected_pre_target = [row for row in rows if row["date"] < target_date]
+    if [row["date"] for row in pre_target] != [row["date"] for row in expected_pre_target]:
+        raise SealedEvaluationError("Pre-target partition does not exactly match canonical chronology.")
+    if any(date.fromisoformat(row["date"]) >= target_day for row in pre_target):
+        raise SealedEvaluationError("Target/future row leaked into the V4 pre-target partition.")
+
+    ledger = evaluation_ledger or _ledger_empty()
+    from general_research_memory import load_memory
+    import general_research_windows
+
+    memory = load_memory(offline_memory_path)
+    sealed_used = set(used_validation_dates or _used_validation_dates(ledger))
+    offline_dates, offline_digest = _offline_development_consumption(offline_memory_path)
+    offline_used = set(offline_dates)
+    if sealed_used.intersection(offline_used):
+        raise SealedEvaluationError("Offline development dates overlap sealed HOLDOUT dates.")
+    previously_used = sealed_used | offline_used
+
+    history = [_copy_row(row) for row in pre_target]
+    history_dates = {row["date"] for row in history}
+    if not previously_used.issubset(history_dates):
+        raise SealedEvaluationError("A previously consumed date is absent from the canonical pre-target archive.")
+
+    # Every earlier TRAIN/DISCOVERY exposure is eligible as training again, but
+    # never as a fresh validation target. The append-only ledger is authoritative.
+    discovery_only = general_research_windows.discovery_only_dates(
+        rows, ledger=ledger, memory=memory
+    )
+    if not discovery_only.issubset(history_dates):
+        raise SealedEvaluationError("A prior discovery exposure is absent from canonical pre-target history.")
+    reserved = general_research_windows.reserved_package_dates(ledger)
+    holdout_blocked = previously_used | discovery_only | reserved
+    if not holdout_blocked.issubset(history_dates):
+        raise SealedEvaluationError("A reserved or exposed date is absent from the canonical pre-target archive.")
+
+    # Current fresh HOLDOUTs may only be drawn from genuinely unseen contiguous
+    # canonical edge rows. Historical HOLDOUT/DEV/DISCOVERY records are training.
+    reverse_block: list[dict[str, Any]] = []
+    for row in history:
+        if row["date"] in holdout_blocked:
+            break
+        reverse_block.append(row)
+
+    forward_block: list[dict[str, Any]] = []
+    for row in reversed(history):
+        if row["date"] in holdout_blocked:
+            break
+        forward_block.append(row)
+    forward_block.reverse()
+
+    fresh_edge_count = len(reverse_block) if reverse_block == forward_block else (
+        len(set(row["date"] for row in reverse_block) | set(row["date"] for row in forward_block))
+    )
+    balanced_limit = min(
+        DEFAULT_MAX_VALIDATION_DRAWS,
+        max(0, fresh_edge_count // 2),
+    )
+    reverse_count = min(balanced_limit, max(0, len(reverse_block) - 2))
+    forward_count = min(balanced_limit, max(0, len(forward_block) - 2))
+    reverse_validation = reverse_block[:reverse_count]
+    validation = forward_block[-forward_count:] if forward_count else []
+
+    # Keep both directions independently testable. Otherwise do not reserve a
+    # partial HOLDOUT: all pre-target records remain discovery/training data.
+    evaluation_available = (
+        len(validation) >= MIN_VALIDATION_DRAWS
+        and len(reverse_validation) >= MIN_VALIDATION_DRAWS
+        and not set(row["date"] for row in validation).intersection(
+            row["date"] for row in reverse_validation
+        )
+    )
+    if not evaluation_available:
+        validation = []
+        reverse_validation = []
+
+    holdout_dates = {
+        row["date"] for row in validation + reverse_validation
+    }
+    if holdout_dates.intersection(holdout_blocked):
+        raise SealedEvaluationError("A V4 fresh HOLDOUT reused a prior TRAIN/DISCOVERY/DEV/HOLDOUT date.")
+    discovery = [
+        row for row in history if row["date"] not in holdout_dates
+    ]
+    discovery.sort(key=lambda row: row["date"])
+    if len(discovery) < FULL_HISTORY_MIN_TRAIN_DRAWS:
+        raise SealedEvaluationError("At least two historical draws are required for safe discovery execution.")
+
+    all_roles = discovery + validation + reverse_validation
+    role_dates = [row["date"] for row in all_roles]
+    if len(role_dates) != len(set(role_dates)) or set(role_dates) != history_dates:
+        raise SealedEvaluationError("V4 partition failed to use every pre-target draw exactly once.")
+    if any(row["date"] >= target_date for row in all_roles):
+        raise SealedEvaluationError("V4 partition includes the isolated target or a future draw.")
+    if reverse_validation and discovery and reverse_validation[-1]["date"] >= discovery[0]["date"]:
+        raise SealedEvaluationError("V4 reverse HOLDOUT overlaps chronological discovery.")
+    if discovery and validation and discovery[-1]["date"] >= validation[0]["date"]:
+        raise SealedEvaluationError("V4 forward HOLDOUT overlaps chronological discovery.")
+
+    regime = {
+        "regime": "R60",
+        "number_pool_size": 60,
+        "status": "READY" if evaluation_available else "DISCOVERY_ONLY_READY",
+        "reason": None if evaluation_available else (
+            "No pair of fresh disjoint directional HOLDOUT windows remains. "
+            "Research continues with the complete pre-target archive; previously "
+            "consumed HOLDOUT and development rows are reusable historical data."
+        ),
+        "pre_target_draw_count": len(history),
+        "available_pre_target_draw_count": len(history),
+        "previously_consumed_draw_count": len(previously_used),
+        "discovery_rows": discovery,
+        "validation_rows": validation,
+        "reverse_validation_rows": reverse_validation,
+        "discovery_count": len(discovery),
+        "validation_count": len(validation),
+        "reverse_validation_count": len(reverse_validation),
+        "discovery_start_date": discovery[0]["date"] if discovery else None,
+        "discovery_end_date": discovery[-1]["date"] if discovery else None,
+        "validation_start_date": validation[0]["date"] if validation else None,
+        "validation_end_date": validation[-1]["date"] if validation else None,
+        "reverse_validation_start_date": reverse_validation[0]["date"] if reverse_validation else None,
+        "reverse_validation_end_date": reverse_validation[-1]["date"] if reverse_validation else None,
+    }
+    return {
+        "schema_version": 1,
+        "orchestrator_version": VERSION,
+        "engine_version": ENGINE_VERSION,
+        "partition_version": FULL_HISTORY_PARTITION_VERSION,
+        "target_date": target_date,
+        "archive_sha256": archive_sha256,
+        "archive_record_count": len(rows),
+        "pre_target_draw_count": len(history),
+        "previously_consumed_validation_draw_count": len(sealed_used),
+        "previously_consumed_offline_development_draw_count": len(offline_used),
+        "offline_development_memory_sha256": offline_digest,
+        "target_numbers_exposed": False,
+        "target_in_discovery": False,
+        "target_in_validation": False,
+        "target_in_reverse_validation": False,
+        "directional_validation_windows_disjoint": True,
+        "evaluation_available": evaluation_available,
+        "discovery_rows": discovery,
+        "discovery_count": len(discovery),
+        "regimes": {"R60": regime},
+    }
+
+
 def split_archive(
     rows: list[dict[str, Any]],
     *,
@@ -320,12 +505,22 @@ def split_archive(
     used_validation_dates: set[str] | None = None,
     offline_memory_path: str | Path = "general_research_memory.json",
     partition_version: int = PARTITION_VERSION,
+    evaluation_ledger: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Build a fresh adjacency-safe split or replay an immutable historical split."""
+    """Build a fresh split or replay an immutable historical partition."""
     if type(partition_version) is not int or partition_version not in {
-        LEGACY_PARTITION_VERSION, PARTITION_VERSION
+        LEGACY_PARTITION_VERSION, PARTITION_VERSION, UNSEEN_PARTITION_VERSION,
+        FULL_HISTORY_PARTITION_VERSION,
     }:
         raise SealedEvaluationError("Unsupported sealed partition version.")
+    if partition_version == FULL_HISTORY_PARTITION_VERSION:
+        return _split_archive_full_history(
+            rows,
+            archive_sha256=archive_sha256,
+            used_validation_dates=used_validation_dates,
+            offline_memory_path=offline_memory_path,
+            evaluation_ledger=evaluation_ledger,
+        )
 
     base = _split_archive_legacy(
         rows,
@@ -776,7 +971,7 @@ def public_plan(split: dict[str, Any]) -> dict[str, Any]:
                 "reverse_validation_start_date", "reverse_validation_end_date",
             )
         }
-    return {
+    result = {
         key: split[key]
         for key in (
             "schema_version", "partition_version", "orchestrator_version", "engine_version",
@@ -788,13 +983,21 @@ def public_plan(split: dict[str, Any]) -> dict[str, Any]:
             "target_in_reverse_validation", "directional_validation_windows_disjoint",
             "discovery_count",
         )
-    } | {"regimes": regimes} | (
-        {"research_package": split["research_package"]}
-        if isinstance(split.get("research_package"), dict) else {}
-    ) | (
-        {"scheduler_attempt_id": split["scheduler_attempt_id"]}
-        if isinstance(split.get("scheduler_attempt_id"), str) else {}
+    }
+    result["evaluation_available"] = split.get(
+        "evaluation_available",
+        all(
+            len(item.get("validation_rows", [])) >= MIN_VALIDATION_DRAWS
+            and len(item.get("reverse_validation_rows", [])) >= MIN_VALIDATION_DRAWS
+            for item in split["regimes"].values()
+        ),
     )
+    result["regimes"] = regimes
+    if isinstance(split.get("research_package"), dict):
+        result["research_package"] = split["research_package"]
+    if isinstance(split.get("scheduler_attempt_id"), str):
+        result["scheduler_attempt_id"] = split["scheduler_attempt_id"]
+    return result
 
 
 def _used_validation_dates(ledger: dict[str, Any]) -> set[str]:
