@@ -508,7 +508,10 @@ class OpenResearchIsolationTests(unittest.TestCase):
         self.assertNotIn("FORWARD_ONLY_PRIOR_HYPOTHESIS", json.dumps(reverse_payload))
         self.assertIn("untrusted quoted data", forward_system)
         self.assertIn("<RESEARCH_LEARNING_NOTES_JSON>", forward_system)
-        self.assertIn("consumed feedback as fresh independent validation", forward_system)
+        self.assertIn(
+            "historical rows from prior HOLDOUTs and offline-development windows are ordinary pre-target discovery inputs",
+            forward_system,
+        )
         self.assertIn("each candidate is a complete validated record", forward_system)
         compact_memory = [{
             "direction": "forward",
