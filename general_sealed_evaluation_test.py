@@ -139,7 +139,7 @@ class SealedEvaluationTests(unittest.TestCase):
     def test_preflight_is_offline_and_ready_before_model_request(self):
         result = sealed.preflight(self.archive_path, self.ledger_path)
         self.assertEqual(result["status"], "READY")
-        self.assertEqual(result["partition_version"], 2)
+        self.assertEqual(result["partition_version"], sealed.FULL_HISTORY_PARTITION_VERSION)
         self.assertFalse(result["hosted_model_request_performed"])
         self.assertFalse(result["real_archive_evaluation_performed"])
 
@@ -151,6 +151,7 @@ class SealedEvaluationTests(unittest.TestCase):
             proposals,
             specs,
             snapshot_directory=self.snapshot_directory,
+            partition_version=sealed.PARTITION_VERSION,
         )
         self.assertTrue(result["claim_created"])
         self.assertTrue((self.root / result["archive_snapshot_path"]).is_file())
@@ -181,6 +182,7 @@ class SealedEvaluationTests(unittest.TestCase):
             proposals,
             specs,
             snapshot_directory=self.snapshot_directory,
+            partition_version=sealed.PARTITION_VERSION,
         )
         self.assertTrue(first["claim_created"])
         self.assertFalse(first["claim_resumed"])
@@ -205,6 +207,7 @@ class SealedEvaluationTests(unittest.TestCase):
             proposals,
             specs,
             snapshot_directory=self.snapshot_directory,
+            partition_version=sealed.PARTITION_VERSION,
             sealed_plan_path=sealed_plan_path,
         )
         self.assertTrue(resumed["claim_created"])
@@ -241,6 +244,7 @@ class SealedEvaluationTests(unittest.TestCase):
             proposals,
             specs,
             snapshot_directory=self.snapshot_directory,
+            partition_version=sealed.PARTITION_VERSION,
         )
         self.assertEqual(reused["status"], "ALREADY_EVALUATED_CLAIM")
         self.assertIs(reused["claim_created"], False)
@@ -257,6 +261,7 @@ class SealedEvaluationTests(unittest.TestCase):
             proposals,
             specs,
             snapshot_directory=self.snapshot_directory,
+            partition_version=sealed.PARTITION_VERSION,
         )
         self.assertTrue(first["claim_created"])
         ledger = json.loads(self.ledger_path.read_text(encoding="utf-8"))
@@ -278,6 +283,7 @@ class SealedEvaluationTests(unittest.TestCase):
             proposals,
             specs,
             snapshot_directory=self.snapshot_directory,
+            partition_version=sealed.PARTITION_VERSION,
         )
         changed = json.loads(specs.read_text(encoding="utf-8"))
         changed["specifications"][0]["execution_spec"]["score_expression"]["expression"]["right"]["name"] = "value"
@@ -289,6 +295,7 @@ class SealedEvaluationTests(unittest.TestCase):
                 proposals,
                 specs,
                 snapshot_directory=self.snapshot_directory,
+            partition_version=sealed.PARTITION_VERSION,
             )
         self.assertEqual(len(sealed.load_ledger(self.ledger_path)["entries"]), 1)
 
@@ -300,6 +307,7 @@ class SealedEvaluationTests(unittest.TestCase):
             proposals,
             specs,
             snapshot_directory=self.snapshot_directory,
+            partition_version=sealed.PARTITION_VERSION,
         )
         self.assertFalse(result["claim_created"])
         self.assertEqual(result["status"], "SKIPPED_NO_SINGLE_FROZEN_CANDIDATE")
@@ -314,6 +322,7 @@ class SealedEvaluationTests(unittest.TestCase):
             proposals,
             specs,
             snapshot_directory=self.snapshot_directory,
+            partition_version=sealed.PARTITION_VERSION,
         )
         output_path = self.root / "evaluation.json"
         report = sealed.evaluate_claim(
@@ -386,6 +395,7 @@ class SealedEvaluationTests(unittest.TestCase):
             proposals,
             specs,
             snapshot_directory=self.snapshot_directory,
+            partition_version=sealed.PARTITION_VERSION,
         )
         self.assertTrue(first["claim_created"])
         first_forward = set(
@@ -407,7 +417,10 @@ class SealedEvaluationTests(unittest.TestCase):
             encoding="utf-8",
         )
         with self.assertRaisesRegex(sealed.SealedEvaluationError, "fresh forward sealed validation interval"):
-            sealed.preflight(self.archive_path, self.ledger_path)
+            sealed.preflight(
+                self.archive_path, self.ledger_path,
+                partition_version=sealed.PARTITION_VERSION,
+            )
 
         # After enough additional rows, the next run must select unused dates;
         # old holdouts stay out of both discovery and the new holdouts.
@@ -427,7 +440,10 @@ class SealedEvaluationTests(unittest.TestCase):
             encoding="utf-8",
         )
 
-        plan = sealed.preflight(self.archive_path, self.ledger_path)
+        plan = sealed.preflight(
+            self.archive_path, self.ledger_path,
+            partition_version=sealed.PARTITION_VERSION,
+        )
         self.assertEqual(plan["status"], "READY")
         self.assertEqual(plan["previously_consumed_validation_draw_count"], len(first_used))
         split = sealed.split_archive(
@@ -451,6 +467,7 @@ class SealedEvaluationTests(unittest.TestCase):
             proposals,
             specs,
             snapshot_directory=self.snapshot_directory,
+            partition_version=sealed.PARTITION_VERSION,
         )
         self.assertTrue(second["claim_created"])
         ledger = json.loads(self.ledger_path.read_text(encoding="utf-8"))
@@ -495,6 +512,7 @@ class SealedEvaluationTests(unittest.TestCase):
             proposals,
             specs,
             snapshot_directory=self.snapshot_directory,
+            partition_version=sealed.PARTITION_VERSION,
             offline_memory_path=offline_memory,
         )
         self.assertTrue(claim["claim_created"])
@@ -530,6 +548,7 @@ class SealedEvaluationTests(unittest.TestCase):
             proposals,
             specs,
             snapshot_directory=self.snapshot_directory,
+            partition_version=sealed.PARTITION_VERSION,
         )
         changed = json.loads(specs.read_text(encoding="utf-8"))
         changed["specifications"][0]["execution_spec"] = {
