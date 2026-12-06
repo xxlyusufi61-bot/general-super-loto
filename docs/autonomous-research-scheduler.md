@@ -292,27 +292,34 @@ includes metadata and JSON formatting) from the FIFO snapshot's newly computed
 canonical digest. If the original source archive cannot be proven byte-for-byte,
 the scheduler stops for manual recovery rather than guessing at an old snapshot.
 
-FIFO retention does not relax the existing research contract. Every target still
-requires its own leakage-free pre-target partition, canonical adjacency,
-fresh disjoint sealed holdouts, unchanged minimum training history, and
-time-ordered evaluation. The adjacency-aware sealed preflight runs inside
-prepare_cycle before the scheduler reserves a target attempt; the standalone
-research workflow also runs it before hosted inference. If either directional
-boundary cannot retain its exact two canonical neighbours while preserving the
-40-row discovery minimum and two validation targets per direction, the cycle
-returns to a waiting state without a provider request, attempt reservation, or
-FIFO completion. Consumed sealed holdout dates and offline development dates
-remain unavailable to later discovery and validation windows. Prior TRAIN /
-DISCOVERY dates may be reused for later training and discovery; they must never
-be promoted into an independent validation holdout. Offline consumption is read
-from the validated research-memory namespace; each new sealed claim pins its
-digest and count so a memory change after claim creation fails closed. New
-claims record partition version 2. Historical claims without that field are
-replayed using the original version 1 partition algorithm, so their frozen
-validation dates are not silently re-split. A queued target may therefore remain
-pending when its own frozen snapshot cannot satisfy fresh sealed-window
-requirements; the scheduler must wait or require recovery, not use later draws,
-lower minimums, reuse consumed HOLDOUT dates, or skip ahead.
+Every target uses a leakage-free pre-target partition with canonical archive
+chronology and the isolated target completely hidden. The adjacency-aware
+preflight runs before the scheduler reserves a target attempt and before the
+standalone research workflow makes hosted inference. New research uses
+partition version 4: every suitable pre-target draw is assigned to discovery
+or, when genuinely unseen, to a current fresh directional HOLDOUT. Prior
+TRAIN/DISCOVERY dates, consumed sealed HOLDOUT dates, and consumed offline
+development dates are reusable in later discovery/training; none can be
+relabeled as a fresh independent HOLDOUT. V4 does not require 40 discovery
+draws or a 44-draw V3 package to admit a target.
+
+Fresh disjoint directional HOLDOUTs remain useful for evaluating a frozen
+candidate when their exact canonical context rows are available. If a fresh
+pair cannot be formed, the cycle does not wait for more draws: it keeps every
+pre-target draw in discovery, runs the normal discovery workflow, and records
+`RESEARCH_CAPTURED_UNEVALUATED` / `NO_FRESH_SEALED_HOLDOUTS` after successful
+memory and reporting steps. That outcome is not an evaluated score, does not
+recycle old HOLDOUTs as new independent tests, and does not promote a method.
+When a fresh pair exists, normal sealed evaluation and append-only claim recovery
+continue. Each V4 sealed claim binds its exact archive identity, prior
+consumption snapshot, discovery-window metadata, and offline-memory digest so a
+memory change after claim creation fails closed.
+
+V1/V2/V3 claims retain their original immutable partition and replay rules.
+V3 package reservation and exact claim recovery remain supported, but V3 is no
+longer the active target-admission gate. The scheduler does not lower or rewrite
+historical claims, alter consumed validation dates, use post-target data, or
+skip ahead to a newer FIFO target.
 
 The implemented target lifecycle remains: RESERVED, directional discovery,
 proposal/DSL validation, applicable frozen evaluation, Telegram/reporting, and
