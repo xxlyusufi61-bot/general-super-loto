@@ -417,10 +417,10 @@ def _split_archive_full_history(
         reverse_count = balanced_limit
         forward_count = balanced_limit
     else:
-        # When previously exposed history separates the two fresh edges, it is
-        # available as discovery/context. No arbitrary 2-draw edge tax applies.
-        reverse_count = min(DEFAULT_MAX_VALIDATION_DRAWS, len(reverse_block))
-        forward_count = min(DEFAULT_MAX_VALIDATION_DRAWS, len(forward_block))
+        # When prior exposure separates the two fresh edges, each directional
+        # holdout still preserves its two exact canonical context neighbours.
+        reverse_count = min(DEFAULT_MAX_VALIDATION_DRAWS, max(0, len(reverse_block) - 2))
+        forward_count = min(DEFAULT_MAX_VALIDATION_DRAWS, max(0, len(forward_block) - 2))
     reverse_validation = reverse_block[:reverse_count]
     validation = forward_block[-forward_count:] if forward_count else []
 
