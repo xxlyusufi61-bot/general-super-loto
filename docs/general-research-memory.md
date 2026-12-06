@@ -193,16 +193,33 @@ Offline tests do not make hosted NVIDIA requests and do not claim a formula has 
 
 This repository is public. Persistent memory records, hypotheses, definitions, aggregate results, and failure metadata committed here are visible to repository visitors. The memory format intentionally excludes raw draw rows and predicted number values, but its research content is still public.
 
-## V3 reusable chronological research context
+## Active V4 full-history context and legacy V3 package recovery
 
-A V3 research prompt is bound to one immutable, contiguous package. The model receives only the package's discovery middle; neither directional holdout is sent to discovery. Prior GENERAL same-direction research memory may be reused when its target date is not later than the active target and its record predates the current request. The prior package's discovery interval does not have to end before the new package begins. This includes earlier V3 memory and legacy V1/V2 memory with validated provenance. Earlier formulas, hypotheses, aggregate evaluation feedback, failures, and learning notes remain historical development context, not independent confirmation.
+Active V4 research gives the model every suitable canonical draw strictly before
+the isolated target. The discovery middle/edge split from the historical V3
+package protocol is not used for new targets. Previously consumed sealed
+HOLDOUTs, prior TRAIN/DISCOVERY exposures, and offline-development draws are
+ordinary historical discovery/development data for a later target. They are
+never relabelled as fresh independent validation.
 
-Forward and reverse model contexts remain isolated. A forward candidate list, report, or memory item is never passed to reverse discovery, and vice versa. The offline symbolic namespace remains forward-only. A prior offline cycle may enter a later forward prompt when its discovery and consumed-development provenance is complete and chronologically valid. Its structured candidate records and aggregate feedback may inform later research; raw consumed development rows and holdout dates are never reintroduced as prompt data. Reverse prompts never receive offline forward context. Missing or ambiguous provenance is omitted rather than guessed.
+Forward and reverse model contexts remain isolated. A forward candidate list,
+report, or memory item is never passed to reverse discovery, and vice versa.
+The offline symbolic namespace remains forward-only. A prior offline cycle may
+inform a later forward prompt through its structured candidate records and
+aggregate feedback when its provenance is complete and chronologically valid.
+The raw rows themselves are not copied from memory; V4 supplies them from the
+canonical pre-target archive. Reverse prompts never receive offline forward
+context. Missing or ambiguous provenance is omitted rather than guessed.
 
-V3 package construction keeps separate snapshots for:
-- prior unavailable dates: sealed forward/reverse holdouts, consumed offline development dates, and active reservations;
-- prior discovery-only dates: earlier TRAIN/DISCOVERY exposures that can be reused in the discovery role but cannot become current validation holdouts.
+V3 package construction and exact historical claim replay remain supported for
+already-created V3 records. Only that legacy package protocol keeps separate
+snapshots for prior unavailable dates and prior discovery-only dates. Its
+package ID binds those snapshots to the immutable archive/target identity and
+offline-memory digest. Its old sealed HOLDOUTs remain protected from being
+relabeled as fresh V3 HOLDOUTs, but they are reusable as discovery data for a
+later V4 target.
 
-The package ID binds both snapshots together with the immutable archive/target identity and offline-memory digest. The append-only evaluation ledger validates the package identity before any research-memory write. A prior discovery date may be used again as training, but it cannot be promoted into a fresh forward or reverse holdout. Previously consumed holdouts remain excluded from discovery, tuning, selection, and future holdout windows.
-
-Previously exposed dates remain in the memory redaction set so learning notes cannot reintroduce them as date-specific recommendations. V1/V2 sealed-memory binding remains unchanged.
+Previously exposed dates remain in the memory redaction set so learning notes
+cannot turn them into date-specific recommendations. This text-only memory
+safeguard does not exclude the underlying canonical archive rows from V4
+discovery. V1/V2/V3 sealed-memory binding and replay remain unchanged.
