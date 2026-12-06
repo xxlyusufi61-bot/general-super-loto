@@ -30,6 +30,7 @@ TERMINAL_TARGET_OUTCOMES = {
     "EVALUATED",
     "SUCCEEDED",
     "NO_ELIGIBLE_CANDIDATE",
+    "RESEARCH_CAPTURED_UNEVALUATED",
     "EXHAUSTED_RETRY_BUDGET",
     "NOT_EVALUABLE_INSUFFICIENT_FRESH_WINDOW",
 }
@@ -477,9 +478,12 @@ def capture_new_targets(
                 # that snapshot and jump to a newer queued draw.
                 active = copy.deepcopy(item)
                 break
-            if state in {"SUCCEEDED", "NO_ELIGIBLE_CANDIDATE"}:
+            if state in {"SUCCEEDED", "NO_ELIGIBLE_CANDIDATE", "RESEARCH_CAPTURED_UNEVALUATED"}:
                 if latest_date > item["target_date"]:
-                    outcome = "EVALUATED" if state == "SUCCEEDED" else "NO_ELIGIBLE_CANDIDATE"
+                    outcome = (
+                        "EVALUATED" if state == "SUCCEEDED"
+                        else state
+                    )
                     if not any(done["target_date"] == item["target_date"] for done in completed):
                         completed.append(_completed_record(item, outcome, event["recorded_at_utc"]))
                 elif latest_date == item["target_date"]:
@@ -521,8 +525,8 @@ def capture_new_targets(
             _verify_item_against_archive(previous["active"], rows)
             active = copy.deepcopy(previous["active"])
             state, _, event = _attempt_state_for_item(active, attempts, events)
-            if state in {"SUCCEEDED", "NO_ELIGIBLE_CANDIDATE"} and latest_date > active["target_date"]:
-                outcome = "EVALUATED" if state == "SUCCEEDED" else "NO_ELIGIBLE_CANDIDATE"
+            if state in {"SUCCEEDED", "NO_ELIGIBLE_CANDIDATE", "RESEARCH_CAPTURED_UNEVALUATED"} and latest_date > active["target_date"]:
+                outcome = "EVALUATED" if state == "SUCCEEDED" else state
                 if not any(done["target_date"] == active["target_date"] for done in completed):
                     completed.append(_completed_record(active, outcome, event["recorded_at_utc"]))
                 active = None
