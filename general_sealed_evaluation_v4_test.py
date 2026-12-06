@@ -89,7 +89,7 @@ class FullHistoryV4PartitionTests(unittest.TestCase):
         old_forward = history[10]["date"]
         old_reverse = history[20]["date"]
         prior_discovery = {history[30]["date"], history[31]["date"]}
-        old_offline_development = history[50]["date"]
+        old_offline_development = history[25]["date"]
         ledger = sealed._ledger_empty()
         ledger["entries"].append(_prior_v4_entry(
             self.archive["rows"],
@@ -121,6 +121,7 @@ class FullHistoryV4PartitionTests(unittest.TestCase):
         )
         self.assertTrue({old_forward, old_reverse}.issubset(discovery_dates))
         self.assertTrue(prior_discovery.issubset(discovery_dates))
+        self.assertIn(history[40]["date"], discovery_dates)
         self.assertIn(old_offline_development, discovery_dates)
         self.assertFalse(current_holds.intersection({old_forward, old_reverse}))
         self.assertFalse(current_holds.intersection(prior_discovery))
