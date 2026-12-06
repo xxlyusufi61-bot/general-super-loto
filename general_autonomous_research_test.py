@@ -131,6 +131,7 @@ class AutonomousResearchStateTests(unittest.TestCase):
                     "--ledger", str(ledger_path),
                     "--global-lock", str(lock),
                     "--run-id", "420000100",
+                    "--partition-version", str(auto.sealed.UNSEEN_PARTITION_VERSION),
                 ]
                 self.assertEqual(auto.main(args), 0)
 
@@ -264,6 +265,7 @@ class AutonomousResearchStateTests(unittest.TestCase):
             plan = auto.prepare_cycle(
                 state, archive_path=archive, ledger_path=ledger_path,
                 global_lock_path=lock, now=NOW,
+                partition_version=auto.sealed.UNSEEN_PARTITION_VERSION,
             )
             self.assertTrue(plan["eligible"], plan)
             package = plan["research_package"]
@@ -983,10 +985,14 @@ class AutonomousResearchStateTests(unittest.TestCase):
             first_plan = auto.prepare_cycle(
                 state, archive_path=archive, ledger_path=ledger,
                 global_lock_path=lock, now=NOW,
+                partition_version=auto.sealed.PARTITION_VERSION,
             )
             self.assertTrue(first_plan["eligible"])
             self.assertEqual(first_plan["status"], "READY")
-            first_windows = auto.sealed.preflight(archive, ledger)
+            first_windows = auto.sealed.preflight(
+                archive, ledger,
+                partition_version=auto.sealed.PARTITION_VERSION,
+            )
             first_forward = list(first_windows["forward_validation_dates"])
             first_reverse = list(first_windows["reverse_validation_dates"])
 
@@ -1000,6 +1006,7 @@ class AutonomousResearchStateTests(unittest.TestCase):
                 proposals,
                 specs,
                 snapshot_directory=root / "snapshots",
+                partition_version=auto.sealed.PARTITION_VERSION,
             )
             auto.record_outcome(
                 state, attempt["attempt_id"], outcome="FAILED",
@@ -1014,7 +1021,10 @@ class AutonomousResearchStateTests(unittest.TestCase):
             self.assertTrue(retry_plan["retryable"])
             self.assertTrue(retry_plan["pending_claim_resume_available"])
             self.assertEqual(retry_plan["pending_claim_id"], auto.sealed.load_ledger(ledger)["entries"][0]["claim_id"])
-            resumed_windows = auto.sealed.preflight(archive, ledger)
+            resumed_windows = auto.sealed.preflight(
+                archive, ledger,
+                partition_version=auto.sealed.PARTITION_VERSION,
+            )
             self.assertEqual(resumed_windows["forward_validation_dates"], first_forward)
             self.assertEqual(resumed_windows["reverse_validation_dates"], first_reverse)
             retry_attempt = claim_legacy_attempt(
@@ -1739,6 +1749,10 @@ class AutonomousResearchStateTests(unittest.TestCase):
             "target_numbers_exposed": False,
             "target_in_discovery": False,
             "target_in_validation": False,
+            "target_in_reverse_validation": False,
+            "partition_version": auto.sealed.PARTITION_VERSION,
+            "evaluation_available": True,
+            "validation_dates_previously_consumed": False,
             "regimes": {
                 "R60": {
                     "status": "READY",
