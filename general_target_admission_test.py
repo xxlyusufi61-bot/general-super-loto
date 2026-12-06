@@ -222,7 +222,7 @@ class TargetAdmissionMaintenanceTests(unittest.TestCase):
 
         self.assertEqual(report["status"], "LATEST_TARGET_ADMITTED")
         self.assertTrue(report["active_available"])
-        self.assertFalse(report["evaluation_available"])
+        self.assertFalse(report["preflight"]["evaluation_available"])
         self.assertEqual(
             updated["target_queue"]["active"]["target_date"],
             rows[-1]["date"],
