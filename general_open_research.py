@@ -480,7 +480,7 @@ def build_messages(
             "metrics. Candidates remain in original generation order and do not imply ranking or automatic selection. Current proposals and the "
             "frozen candidate must still be ordered using only this run's discovery data; never rank a "
             "candidate using prior holdout scores. Verify claims against only this direction's permitted "
-            "discovery data. Never reuse consumed holdout dates or describe consumed feedback as fresh "
+            "discovery data. For this later target, historical rows from prior HOLDOUTs and offline-development windows are ordinary pre-target discovery inputs; their old scores remain historical feedback and must never be described as fresh "
             "independent validation. Reverse outcomes remain retrospective only. No legacy user/Pydroid "
             "research is included. The system message never embeds prior report text or memory records.\n"
         )
