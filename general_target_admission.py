@@ -122,7 +122,7 @@ def _preflight_snapshot(
     reverse = plan.get("reverse_validation_dates")
     minimum_discovery = (
         sealed.DEFAULT_MIN_TRAIN_DRAWS
-        if pending_legacy_claim and partition_version != sealed.UNSEEN_PARTITION_VERSION
+        if pending_legacy_claim
         else sealed.FULL_HISTORY_MIN_TRAIN_DRAWS
     )
     if (
