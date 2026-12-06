@@ -144,9 +144,19 @@ def legacy_ledger_discovery_dates(rows, ledger):
             exposed.add(target)
         if version == 3:
             continue
-        start = day(entry.get("discovery_start_date"))
-        end = day(entry.get("discovery_end_date"))
+        start_value = entry.get("discovery_start_date")
+        end_value = entry.get("discovery_end_date")
         count = entry.get("r60_discovery_count", entry.get("discovery_count"))
+        if start_value is None and end_value is None and count is None:
+            # Some older V1/V2 ledger entries recorded only directional
+            # validation dates. They carry no discovery-range provenance.
+            # Their former target/holdout dates are still discovery-only history
+            # for later V4 targets, which needs no reconstructed range here.
+            continue
+        if start_value is None or end_value is None or count is None:
+            raise ResearchWindowError("Legacy discovery provenance is incomplete.")
+        start = day(start_value)
+        end = day(end_value)
         minimum_count = 2 if version == 4 else MIN_DISCOVERY_DRAWS
         if (
             start < RESEARCH_SCOPE_START or start > end or end >= target
