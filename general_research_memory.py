@@ -462,8 +462,15 @@ def _validate_sealed_plan_binding(
             or current_claim.get("target_date") != archive.get("last_date")
         ):
             raise ResearchMemoryError("Reused sealed claim must be the exact EVALUATED entry for this archive/target.")
-        # This retry's plan is rebuilt using the complete current consumed-date
-        # union; the original claim's prior-consumption snapshot is historical.
+        if current_claim.get("partition_version") == 4:
+            prior_snapshot = current_claim.get("previously_consumed_validation_dates")
+            if (
+                not isinstance(prior_snapshot, list)
+                or any(not isinstance(item, str) for item in prior_snapshot)
+                or prior_snapshot != sorted(set(prior_snapshot))
+            ):
+                raise ResearchMemoryError("Reused V4 claim lacks a valid pre-claim consumption snapshot.")
+            prior_used_dates = set(prior_snapshot)
     elif claim is not None and not isinstance(claim, dict):
         raise ResearchMemoryError("Current claim metadata is malformed.")
 
@@ -533,7 +540,9 @@ def _validate_sealed_plan_binding(
     else:
         from general_sealed_evaluation import FULL_HISTORY_PARTITION_VERSION
         evaluation_ledger = ledger
-        if isinstance(claim, dict) and claim.get("claim_created") is True:
+        if isinstance(claim, dict) and (
+            claim.get("claim_created") is True or claim.get("claim_reused") is True
+        ):
             current_id = claim.get("claim_id")
             current_indexes = [
                 index for index, item in enumerate(ledger.get("entries", []))
