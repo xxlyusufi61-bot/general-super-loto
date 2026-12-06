@@ -420,6 +420,7 @@ def _validate_sealed_plan_binding(
     import general_research_windows
 
     prior_used_dates = get_used_validation_dates(ledger)
+    current_claim = None
     if isinstance(claim, dict) and claim.get("claim_created") is True:
         claim_id = claim.get("claim_id")
         if not isinstance(claim_id, str) or not HEX64.fullmatch(claim_id):
@@ -538,55 +539,62 @@ def _validate_sealed_plan_binding(
         split["previously_consumed_offline_development_draw_count"] = len(offline_dates)
         expected = public_plan(split)
     else:
-        from general_sealed_evaluation import FULL_HISTORY_PARTITION_VERSION
+        from general_sealed_evaluation import (
+            FULL_HISTORY_PARTITION_VERSION,
+            LEGACY_PARTITION_VERSION,
+            PARTITION_VERSION,
+            UNSEEN_PARTITION_VERSION,
+        )
         evaluation_ledger = ledger
-        if isinstance(claim, dict) and (
-            claim.get("claim_created") is True or claim.get("claim_reused") is True
+        discovery_only_override = None
+        partition_version = plan.get("partition_version", FULL_HISTORY_PARTITION_VERSION)
+        if current_claim is not None:
+            partition_version = current_claim.get("partition_version", LEGACY_PARTITION_VERSION)
+        if partition_version == UNSEEN_PARTITION_VERSION:
+            raise ResearchMemoryError("A V3 package-bound claim is missing its immutable package plan.")
+        if partition_version not in {
+            LEGACY_PARTITION_VERSION, PARTITION_VERSION, FULL_HISTORY_PARTITION_VERSION
+        }:
+            raise ResearchMemoryError("Sealed plan partition version is unsupported.")
+        if (
+            partition_version == FULL_HISTORY_PARTITION_VERSION
+            and current_claim is not None
         ):
-            current_id = claim.get("claim_id")
-            current_indexes = [
+            # Reconstruct the pre-claim V4 plan using only exposures that existed
+            # before this claim was appended. The full target history remains discovery.
+            current_index = next(
                 index for index, item in enumerate(ledger.get("entries", []))
-                if item.get("claim_id") == current_id
-            ]
-            if len(current_indexes) != 1:
-                raise ResearchMemoryError("Current V4 claim is not uniquely present in the ledger.")
-            current_index = current_indexes[0]
-            current_entry = ledger["entries"][current_index]
-            if current_entry.get("partition_version") == FULL_HISTORY_PARTITION_VERSION:
-                # Reconstruct the pre-claim plan using only exposures that existed
-                # before this claim was appended. Exclude same-target sealed-memory
-                # entries written after this exact claim, while retaining earlier
-                # same-target and all offline-development history.
-                evaluation_ledger = {
-                    **ledger,
-                    "entries": ledger["entries"][:current_index],
-                }
-                memory = load_memory(memory_path)
-                claimed_at = _validate_timestamp(current_entry.get("claimed_at_utc"))
-                prior_memory = {
-                    **memory,
-                    "entries": [
-                        item for item in memory["entries"]
-                        if not (
-                            item.get("target_date") == current_entry["target_date"]
-                            and _validate_timestamp(item.get("created_at_utc")) >= claimed_at
-                        )
-                    ],
-                }
-                discovery_only_override = general_research_windows.discovery_only_dates(
-                    archive.get("rows"), ledger=evaluation_ledger, memory=prior_memory
-                )
-            else:
-                discovery_only_override = None
-        else:
-            discovery_only_override = None
+                if item.get("claim_id") == current_claim.get("claim_id")
+            )
+            evaluation_ledger = {
+                **ledger,
+                "entries": ledger["entries"][:current_index],
+            }
+            memory = load_memory(memory_path)
+            claimed_at = _validate_timestamp(current_claim.get("claimed_at_utc"))
+            prior_memory = {
+                **memory,
+                "entries": [
+                    item for item in memory["entries"]
+                    if not (
+                        item.get("target_date") == current_claim["target_date"]
+                        and _validate_timestamp(item.get("created_at_utc")) >= claimed_at
+                    )
+                ],
+            }
+            discovery_only_override = general_research_windows.discovery_only_dates(
+                archive.get("rows"), ledger=evaluation_ledger, memory=prior_memory
+            )
         expected = public_plan(
             split_archive(
                 archive.get("rows"),
                 archive_sha256=archive.get("archive_sha256", ""),
                 used_validation_dates=prior_used_dates,
-                partition_version=FULL_HISTORY_PARTITION_VERSION,
-                evaluation_ledger=evaluation_ledger,
+                partition_version=partition_version,
+                evaluation_ledger=(
+                    evaluation_ledger
+                    if partition_version == FULL_HISTORY_PARTITION_VERSION else None
+                ),
                 discovery_only_override=discovery_only_override,
             )
         )
