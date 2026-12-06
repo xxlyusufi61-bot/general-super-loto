@@ -1723,6 +1723,7 @@ def create_claim(
     sealed_plan_path: str | Path | None = None,
     research_package_id: str | None = None,
     scheduler_attempt_id: str | None = None,
+    partition_version: int = FULL_HISTORY_PARTITION_VERSION,
 ) -> dict[str, Any]:
     """Claim a fresh interval or resume the exact existing claim for this frozen candidate."""
     candidate = _select_one_frozen_candidate(proposals_path, specs_path)
@@ -1833,11 +1834,13 @@ def create_claim(
         if package_exposure is None:
             raise SealedEvaluationError("V3 claim requires a persisted pre-request package reservation.")
     else:
+        if partition_version == UNSEEN_PARTITION_VERSION:
+            raise SealedEvaluationError("V3 claims require an exact existing research package ID.")
         split = split_archive(
             archive["rows"], archive_sha256=archive["archive_sha256"],
             used_validation_dates=used_dates, offline_memory_path=offline_memory_path,
-            partition_version=FULL_HISTORY_PARTITION_VERSION,
-            evaluation_ledger=ledger,
+            partition_version=partition_version,
+            evaluation_ledger=(ledger if partition_version == FULL_HISTORY_PARTITION_VERSION else None),
         )
     canonical_pre_target_rows = [
         row for row in archive["rows"] if row["date"] < split["target_date"]
@@ -3012,6 +3015,12 @@ def main(argv: list[str] | None = None) -> int:
     claim.add_argument("--sealed-plan", type=Path, default=None)
     claim.add_argument("--package-id", default=None)
     claim.add_argument("--attempt-id", default=None)
+    claim.add_argument(
+        "--partition-version",
+        type=int,
+        choices=(LEGACY_PARTITION_VERSION, PARTITION_VERSION, FULL_HISTORY_PARTITION_VERSION),
+        default=FULL_HISTORY_PARTITION_VERSION,
+    )
     claim.add_argument("--github-output", type=str, default=None)
     pending = sub.add_parser("pending-claim", help="Check whether the exact active archive has a resumable sealed claim.")
     pending.add_argument("--archive", type=Path, required=True)
@@ -3049,6 +3058,7 @@ def main(argv: list[str] | None = None) -> int:
                 sealed_plan_path=args.sealed_plan,
                 research_package_id=args.package_id,
                 scheduler_attempt_id=args.attempt_id,
+                partition_version=args.partition_version,
             )
             _write_json_atomic(args.output, result)
             _write_github_output(args.github_output, result)
