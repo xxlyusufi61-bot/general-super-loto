@@ -111,13 +111,32 @@ validation failures are not automatically retried.
 
 ## Consumed validation feedback
 
-PR #63 remains unchanged:
-- A draw date consumed by either sealed directional holdout stays excluded from all later discovery and fresh holdouts.
-- The raw consumed draw rows are never placed in the model's later discovery context.
-- The exact consumed dates remain authoritative only in the append-only evaluation ledger and immutable archive snapshot mechanism.
-- Memory may retain only safe aggregate metrics and the direction-specific interpretation, with `holdout_consumed: true`.
-- Such feedback is development history only. It is never a fresh independent validation result and must not be used to select the first frozen candidate for the current one-shot claim.
-- Reverse metrics are always marked `retrospective_only: true`; they are not predictive evidence.
+The append-only history remains authoritative, but a consumed date has different
+roles across target dates:
+- For the target whose frozen claim used a draw as HOLDOUT, that date is excluded
+  from discovery, tuning, and candidate selection for that same evaluation.
+- For every later target, that draw is historical archive data and is reusable
+  in discovery/training/development. The raw draw remains in the canonical
+  archive and is supplied only through the later target's leakage-free
+  pre-target discovery partition.
+- A previously consumed HOLDOUT date can never be relabelled as a fresh,
+  independent forward or reverse HOLDOUT. Its old result remains historical
+  feedback, not a new validation result.
+- Offline-development dates follow the same later-target rule: reusable as
+  historical discovery/training data, never silently recycled as new independent
+  validation.
+- Memory retains only safe aggregate metrics and direction-specific
+  interpretation, with `holdout_consumed: true`. It does not copy raw draw rows,
+  number sets, or a date list of consumed draws.
+- Reverse metrics remain marked `retrospective_only: true`; they are not forward
+  predictive evidence.
+
+V4 reconstructs the current target's partition from the canonical archive and
+the append-only ledger/memory provenance. All suitable pre-target rows are
+accounted for exactly once: historical consumed dates are assigned to discovery,
+while only genuinely unseen current edge dates may form fresh disjoint
+HOLDOUTs. If a fresh directional pair is unavailable, discovery still proceeds
+with the complete pre-target archive and no sealed evaluation score is claimed.
 
 The memory writer checks that evaluation feedback matches the candidate/specification frozen for that direction and that the evaluation report is backed by an `EVALUATED` ledger entry for the current archive and target. If an evaluation report exists locally but the ledger is still only `CLAIMED`, its scores are discarded from memory. The claim remains reserved for its exact frozen candidate pair and can resume with the same immutable holdout; it is not treated as a completed evaluation until the ledger reaches `EVALUATED`.
 
