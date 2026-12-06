@@ -2635,11 +2635,37 @@ def evaluate_claim(
             "previously_consumed_offline_development_draw_count", 0
         )
     else:
+        replay_ledger = ledger
+        discovery_only_override = None
+        if claim_partition_version == FULL_HISTORY_PARTITION_VERSION:
+            from general_research_memory import load_memory
+            import general_research_windows
+
+            replay_ledger = {
+                **ledger,
+                "entries": ledger["entries"][:entry_index],
+            }
+            memory = load_memory(offline_memory_path)
+            prior_memory = {
+                **memory,
+                "entries": [
+                    item for item in memory["entries"]
+                    if not (
+                        item.get("target_date") == entry["target_date"]
+                        and _timestamp(item.get("created_at_utc"), "memory.created_at_utc")
+                            >= _timestamp(entry["claimed_at_utc"], "claim.claimed_at_utc")
+                    )
+                ],
+            }
+            discovery_only_override = general_research_windows.discovery_only_dates(
+                archive["rows"], ledger=replay_ledger, memory=prior_memory
+            )
         split = split_archive(
             archive["rows"], archive_sha256=archive["archive_sha256"],
             used_validation_dates=set(expected_prior_dates), offline_memory_path=offline_memory_path,
             partition_version=claim_partition_version,
-            evaluation_ledger=(ledger if claim_partition_version == FULL_HISTORY_PARTITION_VERSION else None),
+            evaluation_ledger=(replay_ledger if claim_partition_version == FULL_HISTORY_PARTITION_VERSION else None),
+            discovery_only_override=discovery_only_override,
         )
     if (
         "offline_development_memory_sha256" not in entry
