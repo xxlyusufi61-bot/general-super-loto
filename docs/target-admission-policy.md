@@ -13,29 +13,34 @@ supported only for exact historical claim recovery and compatibility.
    the current research partition. Previously consumed HOLDOUT dates, prior
    TRAIN/DISCOVERY dates, and offline-development dates are reusable as historical
    discovery/training data for this later target.
-4. Previously used dates are not relabelled as fresh independent HOLDOUT dates.
-   Only genuinely unseen canonical edge dates may become new forward/reverse
-   HOLDOUTs.
-5. A fresh pair of disjoint directional HOLDOUT windows is optional for admission.
-   When both directions have the existing two-draw minimum and their exact
-   canonical context neighbours are available, the current formula may receive
-   the normal sealed evaluation. Otherwise V4 sets `evaluation_available=false`,
-   keeps every pre-target row in discovery, and research still proceeds.
+4. V4 does not carve current-target edge HOLDOUTs out of the discovery set.
+   Every suitable pre-target row, including historical HOLDOUT and
+   offline-development rows, is included in current discovery/development.
+5. Earlier HOLDOUTs remain historical feedback only. They are never presented
+   again as fresh independent validation, and the current active target does
+   not wait for a new sealed HOLDOUT pair.
 6. The 40-draw discovery minimum and 44-draw V3 package admission condition are
    not active research gates. V3 package construction and exact historical
    replay remain available for existing V3 records.
 
 An active FIFO snapshot remains pinned while it has recoverable research work.
-A missing fresh HOLDOUT pair is not a reason to discard the active target, wait
-for a 44-draw package, or skip to a newer target.
+Neither a 40-draw discovery minimum nor a 44-draw package is required to start
+the new target's research.
 
-## Discovery-only completion
+## Discovery and prospective evaluation
 
-When no fresh directional HOLDOUT pair exists, GENERAL may complete discovery
-without claiming a sealed score. The distinct scheduler outcome is
-`RESEARCH_CAPTURED_UNEVALUATED`, with reason `NO_FRESH_SEALED_HOLDOUTS`.
-This is neither `NO_ELIGIBLE_CANDIDATE` nor `EVALUATED`. No historical score
-is fabricated, and no method is automatically promoted.
+New V4 research always uses the complete pre-target archive as discovery and
+development input. There is no current-target sealed-score claim for that same
+history. Historical performance is measured with chronological full-history
+Walk-Forward/time-ordered cross-validation; a newly discovered executable
+forward formula is registered for prospective scoring only on later canonical
+draws. Its discovery target and all earlier rows are never backfilled as
+independent future tests. Reverse research remains retrospective only.
+
+Successful research without a current sealed HOLDOUT score is recorded as
+`RESEARCH_CAPTURED_UNEVALUATED` / `NO_FRESH_SEALED_HOLDOUTS`. This is neither
+`NO_ELIGIBLE_CANDIDATE` nor `EVALUATED`. No historical score is fabricated,
+and no method is automatically promoted.
 
 ## Research boundaries
 
