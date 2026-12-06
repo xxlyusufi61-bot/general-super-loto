@@ -391,7 +391,11 @@ def _split_archive_full_history(
     if not discovery_only.issubset(history_dates):
         raise SealedEvaluationError("A prior discovery exposure is absent from canonical pre-target history.")
     reserved = general_research_windows.reserved_package_dates(ledger)
-    holdout_blocked = previously_used | discovery_only | reserved
+    if reserved:
+        raise SealedEvaluationError(
+            "An active V3 package reservation must be resumed or safely released before V4 can use its dates."
+        )
+    holdout_blocked = previously_used | discovery_only
     if not holdout_blocked.issubset(history_dates):
         raise SealedEvaluationError("A reserved or exposed date is absent from the canonical pre-target archive.")
 
