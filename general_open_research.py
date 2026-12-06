@@ -257,10 +257,11 @@ def isolate_discovery_only(
     rows: list[dict[str, Any]],
     *,
     ledger_path: str | Path | None = None,
+    offline_memory_path: str | Path = "general_research_memory.json",
     package_id: str | None = None,
     attempt_id: str | None = None,
 ) -> tuple[str, list[dict[str, Any]], dict[str, Any]]:
-    """Return only fresh discovery rows; previously consumed holdouts stay excluded."""
+    """Return every suitable pre-target archive row for current-target discovery."""
     target, _pre_target = isolate_pre_target(rows)
     resolved_ledger = Path(ledger_path) if ledger_path is not None else BASE / "general_evaluation_ledger.json"
     archive_proof = sealed.load_archive(ARCHIVE)
@@ -269,7 +270,11 @@ def isolate_discovery_only(
     ledger = sealed.load_ledger(resolved_ledger)
     used_dates = sealed.get_used_validation_dates(ledger)
     split = sealed.split_for_research(
-        ARCHIVE, resolved_ledger, package_id=package_id, attempt_id=attempt_id
+        ARCHIVE,
+        resolved_ledger,
+        offline_memory_path=offline_memory_path,
+        package_id=package_id,
+        attempt_id=attempt_id,
     )
     if split.get("target_date") != target:
         raise RuntimeError("Sealed split target disagrees with Data Guard.")
