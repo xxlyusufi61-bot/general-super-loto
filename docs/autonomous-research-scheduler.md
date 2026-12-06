@@ -165,9 +165,10 @@ fetch or push failure blocks the corresponding NVIDIA request.
 - The latest draw remains isolated. The target numbers are never passed to either
   discovery request or to the evaluator.
 - Forward and reverse model requests remain independent and direction-labelled.
-- The sealed evaluator reserves disjoint forward and reverse holdouts and records
-  consumed dates in its existing append-only ledger. The scheduler never changes
-  those dates or silently reduces minimum history requirements.
+- V1/V2/V3 sealed claims preserve their original disjoint forward/reverse
+  HOLDOUT dates in the append-only ledger; exact historical claims are never
+  silently re-split or rewritten. New V4 targets do not carve current-target
+  HOLDOUTs out of discovery: all suitable pre-target rows enter discovery.
 - A target date is reserved in the scheduler's append-only attempt list before
   the first hosted request. NO_PROVIDER_REQUEST_SENT, an explicitly received
   HTTP 5xx after its one bounded request-level retry, and
