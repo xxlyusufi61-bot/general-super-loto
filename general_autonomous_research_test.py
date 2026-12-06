@@ -429,9 +429,9 @@ class AutonomousResearchStateTests(unittest.TestCase):
             result["discovery_count"],
             auto.sealed.FULL_HISTORY_MIN_TRAIN_DRAWS,
         )
-        self.assertGreaterEqual(result["forward_validation_count"], 2)
-        self.assertGreaterEqual(result["reverse_validation_count"], 2)
-        self.assertTrue(result["evaluation_available"])
+        self.assertEqual(result["forward_validation_count"], 0)
+        self.assertEqual(result["reverse_validation_count"], 0)
+        self.assertFalse(result["evaluation_available"])
         self.assertEqual(
             result["partition_version"],
             auto.sealed.FULL_HISTORY_PARTITION_VERSION,
@@ -440,38 +440,37 @@ class AutonomousResearchStateTests(unittest.TestCase):
         self.assertNotIn("numbers", result)
         self.assertNotIn("forward_validation_dates", result)
 
-    def test_insufficient_fresh_sealed_windows_return_a_wait_state(self):
-        messages = (
-            "No sufficiently sized forward R60 validation interval is available.",
-            "No sufficiently sized reverse R60 validation interval is available.",
-            "R60 discovery history is shorter than the default minimum training window.",
-        )
+    def test_small_pre_target_history_is_not_blocked_by_40_or_44_draw_gates(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             archive = root / "archive.json"
             ledger = root / "ledger.json"
             lock = root / "lock.json"
-            archive.write_text(json.dumps({"draws": synthetic_rows(90)}), encoding="utf-8")
+            archive.write_text(json.dumps({"draws": synthetic_rows(5)}), encoding="utf-8")
             ledger.write_text(
                 json.dumps({"schema_version": 1, "purpose": "test", "entries": []}),
                 encoding="utf-8",
             )
             lock.write_text(json.dumps(initial_lock_state()), encoding="utf-8")
-            for message in messages:
-                with self.subTest(message=message), patch.object(
-                    auto.sealed,
-                    "preflight",
-                    side_effect=auto.sealed.SealedEvaluationError(message),
-                ):
-                    result = auto.prepare_cycle(
-                        active_state(),
-                        archive_path=archive,
-                        ledger_path=ledger,
-                        global_lock_path=lock,
-                        now=NOW,
-                    )
-                    self.assertFalse(result["eligible"])
-                    self.assertEqual(result["status"], "WAITING_FOR_FRESH_SEALED_WINDOWS")
+            result = auto.prepare_cycle(
+                active_state(),
+                archive_path=archive,
+                ledger_path=ledger,
+                global_lock_path=lock,
+                now=NOW,
+            )
+        self.assertTrue(result["eligible"])
+        self.assertEqual(result["status"], "READY")
+        self.assertEqual(result["pre_target_draw_count"], 4)
+        self.assertEqual(result["discovery_count"], 4)
+        self.assertEqual(result["forward_validation_count"], 0)
+        self.assertEqual(result["reverse_validation_count"], 0)
+        self.assertFalse(result["evaluation_available"])
+        self.assertEqual(
+            result["partition_version"],
+            auto.sealed.FULL_HISTORY_PARTITION_VERSION,
+        )
+        self.assertFalse(result["target_numbers_exposed"])
 
     def test_adjacency_preflight_failure_does_not_reserve_a_target_attempt(self):
         with tempfile.TemporaryDirectory() as directory:
