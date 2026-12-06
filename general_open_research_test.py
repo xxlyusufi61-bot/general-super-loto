@@ -243,7 +243,8 @@ class OpenResearchIsolationTests(unittest.TestCase):
         self.assertIn(prior_target, discovery_dates)
         self.assertFalse(plan["evaluation_available"])
         self.assertEqual(plan["regimes"]["R60"]["discovery_count"], len(expected_dates))
-        self.assertEqual(plan["regimes"]["R60"]["validation_dates"] if "validation_dates" in plan["regimes"]["R60"] else [], [])
+        self.assertEqual(plan["regimes"]["R60"]["validation_count"], 0)
+        self.assertEqual(plan["regimes"]["R60"]["reverse_validation_count"], 0)
 
     def test_prompt_requires_bounded_structured_proposal_block(self):
         target, train = research.isolate_pre_target(self.rows)
