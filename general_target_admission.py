@@ -83,10 +83,23 @@ def _preflight_snapshot(
             "target_numbers_exposed": False,
         }
 
+    partition_version = plan.get("partition_version") if isinstance(plan, dict) else None
+    pending_legacy_claim = (
+        isinstance(plan, dict)
+        and plan.get("pending_claim_resume_available") is True
+        and partition_version in {
+            sealed.LEGACY_PARTITION_VERSION,
+            sealed.PARTITION_VERSION,
+            sealed.UNSEEN_PARTITION_VERSION,
+        }
+    )
     if (
         not isinstance(plan, dict)
         or plan.get("status") != "READY"
-        or plan.get("partition_version") != sealed.FULL_HISTORY_PARTITION_VERSION
+        or (
+            partition_version != sealed.FULL_HISTORY_PARTITION_VERSION
+            and not pending_legacy_claim
+        )
     ):
         raise TargetAdmissionError("Sealed preflight returned an unknown, outdated, or non-ready result.")
     if (
@@ -107,11 +120,16 @@ def _preflight_snapshot(
     r60 = regimes.get("R60") if isinstance(regimes, dict) else None
     forward = plan.get("forward_validation_dates")
     reverse = plan.get("reverse_validation_dates")
+    minimum_discovery = (
+        sealed.DEFAULT_MIN_TRAIN_DRAWS
+        if pending_legacy_claim and partition_version != sealed.UNSEEN_PARTITION_VERSION
+        else sealed.FULL_HISTORY_MIN_TRAIN_DRAWS
+    )
     if (
         not isinstance(r60, dict)
         or r60.get("status") not in {"READY", "DISCOVERY_ONLY_READY"}
         or type(r60.get("discovery_count")) is not int
-        or r60["discovery_count"] < sealed.FULL_HISTORY_MIN_TRAIN_DRAWS
+        or r60["discovery_count"] < minimum_discovery
         or not isinstance(forward, list)
         or not isinstance(reverse, list)
         or set(forward).intersection(reverse)
@@ -129,7 +147,7 @@ def _preflight_snapshot(
             and (forward or reverse)
         )
     ):
-        raise TargetAdmissionError("Sealed preflight metadata did not meet the fixed directional minimums.")
+        raise TargetAdmissionError("Sealed preflight metadata did not meet its frozen partition contract.")
     return {
         "eligible": True,
         "status": "READY",
