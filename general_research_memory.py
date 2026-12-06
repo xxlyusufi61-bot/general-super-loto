@@ -545,13 +545,32 @@ def _validate_sealed_plan_binding(
             current_entry = ledger["entries"][current_index]
             if current_entry.get("partition_version") == FULL_HISTORY_PARTITION_VERSION:
                 # Reconstruct the pre-claim plan using only exposures that existed
-                # before this claim was appended. Historical V4 discovery dates
-                # remain training, but this claim's new discovery range must not
-                # alter its own frozen edge-HOLDOUT split.
+                # before this claim was appended. Exclude same-target sealed-memory
+                # entries written after this exact claim, while retaining earlier
+                # same-target and all offline-development history.
                 evaluation_ledger = {
                     **ledger,
                     "entries": ledger["entries"][:current_index],
                 }
+                memory = load_memory(memory_path)
+                claimed_at = _validate_timestamp(current_entry.get("claimed_at_utc"))
+                prior_memory = {
+                    **memory,
+                    "entries": [
+                        item for item in memory["entries"]
+                        if not (
+                            item.get("target_date") == current_entry["target_date"]
+                            and _validate_timestamp(item.get("created_at_utc")) >= claimed_at
+                        )
+                    ],
+                }
+                discovery_only_override = general_research_windows.discovery_only_dates(
+                    archive.get("rows"), ledger=evaluation_ledger, memory=prior_memory
+                )
+            else:
+                discovery_only_override = None
+        else:
+            discovery_only_override = None
         expected = public_plan(
             split_archive(
                 archive.get("rows"),
@@ -559,6 +578,7 @@ def _validate_sealed_plan_binding(
                 used_validation_dates=prior_used_dates,
                 partition_version=FULL_HISTORY_PARTITION_VERSION,
                 evaluation_ledger=evaluation_ledger,
+                discovery_only_override=discovery_only_override,
             )
         )
     if plan != expected:
