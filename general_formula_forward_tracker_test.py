@@ -188,7 +188,6 @@ class ForwardFormulaTrackingTests(unittest.TestCase):
                 "update_forward_formula_tracking",
                 side_effect=lambda value, path: saved.setdefault("tracking", copy.deepcopy(value)),
             ):
-                 ):
                 result = tracker.process_tracking(
                     archive_path,
                     root / "unused-memory.json",
@@ -235,7 +234,6 @@ class ForwardFormulaTrackingTests(unittest.TestCase):
                 "update_forward_formula_tracking",
                 side_effect=lambda value, path: saved.setdefault("tracking", copy.deepcopy(value)),
             ):
-                 ):
                 result = tracker.process_tracking(
                     archive_path,
                     root / "unused-memory.json",
