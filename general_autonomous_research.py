@@ -1193,6 +1193,11 @@ def prepare_cycle(
             not evaluation_available
             and (forward_count != 0 or reverse_count != 0)
         )
+        or (
+            plan.get("partition_version") == sealed.FULL_HISTORY_PARTITION_VERSION
+            and evaluation_available
+            and plan.get("validation_dates_previously_consumed") is not False
+        )
     ):
         raise AutonomousResearchError("Full-history discovery preflight did not meet its frozen partition contract.")
 
