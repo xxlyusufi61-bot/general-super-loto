@@ -293,27 +293,28 @@ canonical digest. If the original source archive cannot be proven byte-for-byte,
 the scheduler stops for manual recovery rather than guessing at an old snapshot.
 
 Every target uses a leakage-free pre-target partition with canonical archive
-chronology and the isolated target completely hidden. The adjacency-aware
-preflight runs before the scheduler reserves a target attempt and before the
-standalone research workflow makes hosted inference. New research uses
-partition version 4: every suitable pre-target draw is assigned to discovery
-or, when genuinely unseen, to a current fresh directional HOLDOUT. Prior
-TRAIN/DISCOVERY dates, consumed sealed HOLDOUT dates, and consumed offline
-development dates are reusable in later discovery/training; none can be
-relabeled as a fresh independent HOLDOUT. V4 does not require 40 discovery
+chronology and the isolated target completely hidden. The preflight runs before
+the scheduler reserves a target attempt and before the standalone research
+workflow makes hosted inference. New research uses partition version 4:
+every suitable draw strictly before the target is assigned to discovery and
+development. This includes prior TRAIN/DISCOVERY dates, consumed sealed HOLDOUT
+dates, and consumed offline-development dates. They are reusable historical
+input for the later target, never relabelled as fresh independent tests. V4
+does not carve current-target HOLDOUT windows and does not require 40 discovery
 draws or a 44-draw V3 package to admit a target.
 
-Fresh disjoint directional HOLDOUTs remain useful for evaluating a frozen
-candidate when their exact canonical context rows are available. If a fresh
-pair cannot be formed, the cycle does not wait for more draws: it keeps every
-pre-target draw in discovery, runs the normal discovery workflow, and records
-`RESEARCH_CAPTURED_UNEVALUATED` / `NO_FRESH_SEALED_HOLDOUTS` after successful
-memory and reporting steps. That outcome is not an evaluated score, does not
-recycle old HOLDOUTs as new independent tests, and does not promote a method.
-When a fresh pair exists, normal sealed evaluation and append-only claim recovery
-continue. Each V4 sealed claim binds its exact archive identity, prior
-consumption snapshot, discovery-window metadata, and offline-memory digest so a
-memory change after claim creation fails closed.
+Historical formula performance is examined through chronological full-history
+Walk-Forward/time-ordered cross-validation. Newly discovered executable
+forward formulas are registered without backfilling and scored prospectively
+only on canonical draws strictly later than their discovery target. Reverse
+research remains retrospective only. The scheduler records successful research
+without a current sealed score as `RESEARCH_CAPTURED_UNEVALUATED` /
+`NO_FRESH_SEALED_HOLDOUTS`; no score is fabricated and no method is promoted.
+Historical V1/V2/V3 claims still retain their exact frozen partition for
+recovery. V3 package reservation and exact claim recovery remain supported, but
+V3 is no longer the active target-admission gate. The scheduler does not rewrite
+historical claims, alter recorded HOLDOUT dates, use post-target data, or skip
+ahead to a newer FIFO target.
 
 V1/V2/V3 claims retain their original immutable partition and replay rules.
 V3 package reservation and exact claim recovery remain supported, but V3 is no
