@@ -1730,9 +1730,13 @@ def create_claim(
         and item.get("reverse_hypothesis_id") == candidate["reverse_hypothesis_id"]
         and item.get("reverse_spec_sha256") == candidate["reverse_spec_sha256"]
         and (
-            (research_package_id is None and item.get("partition_version") == FULL_HISTORY_PARTITION_VERSION)
+            (
+                research_package_id is None
+                and item.get("partition_version", LEGACY_PARTITION_VERSION) == partition_version
+            )
             or (
                 research_package_id is not None
+                and item.get("partition_version") == UNSEEN_PARTITION_VERSION
                 and item.get("research_package_id") == research_package_id
             )
         )
