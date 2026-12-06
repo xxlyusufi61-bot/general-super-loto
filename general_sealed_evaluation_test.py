@@ -261,7 +261,7 @@ class SealedEvaluationTests(unittest.TestCase):
             proposals,
             specs,
             snapshot_directory=self.snapshot_directory,
-            partition_version=sealed.PARTITION_VERSION,
+            partition_version=sealed.LEGACY_PARTITION_VERSION,
         )
         self.assertTrue(first["claim_created"])
         ledger = json.loads(self.ledger_path.read_text(encoding="utf-8"))
@@ -295,7 +295,7 @@ class SealedEvaluationTests(unittest.TestCase):
                 proposals,
                 specs,
                 snapshot_directory=self.snapshot_directory,
-            partition_version=sealed.PARTITION_VERSION,
+                partition_version=sealed.PARTITION_VERSION,
             )
         self.assertEqual(len(sealed.load_ledger(self.ledger_path)["entries"]), 1)
 
