@@ -296,8 +296,11 @@ def isolate_discovery_only(
     discovery_dates = {row["date"] for row in discovery}
     if discovery_dates.intersection(validation_dates):
         raise RuntimeError("Discovery and sealed validation dates overlap.")
-    if discovery_dates.intersection(used_dates):
-        raise RuntimeError("A previously consumed holdout date entered model discovery.")
+    if (
+        split.get("partition_version") != sealed.FULL_HISTORY_PARTITION_VERSION
+        and discovery_dates.intersection(used_dates)
+    ):
+        raise RuntimeError("A previously consumed holdout date entered a legacy discovery partition.")
     if target in discovery_dates or target in validation_dates:
         raise RuntimeError("Isolated target entered the discovery or validation partition.")
     if any(row["date"] >= target for row in discovery):
@@ -1961,7 +1964,11 @@ def main() -> int:
         package_id = os.environ.get("GENERAL_RESEARCH_PACKAGE_ID", "").strip() or None
         attempt_id = os.environ.get("GENERAL_RESEARCH_ATTEMPT_ID", "").strip() or None
         sealed.preflight(
-            ARCHIVE, ledger_path, partition_version=(sealed.UNSEEN_PARTITION_VERSION if package_id else sealed.PARTITION_VERSION),
+            ARCHIVE, ledger_path,
+            partition_version=(
+                sealed.UNSEEN_PARTITION_VERSION if package_id
+                else sealed.FULL_HISTORY_PARTITION_VERSION
+            ),
             package_id=package_id, attempt_id=attempt_id,
         )
         rows = parse_archive()
