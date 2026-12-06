@@ -11,6 +11,7 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import general_open_research as research
+import general_research_memory
 from general_data_guard import DataGuardError
 import general_sealed_evaluation as sealed
 from general_live_consent import (
@@ -125,7 +126,7 @@ class OpenResearchIsolationTests(unittest.TestCase):
         self.assertIn("same-direction general-internal memory", system)
         self.assertNotIn("previous project-memory reports", system)
 
-    def test_research_payload_uses_only_discovery_rows_for_long_history(self):
+    def test_research_payload_uses_every_pre_target_draw_for_discovery(self):
         rows = []
         r60_start = date(2020, 8, 2)
         for index in range(80):
@@ -140,10 +141,21 @@ class OpenResearchIsolationTests(unittest.TestCase):
         original_archive = research.ARCHIVE
         with tempfile.TemporaryDirectory() as temp_dir:
             archive_path = Path(temp_dir) / "archive.json"
+            ledger_path = Path(temp_dir) / "ledger.json"
+            memory_path = Path(temp_dir) / "memory.json"
             archive_path.write_text(json.dumps({"draws": rows}), encoding="utf-8")
+            ledger_path.write_text(json.dumps(sealed._ledger_empty()), encoding="utf-8")
+            memory_path.write_text(
+                json.dumps(general_research_memory.empty_memory()),
+                encoding="utf-8",
+            )
             research.ARCHIVE = archive_path
             try:
-                target, discovery, plan = research.isolate_discovery_only(rows)
+                target, discovery, plan = research.isolate_discovery_only(
+                    rows,
+                    ledger_path=ledger_path,
+                    offline_memory_path=memory_path,
+                )
             finally:
                 research.ARCHIVE = original_archive
         forward_messages = research.build_messages(target, discovery, direction="forward")
@@ -152,20 +164,17 @@ class OpenResearchIsolationTests(unittest.TestCase):
         reverse_payload = json.loads(reverse_messages[1]["content"])
         forward_dates = [row["date"] for row in forward_payload["discovery_history_by_regime"]["R60"]]
         reverse_dates = [row["date"] for row in reverse_payload["discovery_history_by_regime"]["R60"]]
-        sealed_start = plan["regimes"]["R60"]["validation_start_date"]
-        reverse_end = plan["regimes"]["R60"]["reverse_validation_end_date"]
+        expected_dates = [row["date"] for row in rows[:-1]]
         self.assertEqual(target, "2021-01-10")
-        self.assertEqual(len(forward_dates), 40)
-        self.assertEqual(forward_dates, sorted(forward_dates))
-        self.assertLess(max(forward_dates), sealed_start)
-        self.assertGreater(min(forward_dates), reverse_end)
-        self.assertEqual(len(reverse_dates), 40)
-        self.assertEqual(reverse_dates, list(reversed(forward_dates)))
-        self.assertEqual(forward_payload["discovery_counts_by_regime"]["R60"], 40)
+        self.assertEqual(forward_dates, expected_dates)
+        self.assertEqual(reverse_dates, list(reversed(expected_dates)))
+        self.assertEqual(forward_payload["discovery_counts_by_regime"]["R60"], len(expected_dates))
+        self.assertFalse(plan["evaluation_available"])
+        self.assertEqual(plan["regimes"]["R60"]["discovery_count"], len(expected_dates))
+        self.assertEqual(plan["regimes"]["R60"]["validation_count"], 0)
+        self.assertEqual(plan["regimes"]["R60"]["reverse_validation_count"], 0)
         self.assertNotIn("reverse_discovery_history_by_regime", forward_payload)
         self.assertNotIn("forward_discovery_history_by_regime", reverse_payload)
-        self.assertNotIn(sealed_start, forward_messages[1]["content"])
-        self.assertNotIn(sealed_start, reverse_messages[1]["content"])
         self.assertNotIn(target, forward_dates)
         self.assertNotIn(target, reverse_dates)
         self.assertFalse(forward_payload["target_numbers_included"])
@@ -173,7 +182,7 @@ class OpenResearchIsolationTests(unittest.TestCase):
         self.assertFalse(forward_payload["post_target_records_included"])
         self.assertFalse(reverse_payload["post_target_records_included"])
 
-    def test_previous_holdout_dates_are_excluded_from_later_discovery_payload(self):
+    def test_previous_holdout_dates_and_prior_target_are_reused_in_later_discovery(self):
         rows = []
         r60_start = date(2020, 8, 2)
         for index in range(80):
@@ -186,48 +195,55 @@ class OpenResearchIsolationTests(unittest.TestCase):
             "numbers": sorted({((5 + offset * 11 - 1) % 60) + 1 for offset in range(6)}),
         })
         rows.sort(key=lambda row: row["date"])
-        first_split = sealed.split_archive(rows)
-        first_r60 = first_split["regimes"]["R60"]
-        consumed_forward = [row["date"] for row in first_r60["validation_rows"]]
-        consumed_reverse = [row["date"] for row in first_r60["reverse_validation_rows"]]
-        used_dates = set(consumed_forward + consumed_reverse)
+        prior_target = rows[40]["date"]
+        consumed_forward = [rows[8]["date"]]
+        consumed_reverse = [rows[9]["date"]]
 
-        ledger = {
-            "schema_version": 1,
-            "purpose": "test append-only validation ledger",
-            "entries": [{
-                "claim_id": "a" * 64,
-                "state": "EVALUATED",
-                "validation_dates": consumed_forward,
-                "reverse_validation_dates": consumed_reverse,
-            }],
-        }
+        ledger = sealed._ledger_empty()
+        ledger["entries"].append({
+            "claim_id": "a" * 64,
+            "partition_version": sealed.FULL_HISTORY_PARTITION_VERSION,
+            "state": "EVALUATED",
+            "target_date": prior_target,
+            "archive_sha256": "b" * 64,
+            "archive_record_count": len(rows),
+            "previously_consumed_validation_dates": [],
+            "validation_dates": consumed_forward,
+            "reverse_validation_dates": consumed_reverse,
+            "discovery_start_date": rows[30]["date"],
+            "discovery_end_date": rows[31]["date"],
+            "r60_discovery_count": 2,
+        })
         with tempfile.TemporaryDirectory() as temp_dir:
             ledger_path = Path(temp_dir) / "ledger.json"
             archive_path = Path(temp_dir) / "archive.json"
+            memory_path = Path(temp_dir) / "memory.json"
             ledger_path.write_text(json.dumps(ledger), encoding="utf-8")
             archive_path.write_text(json.dumps({"draws": rows}), encoding="utf-8")
+            memory_path.write_text(
+                json.dumps(general_research_memory.empty_memory()),
+                encoding="utf-8",
+            )
             original_archive = research.ARCHIVE
             research.ARCHIVE = archive_path
             try:
                 target, discovery, plan = research.isolate_discovery_only(
                     rows,
                     ledger_path=ledger_path,
+                    offline_memory_path=memory_path,
                 )
             finally:
                 research.ARCHIVE = original_archive
 
-        r60_discovery_dates = {
-            row["date"] for row in discovery
-            if date.fromisoformat(row["date"]) >= date(2020, 8, 2)
-        }
-        original_middle_dates = {
-            row["date"] for row in first_r60["discovery_rows"]
-        }
+        discovery_dates = {row["date"] for row in discovery}
+        expected_dates = {row["date"] for row in rows[:-1]}
         self.assertEqual(target, "2021-01-10")
-        self.assertEqual(r60_discovery_dates, original_middle_dates)
-        self.assertFalse(used_dates.intersection(r60_discovery_dates))
-        self.assertEqual(plan["regimes"]["R60"]["previously_consumed_draw_count"], len(used_dates))
+        self.assertEqual(discovery_dates, expected_dates)
+        self.assertTrue(set(consumed_forward + consumed_reverse).issubset(discovery_dates))
+        self.assertIn(prior_target, discovery_dates)
+        self.assertFalse(plan["evaluation_available"])
+        self.assertEqual(plan["regimes"]["R60"]["discovery_count"], len(expected_dates))
+        self.assertEqual(plan["regimes"]["R60"]["validation_dates"] if "validation_dates" in plan["regimes"]["R60"] else [], [])
 
     def test_prompt_requires_bounded_structured_proposal_block(self):
         target, train = research.isolate_pre_target(self.rows)
