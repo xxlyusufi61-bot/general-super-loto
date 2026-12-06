@@ -901,6 +901,7 @@ def prepare_cycle(
     ledger_path: str | Path,
     global_lock_path: str | Path,
     now: datetime | None = None,
+    partition_version: int = sealed.FULL_HISTORY_PARTITION_VERSION,
 ) -> dict[str, Any]:
     validate_state(state)
     status = authorization_status(state, now=now)
@@ -1127,7 +1128,7 @@ def prepare_cycle(
         active_partition_version = (
             sealed.UNSEEN_PARTITION_VERSION
             if resume_package_id is not None
-            else sealed.FULL_HISTORY_PARTITION_VERSION
+            else partition_version
         )
         plan = sealed.preflight(
             archive_path, ledger_path,
@@ -1173,9 +1174,9 @@ def prepare_cycle(
     discovery_count = regime.get("discovery_count")
     evaluation_available = plan.get("evaluation_available") is True
     minimum_discovery = (
-        sealed.DEFAULT_MIN_TRAIN_DRAWS
-        if plan.get("partition_version") == sealed.UNSEEN_PARTITION_VERSION
-        else sealed.FULL_HISTORY_MIN_TRAIN_DRAWS
+        sealed.FULL_HISTORY_MIN_TRAIN_DRAWS
+        if plan.get("partition_version") == sealed.FULL_HISTORY_PARTITION_VERSION
+        else sealed.DEFAULT_MIN_TRAIN_DRAWS
     )
     if (
         regime.get("status") not in {"READY", "DISCOVERY_ONLY_READY"}
