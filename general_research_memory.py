@@ -549,7 +549,10 @@ def _validate_sealed_plan_binding(
         discovery_only_override = None
         partition_version = plan.get("partition_version", FULL_HISTORY_PARTITION_VERSION)
         if current_claim is not None:
-            partition_version = current_claim.get("partition_version", LEGACY_PARTITION_VERSION)
+            partition_version = current_claim.get(
+                "partition_version",
+                plan.get("partition_version", LEGACY_PARTITION_VERSION),
+            )
         if partition_version == UNSEEN_PARTITION_VERSION:
             raise ResearchMemoryError("A V3 package-bound claim is missing its immutable package plan.")
         if partition_version not in {
