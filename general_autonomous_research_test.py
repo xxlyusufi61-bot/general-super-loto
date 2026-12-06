@@ -425,9 +425,17 @@ class AutonomousResearchStateTests(unittest.TestCase):
         self.assertTrue(result["eligible"])
         self.assertEqual(result["status"], "READY")
         self.assertEqual(result["archive_record_count"], 90)
-        self.assertGreaterEqual(result["discovery_count"], 40)
+        self.assertGreaterEqual(
+            result["discovery_count"],
+            auto.sealed.FULL_HISTORY_MIN_TRAIN_DRAWS,
+        )
         self.assertGreaterEqual(result["forward_validation_count"], 2)
         self.assertGreaterEqual(result["reverse_validation_count"], 2)
+        self.assertTrue(result["evaluation_available"])
+        self.assertEqual(
+            result["partition_version"],
+            auto.sealed.FULL_HISTORY_PARTITION_VERSION,
+        )
         self.assertIs(result["target_numbers_exposed"], False)
         self.assertNotIn("numbers", result)
         self.assertNotIn("forward_validation_dates", result)
