@@ -183,11 +183,11 @@ class ForwardFormulaTrackingTests(unittest.TestCase):
             memory_doc = research_memory.empty_memory()
             memory_doc["entries"] = [current_entry]
             saved = {}
-            with patch.object(research_memory, "load_memory", return_value=memory_doc), \\
-                 patch.object(
-                     research_memory,
-                     "update_forward_formula_tracking",
-                     side_effect=lambda value, path: saved.setdefault("tracking", copy.deepcopy(value)),
+            with patch.object(research_memory, "load_memory", return_value=memory_doc), patch.object(
+                research_memory,
+                "update_forward_formula_tracking",
+                side_effect=lambda value, path: saved.setdefault("tracking", copy.deepcopy(value)),
+            ):
                  ):
                 result = tracker.process_tracking(
                     archive_path,
@@ -230,11 +230,11 @@ class ForwardFormulaTrackingTests(unittest.TestCase):
             memory_doc["entries"] = [source_entry]
             memory_doc["forward_formula_tracking"] = tracking_doc
             saved = {}
-            with patch.object(research_memory, "load_memory", return_value=memory_doc), \\
-                 patch.object(
-                     research_memory,
-                     "update_forward_formula_tracking",
-                     side_effect=lambda value, path: saved.setdefault("tracking", copy.deepcopy(value)),
+            with patch.object(research_memory, "load_memory", return_value=memory_doc), patch.object(
+                research_memory,
+                "update_forward_formula_tracking",
+                side_effect=lambda value, path: saved.setdefault("tracking", copy.deepcopy(value)),
+            ):
                  ):
                 result = tracker.process_tracking(
                     archive_path,
