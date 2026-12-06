@@ -877,10 +877,10 @@ jobs:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
         run: |
-          python3 telegram_report.py \\
-            --title "Tam arşiv keşfi tamamlandı; yeni bağımsız HOLDOUT yok" \\
-            --status success \\
-            --branch general-automation-state \\
+          python3 telegram_report.py \
+            --title "Tam arşiv keşfi tamamlandı; yeni bağımsız HOLDOUT yok" \
+            --status success \
+            --branch general-automation-state \
             --run-url "https://github.com/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
       - name: Notify Telegram after a failed claimed cycle
         id: telegram_failure
