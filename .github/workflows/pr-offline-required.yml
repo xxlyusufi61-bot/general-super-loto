@@ -99,6 +99,14 @@ jobs:
             general_offline_hypothesis_discovery_test.py \
             general_target_evaluator.py \
             general_target_evaluator_test.py \
+            general_target_evaluation_ledger.py \
+            general_target_evaluation_ledger_test.py \
+            general_hypothesis_execution.py \
+            general_hypothesis_execution_test.py \
+            general_hypothesis_execution_v2.py \
+            general_hypothesis_execution_v2_test.py \
+            general_bidirectional_evaluation.py \
+            general_bidirectional_evaluation_test.py \
             general_chronological_walkforward.py \
             general_chronological_walkforward_test.py
           python3 -m unittest -v \
@@ -112,6 +120,10 @@ jobs:
             general_open_research_test \
             general_offline_hypothesis_discovery_test \
             general_target_evaluator_test \
+            general_target_evaluation_ledger_test \
+            general_hypothesis_execution_test \
+            general_hypothesis_execution_v2_test \
+            general_bidirectional_evaluation_test \
             general_chronological_walkforward_test
 
       - name: Run repository offline test suite
