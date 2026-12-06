@@ -406,6 +406,7 @@ def _validate_sealed_plan_binding(
         or plan.get("target_numbers_exposed") is not False
         or plan.get("target_in_discovery") is not False
         or plan.get("target_in_validation") is not False
+        or plan.get("target_in_reverse_validation") is not False
     ):
         raise ResearchMemoryError(
             "Sealed plan does not match the current archive/target isolation proof."
@@ -530,11 +531,34 @@ def _validate_sealed_plan_binding(
         split["previously_consumed_offline_development_draw_count"] = len(offline_dates)
         expected = public_plan(split)
     else:
+        from general_sealed_evaluation import FULL_HISTORY_PARTITION_VERSION
+        evaluation_ledger = ledger
+        if isinstance(claim, dict) and claim.get("claim_created") is True:
+            current_id = claim.get("claim_id")
+            current_indexes = [
+                index for index, item in enumerate(ledger.get("entries", []))
+                if item.get("claim_id") == current_id
+            ]
+            if len(current_indexes) != 1:
+                raise ResearchMemoryError("Current V4 claim is not uniquely present in the ledger.")
+            current_index = current_indexes[0]
+            current_entry = ledger["entries"][current_index]
+            if current_entry.get("partition_version") == FULL_HISTORY_PARTITION_VERSION:
+                # Reconstruct the pre-claim plan using only exposures that existed
+                # before this claim was appended. Historical V4 discovery dates
+                # remain training, but this claim's new discovery range must not
+                # alter its own frozen edge-HOLDOUT split.
+                evaluation_ledger = {
+                    **ledger,
+                    "entries": ledger["entries"][:current_index],
+                }
         expected = public_plan(
             split_archive(
                 archive.get("rows"),
                 archive_sha256=archive.get("archive_sha256", ""),
                 used_validation_dates=prior_used_dates,
+                partition_version=FULL_HISTORY_PARTITION_VERSION,
+                evaluation_ledger=evaluation_ledger,
             )
         )
     if plan != expected:
@@ -562,6 +586,8 @@ def _reserved_validation_dates(plan: dict[str, Any]) -> set[str]:
             start = regime.get(start_key)
             end = regime.get(end_key)
             if start is None and end is None:
+                if plan.get("evaluation_available") is False:
+                    continue
                 raise ResearchMemoryError("A sealed validation window is missing its bounds.")
             if not isinstance(start, str) or not isinstance(end, str):
                 raise ResearchMemoryError("Sealed validation-window bounds are incomplete.")
@@ -1630,6 +1656,7 @@ def record_cycle(
         isinstance(claim, dict)
         and claim.get("claim_created") is False
         and claim.get("claim_reused") is not True
+        and claim.get("status") != "DISCOVERY_CAPTURED_NO_FRESH_HOLDOUTS"
     ):
         outcome = "NO_ELIGIBLE_CANDIDATE"
 
