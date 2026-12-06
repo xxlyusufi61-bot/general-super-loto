@@ -67,10 +67,18 @@ def legacy_discovery_dates(rows, memory):
     if not isinstance(memory, dict) or not isinstance(memory.get("entries"), list):
         raise ResearchWindowError("GENERAL memory schema is invalid.")
     for index, entry in enumerate(memory["entries"]):
-        window = entry.get("discovery_window") if isinstance(entry, dict) else None
+        if not isinstance(entry, dict):
+            raise ResearchWindowError(f"GENERAL memory entry {index + 1} is malformed.")
+        # Earlier active targets become historical discovery data on later targets.
+        prior_target = entry.get("target_date")
+        if prior_target is not None:
+            prior_target = day(prior_target)
+            if prior_target in dates[:-1]:
+                exposed.add(prior_target)
+        window = entry.get("discovery_window")
         if not isinstance(window, dict):
             raise ResearchWindowError(
-                f"Legacy memory entry {index + 1} lacks exposure provenance."
+                f"GENERAL memory entry {index + 1} lacks exposure provenance."
             )
         start, end = day(window.get("start_date")), day(window.get("end_date"))
         count = window.get("draw_count")
@@ -89,6 +97,11 @@ def legacy_discovery_dates(rows, memory):
     for index, entry in enumerate(offline.get("entries", [])):
         if not isinstance(entry, dict):
             raise ResearchWindowError("Offline research-memory entry is malformed.")
+        prior_target = entry.get("target_date")
+        if prior_target is not None:
+            prior_target = day(prior_target)
+            if prior_target in dates[:-1]:
+                exposed.add(prior_target)
         window = entry.get("discovery_window")
         target = day(entry.get("target_date"))
         if not isinstance(window, dict):
