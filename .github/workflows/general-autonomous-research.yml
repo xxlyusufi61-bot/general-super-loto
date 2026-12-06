@@ -583,16 +583,20 @@ jobs:
           RESEARCH_PACKAGE_ID: ${{ steps.attempt_reservation.outputs.research_package_id }}
           ATTEMPT_ID: ${{ steps.attempt_reservation.outputs.research_package_attempt_id }}
         run: |
-          python3 general_sealed_evaluation.py claim \
-            --archive super_loto_archive.json \
-            --ledger general_evaluation_ledger.json \
-            --proposals open_research_proposals.json \
-            --specs open_research_execution_specs.json \
-            --output open_research_evaluation_claim.json \
-            --sealed-plan open_research_sealed_plan.json \
-            --package-id "$RESEARCH_PACKAGE_ID" \
-            --attempt-id "$ATTEMPT_ID" \
+          claim_args=(
+            python3 general_sealed_evaluation.py claim
+            --archive super_loto_archive.json
+            --ledger general_evaluation_ledger.json
+            --proposals open_research_proposals.json
+            --specs open_research_execution_specs.json
+            --output open_research_evaluation_claim.json
+            --sealed-plan open_research_sealed_plan.json
             --github-output "$GITHUB_OUTPUT"
+          )
+          if [ -n "$RESEARCH_PACKAGE_ID" ]; then
+            claim_args+=(--package-id "$RESEARCH_PACKAGE_ID" --attempt-id "$ATTEMPT_ID")
+          fi
+          "${claim_args[@]}"
           cat "$GITHUB_OUTPUT"
       - name: Create short-lived main writer token for sealed snapshot persistence
         if: ${{ steps.sealed_claim.outputs.claim_created == 'true' }}
