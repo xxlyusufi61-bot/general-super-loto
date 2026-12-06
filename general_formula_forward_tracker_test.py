@@ -11,6 +11,7 @@ import general_formula_forward_tracker as tracker
 import general_offline_hypothesis_discovery as offline
 import general_sealed_evaluation as sealed
 import general_research_memory as research_memory
+import general_execution_spec_dispatch as execution_dispatch
 
 
 def synthetic_rows(count=43):
@@ -163,6 +164,92 @@ class ForwardFormulaTrackingTests(unittest.TestCase):
             self.assertTrue(result["notification_recommended"])
             self.assertEqual(result["formula_summaries"][0]["evaluation_count"], 0)
             self.assertIsNone(result["formula_summaries"][0]["mean_hits_out_of_6"])
+
+    def test_two_draw_discovery_registers_formula_without_backfill(self):
+        rows = synthetic_rows(3)
+        spec = execution_dispatch.validate_execution_spec({
+            "schema_version": 2,
+            "direction": "forward",
+            "score_expression": {"op": "const", "value": 1},
+        })
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            archive_path = root / "archive.json"
+            archive = self._archive(archive_path, rows)
+            current_entry = memory_source_entry(
+                rows, archive["archive_sha256"], "two-draw-discovery",
+                spec=spec,
+            )
+            memory_doc = research_memory.empty_memory()
+            memory_doc["entries"] = [current_entry]
+            saved = {}
+            with patch.object(research_memory, "load_memory", return_value=memory_doc), \\
+                 patch.object(
+                     research_memory,
+                     "update_forward_formula_tracking",
+                     side_effect=lambda value, path: saved.setdefault("tracking", copy.deepcopy(value)),
+                 ):
+                result = tracker.process_tracking(
+                    archive_path,
+                    root / "unused-memory.json",
+                    run_id="two-draw-discovery",
+                    now=datetime(2026, 12, 7, 10, 5, tzinfo=timezone.utc),
+                )
+        tracked = saved["tracking"]["entries"]
+        self.assertEqual(result["registered_formula_count"], 1)
+        self.assertEqual(len(tracked), 1)
+        self.assertEqual(tracked[0]["discovery_window_draw_count"], 2)
+        self.assertEqual(tracked[0]["evaluations"], [])
+        self.assertEqual(result["new_forward_draw_evaluations"], 0)
+        self.assertEqual(tracked[0]["discovery_target_date"], rows[-1]["date"])
+
+    def test_two_prior_draws_are_enough_for_first_prospective_formula_score(self):
+        rows = synthetic_rows(4)
+        spec = execution_dispatch.validate_execution_spec({
+            "schema_version": 2,
+            "direction": "forward",
+            "score_expression": {"op": "const", "value": 1},
+        })
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            archive_path = root / "archive.json"
+            archive = self._archive(archive_path, rows)
+            source_entry = memory_source_entry(
+                rows[:3], archive["archive_sha256"], "two-prior-prospective",
+                spec=spec,
+            )
+            formula = tracker._new_formula_entry(
+                source_entry,
+                registered_at_utc="2026-12-07T10:00:00+00:00",
+            )
+            tracking_doc = tracker.empty_tracking_document()
+            tracking_doc["activated_at_utc"] = "2026-12-07T10:00:00+00:00"
+            tracking_doc["activation_target_date"] = rows[2]["date"]
+            tracking_doc["entries"] = [formula]
+            memory_doc = research_memory.empty_memory()
+            memory_doc["entries"] = [source_entry]
+            memory_doc["forward_formula_tracking"] = tracking_doc
+            saved = {}
+            with patch.object(research_memory, "load_memory", return_value=memory_doc), \\
+                 patch.object(
+                     research_memory,
+                     "update_forward_formula_tracking",
+                     side_effect=lambda value, path: saved.setdefault("tracking", copy.deepcopy(value)),
+                 ):
+                result = tracker.process_tracking(
+                    archive_path,
+                    root / "unused-memory.json",
+                    run_id="later-target",
+                    now=datetime(2026, 12, 7, 10, 5, tzinfo=timezone.utc),
+                )
+            updated_formula = saved["tracking"]["entries"][0]
+            self.assertEqual(result["new_forward_draw_evaluations"], 1)
+            self.assertEqual(len(updated_formula["evaluations"]), 1)
+            evaluation = updated_formula["evaluations"][0]
+            self.assertEqual(evaluation["target_date"], rows[3]["date"])
+            self.assertEqual(evaluation["available_prior_draw_count"], 3)
+            self.assertEqual(evaluation["reference_draw_count"], 2)
+            self.assertGreater(evaluation["target_date"], updated_formula["discovery_target_date"])
 
     def test_old_memory_entries_are_not_retroactively_registered_or_backfilled(self):
         rows = synthetic_rows(43)
