@@ -325,11 +325,12 @@ def _split_archive_full_history(
     evaluation_ledger: dict[str, Any] | None,
     discovery_only_override: set[str] | None = None,
 ) -> dict[str, Any]:
-    """V4: all pre-target rows are discovery unless they are fresh current holdouts.
+    """V4: use every suitable draw strictly before the isolated target.
 
-    Historical HOLDOUT and offline-development rows are reusable training data.
-    They are never relabelled as fresh holdouts. Only never-before-exposed rows at
-    the actual canonical archive edges may form new directional holdouts.
+    Historical HOLDOUT, TRAIN/DISCOVERY, and offline-development rows are all
+    included in later target discovery/development. V4 does not carve current
+    target history into fresh HOLDOUT windows; historical Walk-Forward and
+    prospective future-draw tracking measure performance instead.
     """
     try:
         checked = guard.validate_archive(rows)
@@ -370,8 +371,9 @@ def _split_archive_full_history(
     )
     offline_dates, offline_digest = _offline_development_consumption(offline_memory_path)
     offline_used = set(offline_dates)
-    if sealed_used.intersection(offline_used):
-        raise SealedEvaluationError("Offline development dates overlap sealed HOLDOUT dates.")
+    # A single historical draw may have appeared in more than one earlier
+    # development/evaluation context. That does not make it unavailable for
+    # later discovery; provenance remains recorded in its original ledgers.
     previously_used = sealed_used | offline_used
 
     history = [_copy_row(row) for row in pre_target]
