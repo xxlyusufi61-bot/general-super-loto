@@ -1213,6 +1213,9 @@ def prepare_cycle(
         "target_numbers_exposed": False,
         "forward_reverse_holdouts_disjoint": True,
         "previously_consumed_holdout_dates_reused": False,
+        "previously_consumed_holdout_dates_reused_as_discovery": (
+            plan.get("partition_version") == sealed.FULL_HISTORY_PARTITION_VERSION
+        ),
         "retryable": retryable,
         "retry_number": retry_number,
         "manual_recovery_confirmed": manual_recovery_confirmed_for_failure,
