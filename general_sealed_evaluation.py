@@ -401,15 +401,21 @@ def _split_archive_full_history(
         forward_block.append(row)
     forward_block.reverse()
 
-    fresh_edge_count = len(reverse_block) if reverse_block == forward_block else (
-        len(set(row["date"] for row in reverse_block) | set(row["date"] for row in forward_block))
-    )
-    balanced_limit = min(
-        DEFAULT_MAX_VALIDATION_DRAWS,
-        max(0, (fresh_edge_count - 4) // 2),
-    )
-    reverse_count = min(balanced_limit, max(0, len(reverse_block) - 2))
-    forward_count = min(balanced_limit, max(0, len(forward_block) - 2))
+    same_unseen_block = reverse_block == forward_block
+    if same_unseen_block:
+        # Leave an interior discovery buffer so forward B/C context is not
+        # accidentally taken from the current reverse holdout.
+        balanced_limit = min(
+            DEFAULT_MAX_VALIDATION_DRAWS,
+            max(0, (len(reverse_block) - 4) // 2),
+        )
+        reverse_count = balanced_limit
+        forward_count = balanced_limit
+    else:
+        # When previously exposed history separates the two fresh edges, it is
+        # available as discovery/context. No arbitrary 2-draw edge tax applies.
+        reverse_count = min(DEFAULT_MAX_VALIDATION_DRAWS, len(reverse_block))
+        forward_count = min(DEFAULT_MAX_VALIDATION_DRAWS, len(forward_block))
     reverse_validation = reverse_block[:reverse_count]
     validation = forward_block[-forward_count:] if forward_count else []
 
@@ -2405,6 +2411,7 @@ def _evaluate_forward_validation_with_details(
     execution_spec: dict[str, Any],
     canonical_history: list[dict[str, Any]] | None = None,
     excluded_dates: set[str] | list[str] | tuple[str, ...] = (),
+    min_train_draws: int = DEFAULT_MIN_TRAIN_DRAWS,
 ) -> list[dict[str, Any]]:
     """Return per-draw column hits while reusing only history before each forward target."""
     if execution_spec_version(execution_spec) == 2 and canonical_history is None:
@@ -2412,8 +2419,8 @@ def _evaluate_forward_validation_with_details(
     details = []
     for index, target in enumerate(validation):
         training = (discovery + validation[:index])[-MAX_HISTORY_DRAWS:]
-        if len(training) < DEFAULT_MIN_TRAIN_DRAWS:
-            raise SealedEvaluationError("Forward per-draw report fell below the training minimum.")
+        if len(training) < min_train_draws:
+            raise SealedEvaluationError("Forward per-draw report fell below its frozen training minimum.")
         if execution_spec_version(execution_spec) == 2:
             canonical_before = [
                 row for row in canonical_history if row["date"] < target["date"]
@@ -2770,7 +2777,7 @@ def evaluate_claim(
         cutoff_date=split["target_date"],
         number_pool_size=60,
         execution_spec=reverse_diagnostic_spec,
-        min_train_draws=DEFAULT_MIN_TRAIN_DRAWS,
+        min_train_draws=minimum_discovery,
         canonical_history=canonical_pre_target_history,
         excluded_dates=evaluation_excluded_dates,
     )
