@@ -390,92 +390,31 @@ def _split_archive_full_history(
     )
     if not discovery_only.issubset(history_dates):
         raise SealedEvaluationError("A prior discovery exposure is absent from canonical pre-target history.")
-    reserved = general_research_windows.reserved_package_dates(ledger)
-    if reserved:
-        raise SealedEvaluationError(
-            "An active V3 package reservation must be resumed or safely released before V4 can use its dates."
-        )
-    holdout_blocked = previously_used | discovery_only
-    if not holdout_blocked.issubset(history_dates):
-        raise SealedEvaluationError("A reserved or exposed date is absent from the canonical pre-target archive.")
-
-    # Current fresh HOLDOUTs may only be drawn from genuinely unseen contiguous
-    # canonical edge rows. Historical HOLDOUT/DEV/DISCOVERY records are training.
-    reverse_block: list[dict[str, Any]] = []
-    for row in history:
-        if row["date"] in holdout_blocked:
-            break
-        reverse_block.append(row)
-
-    forward_block: list[dict[str, Any]] = []
-    for row in reversed(history):
-        if row["date"] in holdout_blocked:
-            break
-        forward_block.append(row)
-    forward_block.reverse()
-
-    same_unseen_block = reverse_block == forward_block
-    if same_unseen_block:
-        # Leave an interior discovery buffer so forward B/C context is not
-        # accidentally taken from the current reverse holdout.
-        balanced_limit = min(
-            DEFAULT_MAX_VALIDATION_DRAWS,
-            max(0, (len(reverse_block) - 4) // 2),
-        )
-        reverse_count = balanced_limit
-        forward_count = balanced_limit
-    else:
-        # When prior exposure separates the two fresh edges, each directional
-        # holdout still preserves its two exact canonical context neighbours.
-        reverse_count = min(DEFAULT_MAX_VALIDATION_DRAWS, max(0, len(reverse_block) - 2))
-        forward_count = min(DEFAULT_MAX_VALIDATION_DRAWS, max(0, len(forward_block) - 2))
-    reverse_validation = reverse_block[:reverse_count]
-    validation = forward_block[-forward_count:] if forward_count else []
-
-    # Keep both directions independently testable. Otherwise do not reserve a
-    # partial HOLDOUT: all pre-target records remain discovery/training data.
-    evaluation_available = (
-        len(validation) >= MIN_VALIDATION_DRAWS
-        and len(reverse_validation) >= MIN_VALIDATION_DRAWS
-        and not set(row["date"] for row in validation).intersection(
-            row["date"] for row in reverse_validation
-        )
-    )
-    if not evaluation_available:
-        validation = []
-        reverse_validation = []
-
-    holdout_dates = {
-        row["date"] for row in validation + reverse_validation
-    }
-    if holdout_dates.intersection(holdout_blocked):
-        raise SealedEvaluationError("A V4 fresh HOLDOUT reused a prior TRAIN/DISCOVERY/DEV/HOLDOUT date.")
-    discovery = [
-        row for row in history if row["date"] not in holdout_dates
-    ]
-    discovery.sort(key=lambda row: row["date"])
+    # V4 has no current-target holdout carve-out. The user's active policy
+    # requires every suitable pre-target draw, including earlier HOLDOUT and
+    # offline-development draws, to participate in discovery/development.
+    # Chronological Walk-Forward and prospective future-draw tracking provide
+    # the temporal measurement; the current target's history is not split into
+    # a smaller discovery middle and hidden edge holdouts.
+    discovery = list(history)
+    validation: list[dict[str, Any]] = []
+    reverse_validation: list[dict[str, Any]] = []
+    evaluation_available = False
     if len(discovery) < FULL_HISTORY_MIN_TRAIN_DRAWS:
-        raise SealedEvaluationError("At least two historical draws are required for safe discovery execution.")
-
-    all_roles = discovery + validation + reverse_validation
-    role_dates = [row["date"] for row in all_roles]
-    if len(role_dates) != len(set(role_dates)) or set(role_dates) != history_dates:
-        raise SealedEvaluationError("V4 partition failed to use every pre-target draw exactly once.")
-    if any(row["date"] >= target_date for row in all_roles):
-        raise SealedEvaluationError("V4 partition includes the isolated target or a future draw.")
-    if reverse_validation and discovery and reverse_validation[-1]["date"] >= discovery[0]["date"]:
-        raise SealedEvaluationError("V4 reverse HOLDOUT overlaps chronological discovery.")
-    if discovery and validation and discovery[-1]["date"] >= validation[0]["date"]:
-        raise SealedEvaluationError("V4 forward HOLDOUT overlaps chronological discovery.")
+        raise SealedEvaluationError("At least two pre-target historical draws are required for safe discovery execution.")
+    if {row["date"] for row in discovery} != history_dates:
+        raise SealedEvaluationError("V4 discovery does not account for every pre-target draw.")
+    if any(row["date"] >= target_date for row in discovery):
+        raise SealedEvaluationError("V4 discovery includes the isolated target or a future draw.")
 
     regime = {
         "regime": "R60",
         "number_pool_size": 60,
-        "status": "READY" if evaluation_available else "DISCOVERY_ONLY_READY",
-        "reason": None if evaluation_available else (
-            "No pair of fresh disjoint directional HOLDOUT windows remains. "
-            "Research continues with the complete pre-target archive; previously "
-            "consumed HOLDOUT and development rows are reusable historical data."
+        "status": "DISCOVERY_ONLY_READY",
+        "reason": (
+            "V4 requires every suitable pre-target draw to participate in discovery/development. "
+            "Fresh sealed HOLDOUT carving is not an active-target admission requirement; "
+            "chronological Walk-Forward and prospective later-draw tracking measure performance."
         ),
         "pre_target_draw_count": len(history),
         "available_pre_target_draw_count": len(history),
