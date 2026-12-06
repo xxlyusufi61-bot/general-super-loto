@@ -754,10 +754,10 @@ jobs:
         env:
           ATTEMPT_ID: ${{ steps.attempt_reservation.outputs.attempt_id }}
         run: |
-          python3 general_autonomous_research.py finish \\
-            --attempt-id "$ATTEMPT_ID" \\
-            --outcome RESEARCH_CAPTURED_UNEVALUATED \\
-            --reason-code NO_FRESH_SEALED_HOLDOUTS \\
+          python3 general_autonomous_research.py finish \
+            --attempt-id "$ATTEMPT_ID" \
+            --outcome RESEARCH_CAPTURED_UNEVALUATED \
+            --reason-code NO_FRESH_SEALED_HOLDOUTS \
             --ledger general_evaluation_ledger.json
       - name: Record failed claimed cycle
         id: finish_failed
