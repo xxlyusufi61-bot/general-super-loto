@@ -2858,7 +2858,7 @@ def evaluate_claim(
     bidirectional = evaluate_bidirectional_full_history(
         {"R60": full_r60_history},
         isolated_target_date=split["target_date"],
-        min_train_draws=DEFAULT_MIN_TRAIN_DRAWS,
+        min_train_draws=minimum_discovery,
     )
     bidirectional_r60 = bidirectional["regimes"]["R60"]
     report = {
