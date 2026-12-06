@@ -62,11 +62,15 @@ def ready_preflight(archive_path, ledger_path, *, offline_memory_path, partition
         "target_in_discovery": False,
         "target_in_validation": False,
         "target_in_reverse_validation": False,
-        "validation_dates_previously_consumed": False,
-        "evaluation_available": True,
-        "forward_validation_dates": [history[-2]["date"], history[-1]["date"]],
-        "reverse_validation_dates": [history[0]["date"], history[1]["date"]],
-        "regimes": {"R60": {"status": "READY", "discovery_count": 40}},
+        "evaluation_available": False,
+        "forward_validation_dates": [],
+        "reverse_validation_dates": [],
+        "regimes": {
+            "R60": {
+                "status": "DISCOVERY_ONLY_READY",
+                "discovery_count": len(history),
+            }
+        },
     }
 
 
