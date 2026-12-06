@@ -133,13 +133,17 @@ def legacy_ledger_discovery_dates(rows, ledger):
         version = entry.get("partition_version", 1)
         if type(version) is not int or version not in {1, 2, 3, 4}:
             raise ResearchWindowError("Evaluation ledger partition version is invalid.")
-        if version == 3:
-            continue
         target = day(entry.get("target_date"))
         if target not in dates:
             raise ResearchWindowError(
-                "A legacy sealed-claim target is absent from the canonical archive."
+                "A sealed-claim target is absent from the canonical archive."
             )
+        if target in dates[:-1]:
+            # A previous target is ordinary historical data for later targets,
+            # but it must never be promoted to a fresh independent HOLDOUT.
+            exposed.add(target)
+        if version == 3:
+            continue
         start = day(entry.get("discovery_start_date"))
         end = day(entry.get("discovery_end_date"))
         count = entry.get("r60_discovery_count", entry.get("discovery_count"))
