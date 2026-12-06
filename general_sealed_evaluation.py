@@ -1350,9 +1350,12 @@ def _pending_claim_with_split(
             },
             split,
             canonical_pre_target,
-            (set(split.get("research_package", {}).get("previously_unavailable_dates", []))
-             if partition_version == UNSEEN_PARTITION_VERSION
-             else set(expected_prior_dates) | set(offline_dates)),
+            (
+                set(split.get("research_package", {}).get("previously_unavailable_dates", []))
+                if partition_version == UNSEEN_PARTITION_VERSION
+                else set() if partition_version == FULL_HISTORY_PARTITION_VERSION
+                else set(expected_prior_dates) | set(offline_dates)
+            ),
         )
 
     for field in ("hypothesis_id", "spec_sha256", "reverse_hypothesis_id", "reverse_spec_sha256"):
