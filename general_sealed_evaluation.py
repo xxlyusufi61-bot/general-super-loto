@@ -1738,7 +1738,7 @@ def create_claim(
         and item.get("reverse_hypothesis_id") == candidate["reverse_hypothesis_id"]
         and item.get("reverse_spec_sha256") == candidate["reverse_spec_sha256"]
         and (
-            (research_package_id is None and item.get("partition_version") != UNSEEN_PARTITION_VERSION)
+            (research_package_id is None and item.get("partition_version") == FULL_HISTORY_PARTITION_VERSION)
             or (
                 research_package_id is not None
                 and item.get("research_package_id") == research_package_id
@@ -1786,6 +1786,8 @@ def create_claim(
         split = split_archive(
             archive["rows"], archive_sha256=archive["archive_sha256"],
             used_validation_dates=used_dates, offline_memory_path=offline_memory_path,
+            partition_version=FULL_HISTORY_PARTITION_VERSION,
+            evaluation_ledger=ledger,
         )
     canonical_pre_target_rows = [
         row for row in archive["rows"] if row["date"] < split["target_date"]
@@ -1796,13 +1798,27 @@ def create_claim(
     package_unavailable = set(split.get("research_package", {}).get("previously_unavailable_dates", []))
     _validate_dsl_v2_directional_context(
         candidate, split, canonical_pre_target_rows,
-        (package_unavailable if split.get("partition_version") == UNSEEN_PARTITION_VERSION else used_dates | set(offline_dates)),
+        (
+            package_unavailable if split.get("partition_version") == UNSEEN_PARTITION_VERSION
+            else set() if split.get("partition_version") == FULL_HISTORY_PARTITION_VERSION
+            else used_dates | set(offline_dates)
+        ),
     )
     r60 = split["regimes"]["R60"]
     validation = r60["validation_rows"]
     reverse_validation = r60["reverse_validation_rows"]
     validation_dates = [row["date"] for row in validation]
     reverse_validation_dates = [row["date"] for row in reverse_validation]
+    if split.get("evaluation_available") is False:
+        return {
+            "status": "DISCOVERY_CAPTURED_NO_FRESH_HOLDOUTS",
+            "claim_created": False,
+            "claim_resumed": False,
+            "real_archive_evaluation_performed": False,
+            "evaluation_available": False,
+            "target_numbers_exposed": False,
+            "reason": "The complete pre-target archive remains available for discovery; no fresh independent directional HOLDOUT pair is available.",
+        }
     if len(validation_dates) < MIN_VALIDATION_DRAWS:
         raise SealedEvaluationError("No sufficiently sized forward R60 validation interval is available.")
     if len(reverse_validation_dates) < MIN_VALIDATION_DRAWS:
@@ -1812,8 +1828,13 @@ def create_claim(
     overlap = (set(validation_dates) | set(reverse_validation_dates)).intersection(_used_validation_dates(ledger))
     if overlap:
         raise SealedEvaluationError("Directional validation interval overlaps already-consumed dates; claim denied.")
-    if len(r60["discovery_rows"]) < DEFAULT_MIN_TRAIN_DRAWS:
-        raise SealedEvaluationError("R60 discovery history is shorter than the default minimum.")
+    minimum_discovery = (
+        FULL_HISTORY_MIN_TRAIN_DRAWS
+        if split.get("partition_version") == FULL_HISTORY_PARTITION_VERSION
+        else DEFAULT_MIN_TRAIN_DRAWS
+    )
+    if len(r60["discovery_rows"]) < minimum_discovery:
+        raise SealedEvaluationError("R60 discovery history is too short for evaluation execution.")
     if candidate["synthetic_test_summary"].get("real_archive_used") is not False:
         raise SealedEvaluationError("Forward synthetic preflight did not certify its non-real-archive status.")
     if candidate["reverse_synthetic_test_summary"].get("real_archive_used") is not False:
@@ -1894,7 +1915,7 @@ def create_claim(
         "reverse_validation_start_date": reverse_validation[0]["date"],
         "reverse_validation_end_date": reverse_validation[-1]["date"],
         "reverse_validation_count": len(reverse_validation),
-        "minimum_training_draws": DEFAULT_MIN_TRAIN_DRAWS,
+        "minimum_training_draws": minimum_discovery,
         "maximum_validation_draws": DEFAULT_MAX_VALIDATION_DRAWS,
         "candidate_selection_rule": "Freeze exactly the first eligible proposal independently in each direction; require one matching safe DSL specification per direction. Do not select alternatives after validation.",
         "numbers_stored_in_ledger": False,
@@ -2575,6 +2596,7 @@ def evaluate_claim(
             archive["rows"], archive_sha256=archive["archive_sha256"],
             used_validation_dates=set(expected_prior_dates), offline_memory_path=offline_memory_path,
             partition_version=claim_partition_version,
+            evaluation_ledger=(ledger if claim_partition_version == FULL_HISTORY_PARTITION_VERSION else None),
         )
     if (
         "offline_development_memory_sha256" not in entry
@@ -2605,6 +2627,7 @@ def evaluate_claim(
     evaluation_excluded_dates = (
         set(split.get("research_package", {}).get("previously_unavailable_dates", []))
         if claim_partition_version == UNSEEN_PARTITION_VERSION
+        else set() if claim_partition_version == FULL_HISTORY_PARTITION_VERSION
         else set(expected_prior_dates) | set(current_offline_dates)
     )
     _validate_dsl_v2_directional_context(
@@ -2635,12 +2658,18 @@ def evaluate_claim(
     ]
     spec = candidate["execution_spec"]
     reverse_spec = candidate["reverse_execution_spec"]
+    minimum_discovery = entry.get(
+        "minimum_training_draws",
+        FULL_HISTORY_MIN_TRAIN_DRAWS
+        if claim_partition_version == FULL_HISTORY_PARTITION_VERSION
+        else DEFAULT_MIN_TRAIN_DRAWS,
+    )
     if (
-        len(discovery) < DEFAULT_MIN_TRAIN_DRAWS
+        len(discovery) < minimum_discovery
         or len(validation) < MIN_VALIDATION_DRAWS
         or len(reverse_validation) < MIN_VALIDATION_DRAWS
     ):
-        raise SealedEvaluationError("Claim no longer satisfies both directional evaluation minimums.")
+        raise SealedEvaluationError("Claim no longer satisfies its frozen evaluation minimums.")
 
     if execution_spec_version(spec) == 2:
         forward = execution_v2.evaluate_holdout(
@@ -2649,7 +2678,7 @@ def evaluate_claim(
             cutoff_date=split["target_date"],
             number_pool_size=60,
             execution_spec=spec,
-            min_train_draws=DEFAULT_MIN_TRAIN_DRAWS,
+            min_train_draws=minimum_discovery,
             canonical_history=canonical_pre_target_history,
             excluded_dates=evaluation_excluded_dates,
         )
@@ -2660,7 +2689,7 @@ def evaluate_claim(
             cutoff_date=split["target_date"],
             number_pool_size=60,
             execution_spec=spec,
-            min_train_draws=DEFAULT_MIN_TRAIN_DRAWS,
+            min_train_draws=minimum_discovery,
         )
     forward_details = _evaluate_forward_validation_with_details(
         discovery,
@@ -2670,6 +2699,7 @@ def evaluate_claim(
         execution_spec=spec,
         canonical_history=canonical_pre_target_history,
         excluded_dates=evaluation_excluded_dates,
+        min_train_draws=minimum_discovery,
     )
     detail_mean = round(
         sum(item["hit_count"] for item in forward_details) / len(forward_details), 6
@@ -2689,7 +2719,7 @@ def evaluate_claim(
             number_pool_size=60,
             execution_spec=spec,
             folds=folds,
-            min_train_draws=DEFAULT_MIN_TRAIN_DRAWS,
+            min_train_draws=minimum_discovery,
             canonical_history=canonical_pre_target_history,
             excluded_dates=evaluation_excluded_dates,
         )
@@ -2701,7 +2731,7 @@ def evaluate_claim(
             number_pool_size=60,
             execution_spec=spec,
             folds=folds,
-            min_train_draws=DEFAULT_MIN_TRAIN_DRAWS,
+            min_train_draws=minimum_discovery,
         )
     full_r60_history = sorted(
         discovery + validation + reverse_validation,
@@ -2716,7 +2746,7 @@ def evaluate_claim(
         execution_spec=reverse_spec,
         canonical_history=canonical_pre_target_history,
         excluded_dates=evaluation_excluded_dates,
-        min_train_draws=DEFAULT_MIN_TRAIN_DRAWS,
+        min_train_draws=minimum_discovery,
     )
     if len(reverse_candidate_holdout["per_draw"]) >= MIN_VALIDATION_DRAWS:
         reverse_cv = _summarize_blocked_reverse_cv(reverse_candidate_holdout)
