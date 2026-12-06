@@ -406,7 +406,7 @@ def _split_archive_full_history(
     )
     balanced_limit = min(
         DEFAULT_MAX_VALIDATION_DRAWS,
-        max(0, fresh_edge_count // 2),
+        max(0, (fresh_edge_count - 4) // 2),
     )
     reverse_count = min(balanced_limit, max(0, len(reverse_block) - 2))
     forward_count = min(balanced_limit, max(0, len(forward_block) - 2))
@@ -741,7 +741,8 @@ def load_ledger(path: str | Path) -> dict[str, Any]:
             raise SealedEvaluationError("Evaluation ledger entry is malformed; failing closed.")
         partition_version = entry.get("partition_version", LEGACY_PARTITION_VERSION)
         if type(partition_version) is not int or partition_version not in {
-            LEGACY_PARTITION_VERSION, PARTITION_VERSION, UNSEEN_PARTITION_VERSION
+            LEGACY_PARTITION_VERSION, PARTITION_VERSION, UNSEEN_PARTITION_VERSION,
+            FULL_HISTORY_PARTITION_VERSION,
         }:
             raise SealedEvaluationError("Evaluation ledger partition version is invalid.")
         reverse_dates = entry.get("reverse_validation_dates", [])
@@ -1290,6 +1291,7 @@ def _pending_claim_with_split(
             archive["rows"], archive_sha256=archive["archive_sha256"],
             used_validation_dates=set(expected_prior_dates), offline_memory_path=offline_memory_path,
             partition_version=partition_version,
+            evaluation_ledger=(ledger if partition_version == FULL_HISTORY_PARTITION_VERSION else None),
         )
     if split["target_date"] != entry.get("target_date"):
         raise SealedEvaluationError("Pending claim target does not match its original chronological partition.")
@@ -1400,6 +1402,8 @@ def split_for_research(
     return split_archive(
         archive["rows"], archive_sha256=archive["archive_sha256"],
         used_validation_dates=_used_validation_dates(ledger), offline_memory_path=offline_memory_path,
+        partition_version=FULL_HISTORY_PARTITION_VERSION,
+        evaluation_ledger=ledger,
     )
 
 
@@ -1432,7 +1436,7 @@ def preflight(
     ledger_path: str | Path,
     *,
     offline_memory_path: str | Path = "general_research_memory.json",
-    partition_version: int = PARTITION_VERSION,
+    partition_version: int = FULL_HISTORY_PARTITION_VERSION,
     package_id: str | None = None,
     attempt_id: str | None = None,
     allow_evaluated_package_recovery: bool = False,
@@ -1464,8 +1468,11 @@ def preflight(
                 archive["rows"], archive_sha256=archive["archive_sha256"],
                 used_validation_dates=used_dates, offline_memory_path=offline_memory_path,
                 partition_version=partition_version,
+                evaluation_ledger=(ledger if partition_version == FULL_HISTORY_PARTITION_VERSION else None),
             )
-    if split.get("partition_version") in {PARTITION_VERSION, UNSEEN_PARTITION_VERSION}:
+    if split.get("partition_version") in {
+        PARTITION_VERSION, UNSEEN_PARTITION_VERSION, FULL_HISTORY_PARTITION_VERSION
+    }:
         offline_dates, offline_digest = _offline_development_consumption(offline_memory_path)
         if offline_digest != split["offline_development_memory_sha256"]:
             raise SealedEvaluationError("Offline development memory changed during sealed preflight.")
@@ -1476,25 +1483,26 @@ def preflight(
             {"execution_spec_dsl_version": 2, "reverse_execution_spec_dsl_version": 2},
             split,
             canonical_pre_target,
-            (set(split.get("research_package", {}).get("previously_unavailable_dates", []))
-             if split.get("partition_version") == UNSEEN_PARTITION_VERSION
-             else set(used_dates) | set(offline_dates)),
+            (
+                set(split.get("research_package", {}).get("previously_unavailable_dates", []))
+                if split.get("partition_version") == UNSEEN_PARTITION_VERSION
+                else set() if split.get("partition_version") == FULL_HISTORY_PARTITION_VERSION
+                else set(used_dates) | set(offline_dates)
+            ),
         )
     r60 = split["regimes"]["R60"]
     validation_dates = [row["date"] for row in r60["validation_rows"]]
     reverse_validation_dates = [row["date"] for row in r60["reverse_validation_rows"]]
-    if len(validation_dates) < MIN_VALIDATION_DRAWS:
-        raise SealedEvaluationError(
-            "R60 has no sufficiently sized fresh forward sealed validation interval; "
-            "preserve the minimum history and wait for more unconsumed draws."
-        )
-    if len(reverse_validation_dates) < MIN_VALIDATION_DRAWS:
-        raise SealedEvaluationError(
-            "R60 has no sufficiently sized fresh reverse sealed validation interval; "
-            "preserve the minimum history and wait for more unconsumed draws."
-        )
-    if set(validation_dates).intersection(reverse_validation_dates):
-        raise SealedEvaluationError("Forward and reverse validation intervals overlap.")
+    evaluation_available = split.get("evaluation_available", True) is True
+    if evaluation_available:
+        if len(validation_dates) < MIN_VALIDATION_DRAWS:
+            raise SealedEvaluationError("R60 fresh forward sealed validation interval is incomplete.")
+        if len(reverse_validation_dates) < MIN_VALIDATION_DRAWS:
+            raise SealedEvaluationError("R60 fresh reverse sealed validation interval is incomplete.")
+        if set(validation_dates).intersection(reverse_validation_dates):
+            raise SealedEvaluationError("Forward and reverse validation intervals overlap.")
+    elif validation_dates or reverse_validation_dates:
+        raise SealedEvaluationError("A discovery-only V4 plan cannot retain partial HOLDOUT windows.")
     overlap_guard_dates = set(used_dates)
     evaluated_recovery = split.get("evaluated_package_recovery") is True
     if evaluated_recovery:
@@ -1515,11 +1523,17 @@ def preflight(
         raise SealedEvaluationError(
             "Current sealed validation window overlaps already-consumed dates; stop before any model request."
         )
-    if len(r60["discovery_rows"]) < DEFAULT_MIN_TRAIN_DRAWS:
-        raise SealedEvaluationError("R60 discovery history is shorter than the default minimum training window.")
+    minimum_discovery = (
+        FULL_HISTORY_MIN_TRAIN_DRAWS
+        if split.get("partition_version") == FULL_HISTORY_PARTITION_VERSION
+        else DEFAULT_MIN_TRAIN_DRAWS
+    )
+    if len(r60["discovery_rows"]) < minimum_discovery:
+        raise SealedEvaluationError("R60 discovery history is too short for the execution engine.")
     result = public_plan(split)
     result.update({
         "status": "READY",
+        "evaluation_available": evaluation_available,
         "partition_version": split.get("partition_version", LEGACY_PARTITION_VERSION),
         "ledger_entry_count": len(ledger["entries"]),
         "validation_dates_previously_consumed": evaluated_recovery,
