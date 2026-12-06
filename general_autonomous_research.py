@@ -904,6 +904,11 @@ def prepare_cycle(
     partition_version: int = sealed.FULL_HISTORY_PARTITION_VERSION,
 ) -> dict[str, Any]:
     validate_state(state)
+    if type(partition_version) is not int or partition_version not in {
+        sealed.LEGACY_PARTITION_VERSION, sealed.PARTITION_VERSION,
+        sealed.UNSEEN_PARTITION_VERSION, sealed.FULL_HISTORY_PARTITION_VERSION,
+    }:
+        raise AutonomousResearchError("Unsupported active research partition version.")
     status = authorization_status(state, now=now)
     if not status["authorized"]:
         return {"status": "AUTOMATION_NOT_AUTHORIZED", "eligible": False, **status}
@@ -1784,6 +1789,17 @@ def main(argv: list[str] | None = None) -> int:
     prepare.add_argument("--archive", type=Path, default=Path("super_loto_archive.json"))
     prepare.add_argument("--ledger", type=Path, default=Path("general_evaluation_ledger.json"))
     prepare.add_argument("--global-lock", type=Path, default=Path("general_nvidia_lock.json"))
+    prepare.add_argument(
+        "--partition-version",
+        type=int,
+        choices=(
+            sealed.LEGACY_PARTITION_VERSION,
+            sealed.PARTITION_VERSION,
+            sealed.UNSEEN_PARTITION_VERSION,
+            sealed.FULL_HISTORY_PARTITION_VERSION,
+        ),
+        default=sealed.FULL_HISTORY_PARTITION_VERSION,
+    )
     prepare.add_argument("--github-output")
 
     claim = sub.add_parser("claim")
@@ -1791,6 +1807,17 @@ def main(argv: list[str] | None = None) -> int:
     claim.add_argument("--archive", type=Path, default=Path("super_loto_archive.json"))
     claim.add_argument("--ledger", type=Path, default=Path("general_evaluation_ledger.json"))
     claim.add_argument("--global-lock", type=Path, default=Path("general_nvidia_lock.json"))
+    claim.add_argument(
+        "--partition-version",
+        type=int,
+        choices=(
+            sealed.LEGACY_PARTITION_VERSION,
+            sealed.PARTITION_VERSION,
+            sealed.UNSEEN_PARTITION_VERSION,
+            sealed.FULL_HISTORY_PARTITION_VERSION,
+        ),
+        default=sealed.FULL_HISTORY_PARTITION_VERSION,
+    )
     claim.add_argument("--run-id", default="")
     claim.add_argument("--github-output")
 
@@ -1893,6 +1920,7 @@ def main(argv: list[str] | None = None) -> int:
                 archive_path=args.archive,
                 ledger_path=args.ledger,
                 global_lock_path=args.global_lock,
+                partition_version=args.partition_version,
             )
             _write_github_output(args.github_output, {
                 "eligible": result.get("eligible") is True,
@@ -1916,6 +1944,7 @@ def main(argv: list[str] | None = None) -> int:
                 archive_path=args.archive,
                 ledger_path=args.ledger,
                 global_lock_path=args.global_lock,
+                partition_version=args.partition_version,
             )
             if plan.get("eligible") is not True:
                 raise AutonomousResearchError("Autonomous cycle is no longer eligible; no attempt was claimed.")
