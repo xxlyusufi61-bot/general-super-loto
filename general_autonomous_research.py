@@ -1894,6 +1894,8 @@ def main(argv: list[str] | None = None) -> int:
                 "forward_validation_count": result.get("forward_validation_count"),
                 "reverse_validation_count": result.get("reverse_validation_count"),
                 "discovery_count": result.get("discovery_count"),
+                "evaluation_available": result.get("evaluation_available") is True,
+                "partition_version": result.get("partition_version"),
                 "retryable": result.get("retryable") is True,
                 "retry_number": result.get("retry_number"),
                 "research_package_id": result.get("research_package_id") or "",
