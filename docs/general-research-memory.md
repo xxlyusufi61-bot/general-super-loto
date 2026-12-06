@@ -132,11 +132,15 @@ roles across target dates:
   predictive evidence.
 
 V4 reconstructs the current target's partition from the canonical archive and
-the append-only ledger/memory provenance. All suitable pre-target rows are
-accounted for exactly once: historical consumed dates are assigned to discovery,
-while only genuinely unseen current edge dates may form fresh disjoint
-HOLDOUTs. If a fresh directional pair is unavailable, discovery still proceeds
-with the complete pre-target archive and no sealed evaluation score is claimed.
+append-only ledger/memory provenance. Every suitable pre-target row is assigned
+to discovery/development, including historical HOLDOUT and offline-development
+dates. The current target's pre-target history is not split into current
+directional HOLDOUTs. Historical Walk-Forward/time-ordered CV supplies the
+chronological historical measurement; newly discovered executable forward
+formulas are registered without backfill and scored only on later canonical
+draws strictly after their discovery target. Reverse research remains
+retrospective only. No current-target sealed score is fabricated from the same
+history used for discovery.
 
 The memory writer checks that evaluation feedback matches the candidate/specification frozen for that direction and that the evaluation report is backed by an `EVALUATED` ledger entry for the current archive and target. If an evaluation report exists locally but the ledger is still only `CLAIMED`, its scores are discarded from memory. The claim remains reserved for its exact frozen candidate pair and can resume with the same immutable holdout; it is not treated as a completed evaluation until the ledger reaches `EVALUATED`.
 
