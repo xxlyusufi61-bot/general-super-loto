@@ -118,7 +118,7 @@ def legacy_ledger_discovery_dates(rows, ledger):
         if not isinstance(entry, dict):
             raise ResearchWindowError("Evaluation ledger entry is malformed.")
         version = entry.get("partition_version", 1)
-        if type(version) is not int or version not in {1, 2, 3}:
+        if type(version) is not int or version not in {1, 2, 3, 4}:
             raise ResearchWindowError("Evaluation ledger partition version is invalid.")
         if version == 3:
             continue
@@ -130,9 +130,10 @@ def legacy_ledger_discovery_dates(rows, ledger):
         start = day(entry.get("discovery_start_date"))
         end = day(entry.get("discovery_end_date"))
         count = entry.get("r60_discovery_count", entry.get("discovery_count"))
+        minimum_count = 2 if version == 4 else MIN_DISCOVERY_DRAWS
         if (
             start < RESEARCH_SCOPE_START or start > end or end >= target
-            or type(count) is not int or count < MIN_DISCOVERY_DRAWS
+            or type(count) is not int or count < minimum_count
         ):
             raise ResearchWindowError(
                 f"Legacy sealed claim {index + 1} has incomplete discovery provenance."
