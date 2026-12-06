@@ -865,6 +865,8 @@ def run_cycle(
         archive_sha256=archive["archive_sha256"],
         used_validation_dates=consumed_dates,
         offline_memory_path=memory_path,
+        partition_version=sealed.FULL_HISTORY_PARTITION_VERSION,
+        evaluation_ledger=sealed_ledger,
     )
     if (
         partition.get("target_numbers_exposed") is not False
@@ -874,9 +876,9 @@ def run_cycle(
     ):
         raise OfflineResearchError("Sealed archive partition failed target isolation.")
     regime = partition.get("regimes", {}).get("R60", {})
-    if regime.get("status") != "READY":
+    if regime.get("status") not in {"READY", "DISCOVERY_ONLY_READY"}:
         result = {
-            "status": "WAITING_FOR_FRESH_SEALED_DISCOVERY_HISTORY",
+            "status": "WAITING_FOR_DISCOVERY_HISTORY",
             "target_date": partition["target_date"],
             "candidate_count": 0,
             "target_numbers_exposed": False,
