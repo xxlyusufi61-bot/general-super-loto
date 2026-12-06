@@ -53,7 +53,7 @@ def ready_preflight(archive_path, ledger_path, *, offline_memory_path, partition
     history = archive["rows"][:-1]
     return {
         "status": "READY",
-        "partition_version": sealed.UNSEEN_PARTITION_VERSION,
+        "partition_version": sealed.FULL_HISTORY_PARTITION_VERSION,
         "directional_validation_windows_disjoint": True,
         "target_date": archive["last_date"],
         "archive_sha256": archive["archive_sha256"],
@@ -63,6 +63,7 @@ def ready_preflight(archive_path, ledger_path, *, offline_memory_path, partition
         "target_in_validation": False,
         "target_in_reverse_validation": False,
         "validation_dates_previously_consumed": False,
+        "evaluation_available": True,
         "forward_validation_dates": [history[-2]["date"], history[-1]["date"]],
         "reverse_validation_dates": [history[0]["date"], history[1]["date"]],
         "regimes": {"R60": {"status": "READY", "discovery_count": 40}},
@@ -168,6 +169,68 @@ class TargetAdmissionMaintenanceTests(unittest.TestCase):
         self.assertEqual(updated["events"], [])
         self.assertFalse(report["target_values_rendered"])
         self.assertFalse(report["hosted_model_request_performed"])
+
+    def test_discovery_only_target_is_admitted_when_no_fresh_holdout_pair_exists(self):
+        rows = synthetic_rows(30)
+        write_archive(self.archive, rows)
+        staged, summary = queue.capture_new_targets(
+            queue.initial_queue(),
+            archive_path=self.archive,
+            attempts=[],
+            events=[],
+            now=NOW,
+            admit_latest=False,
+        )
+        self.assertTrue(summary["has_latest_candidate"])
+        state = auto.initial_state()
+        state["target_queue"] = staged
+        before = copy.deepcopy(state)
+
+        def discovery_only_preflight(archive_path, ledger_path, *, offline_memory_path, partition_version):
+            archive = sealed.load_archive(archive_path)
+            return {
+                "status": "READY",
+                "partition_version": sealed.FULL_HISTORY_PARTITION_VERSION,
+                "directional_validation_windows_disjoint": True,
+                "target_date": archive["last_date"],
+                "archive_sha256": archive["archive_sha256"],
+                "archive_record_count": archive["record_count"],
+                "target_numbers_exposed": False,
+                "target_in_discovery": False,
+                "target_in_validation": False,
+                "target_in_reverse_validation": False,
+                "evaluation_available": False,
+                "forward_validation_dates": [],
+                "reverse_validation_dates": [],
+                "regimes": {
+                    "R60": {
+                        "status": "DISCOVERY_ONLY_READY",
+                        "discovery_count": len(archive["rows"]) - 1,
+                    }
+                },
+            }
+
+        with patch.object(admission.sealed, "preflight", side_effect=discovery_only_preflight):
+            updated, report = admission.maintain_targets(
+                state,
+                archive_path=self.archive,
+                ledger_path=self.ledger,
+                memory_path=self.memory,
+                workspace=self.root,
+                now=NOW + timedelta(minutes=1),
+            )
+
+        self.assertEqual(report["status"], "LATEST_TARGET_ADMITTED")
+        self.assertTrue(report["active_available"])
+        self.assertFalse(report["evaluation_available"])
+        self.assertEqual(
+            updated["target_queue"]["active"]["target_date"],
+            rows[-1]["date"],
+        )
+        self.assertEqual(updated["attempts"], before["attempts"])
+        self.assertEqual(updated["events"], before["events"])
+        self.assertFalse(report["hosted_model_request_performed"])
+        self.assertFalse(report["target_values_rendered"])
 
     def test_active_target_with_any_attempt_is_not_auto_terminalized(self):
         rows = synthetic_rows(90)
