@@ -363,7 +363,11 @@ def _split_archive_full_history(
     import general_research_windows
 
     memory = load_memory(offline_memory_path)
-    sealed_used = set(used_validation_dates or _used_validation_dates(ledger))
+    sealed_used = (
+        set(used_validation_dates)
+        if used_validation_dates is not None
+        else _used_validation_dates(ledger)
+    )
     offline_dates, offline_digest = _offline_development_consumption(offline_memory_path)
     offline_used = set(offline_dates)
     if sealed_used.intersection(offline_used):
