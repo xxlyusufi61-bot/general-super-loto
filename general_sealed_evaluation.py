@@ -323,6 +323,7 @@ def _split_archive_full_history(
     used_validation_dates: set[str] | None,
     offline_memory_path: str | Path,
     evaluation_ledger: dict[str, Any] | None,
+    discovery_only_override: set[str] | None = None,
 ) -> dict[str, Any]:
     """V4: all pre-target rows are discovery unless they are fresh current holdouts.
 
@@ -376,8 +377,12 @@ def _split_archive_full_history(
 
     # Every earlier TRAIN/DISCOVERY exposure is eligible as training again, but
     # never as a fresh validation target. The append-only ledger is authoritative.
-    discovery_only = general_research_windows.discovery_only_dates(
-        rows, ledger=ledger, memory=memory
+    discovery_only = (
+        set(discovery_only_override)
+        if discovery_only_override is not None
+        else general_research_windows.discovery_only_dates(
+            rows, ledger=ledger, memory=memory
+        )
     )
     if not discovery_only.issubset(history_dates):
         raise SealedEvaluationError("A prior discovery exposure is absent from canonical pre-target history.")
@@ -512,6 +517,7 @@ def split_archive(
     offline_memory_path: str | Path = "general_research_memory.json",
     partition_version: int = PARTITION_VERSION,
     evaluation_ledger: dict[str, Any] | None = None,
+    discovery_only_override: set[str] | None = None,
 ) -> dict[str, Any]:
     """Build a fresh split or replay an immutable historical partition."""
     if type(partition_version) is not int or partition_version not in {
@@ -526,6 +532,7 @@ def split_archive(
             used_validation_dates=used_validation_dates,
             offline_memory_path=offline_memory_path,
             evaluation_ledger=evaluation_ledger,
+            discovery_only_override=discovery_only_override,
         )
 
     base = _split_archive_legacy(
