@@ -67,7 +67,9 @@ CYCLE55_RECOVERY_CURRENT_GENERATION = 52
 CYCLE55_RECOVERY_CURRENT_COMMIT_SHA = "0c9e5bbbe0cbafea188f941b0408e068080c1e68"
 CYCLE55_RECOVERY_SNAPSHOT_GENERATION = 51
 CYCLE55_RECOVERY_SNAPSHOT_COMMIT_SHA = "6197bfadb8af22633dcb22c5490d32c9ffbd52c7"
-ALLOWED_OUTCOMES = {"SUCCEEDED", "FAILED", "NO_ELIGIBLE_CANDIDATE"}
+ALLOWED_OUTCOMES = {
+    "SUCCEEDED", "FAILED", "NO_ELIGIBLE_CANDIDATE", "RESEARCH_CAPTURED_UNEVALUATED"
+}
 ALLOWED_REASON_CODES = {
     "EVALUATION_COMPLETED",
     "WORKFLOW_FAILED",
@@ -78,6 +80,7 @@ ALLOWED_REASON_CODES = {
     "PROVIDER_HTTP_5XX_RETRYABLE",
     "DIRECTIONAL_CANDIDATE_SET_INCOMPLETE",
     "SEALED_EVALUATION_INCOMPLETE",
+    "NO_FRESH_SEALED_HOLDOUTS",
 }
 
 
@@ -1121,9 +1124,14 @@ def prepare_cycle(
                 }
 
     try:
+        active_partition_version = (
+            sealed.UNSEEN_PARTITION_VERSION
+            if resume_package_id is not None
+            else sealed.FULL_HISTORY_PARTITION_VERSION
+        )
         plan = sealed.preflight(
             archive_path, ledger_path,
-            partition_version=sealed.UNSEEN_PARTITION_VERSION,
+            partition_version=active_partition_version,
             package_id=resume_package_id,
             attempt_id=resume_package_attempt_id,
             allow_evaluated_package_recovery=evaluated_package_recovery_requested,
@@ -1156,21 +1164,37 @@ def prepare_cycle(
         plan.get("target_numbers_exposed") is not False
         or plan.get("target_in_discovery") is not False
         or plan.get("target_in_validation") is not False
+        or plan.get("target_in_reverse_validation") is not False
     ):
         raise AutonomousResearchError("Target isolation metadata did not pass.")
     regime = plan.get("regimes", {}).get("R60", {})
     forward_count = len(plan.get("forward_validation_dates", []))
     reverse_count = len(plan.get("reverse_validation_dates", []))
     discovery_count = regime.get("discovery_count")
+    evaluation_available = plan.get("evaluation_available") is True
+    minimum_discovery = (
+        sealed.DEFAULT_MIN_TRAIN_DRAWS
+        if plan.get("partition_version") == sealed.UNSEEN_PARTITION_VERSION
+        else sealed.FULL_HISTORY_MIN_TRAIN_DRAWS
+    )
     if (
-        regime.get("status") != "READY"
+        regime.get("status") not in {"READY", "DISCOVERY_ONLY_READY"}
         or not isinstance(discovery_count, int)
-        or discovery_count < sealed.DEFAULT_MIN_TRAIN_DRAWS
-        or forward_count < sealed.MIN_VALIDATION_DRAWS
-        or reverse_count < sealed.MIN_VALIDATION_DRAWS
+        or discovery_count < minimum_discovery
         or set(plan["forward_validation_dates"]).intersection(plan["reverse_validation_dates"])
+        or (
+            evaluation_available
+            and (
+                forward_count < sealed.MIN_VALIDATION_DRAWS
+                or reverse_count < sealed.MIN_VALIDATION_DRAWS
+            )
+        )
+        or (
+            not evaluation_available
+            and (forward_count != 0 or reverse_count != 0)
+        )
     ):
-        raise AutonomousResearchError("Directional sealed preflight did not satisfy its fixed minimums.")
+        raise AutonomousResearchError("Full-history discovery preflight did not meet its frozen partition contract.")
 
     return {
         "status": "READY",
@@ -1184,6 +1208,7 @@ def prepare_cycle(
         "discovery_count": discovery_count,
         "forward_validation_count": forward_count,
         "reverse_validation_count": reverse_count,
+        "evaluation_available": evaluation_available,
         "partition_version": plan.get("partition_version"),
         "target_numbers_exposed": False,
         "forward_reverse_holdouts_disjoint": True,
@@ -1509,6 +1534,28 @@ def record_outcome(
         raise AutonomousResearchError(
             "A no-candidate outcome must use NO_FROZEN_DIRECTIONAL_CANDIDATE."
         )
+    elif outcome == "RESEARCH_CAPTURED_UNEVALUATED":
+        if (
+            reason_code != "NO_FRESH_SEALED_HOLDOUTS"
+            or evaluation_ledger_path is None
+            or attempt.get("research_package_id") is not None
+        ):
+            raise AutonomousResearchError(
+                "Discovery-only completion requires V4 full-history research and no V3 package claim."
+            )
+        ledger = sealed.load_ledger(evaluation_ledger_path)
+        later_claims = [
+            entry for entry in ledger.get("entries", [])
+            if entry.get("partition_version") == sealed.FULL_HISTORY_PARTITION_VERSION
+            and entry.get("target_date") == attempt["target_date"]
+            and entry.get("archive_sha256") == attempt["archive_sha256"]
+            and _timestamp(entry["claimed_at_utc"], "claim.claimed_at_utc")
+                >= _timestamp(attempt["claimed_at_utc"], "attempt.claimed_at_utc")
+        ]
+        if later_claims:
+            raise AutonomousResearchError(
+                "Discovery-only completion cannot coexist with a new V4 sealed claim."
+            )
 
     state["events"].append({
         "attempt_id": attempt_id,
