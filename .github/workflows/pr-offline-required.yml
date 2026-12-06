@@ -78,6 +78,42 @@ jobs:
             general_core_registry_test \
             general_walkforward_test
 
+      - name: Compile and test V4 full-history research and scheduler paths
+        run: |
+          python3 -m py_compile \
+            general_sealed_evaluation.py \
+            general_sealed_evaluation_test.py \
+            general_sealed_evaluation_v3_test.py \
+            general_sealed_evaluation_v4_test.py \
+            general_research_windows.py \
+            general_research_windows_test.py \
+            general_target_admission.py \
+            general_target_admission_test.py \
+            general_autonomous_research.py \
+            general_autonomous_research_test.py \
+            general_target_queue.py \
+            general_target_queue_test.py \
+            general_open_research.py \
+            general_open_research_test.py \
+            general_offline_hypothesis_discovery.py \
+            general_offline_hypothesis_discovery_test.py \
+            general_target_evaluator.py \
+            general_target_evaluator_test.py \
+            general_chronological_walkforward.py \
+            general_chronological_walkforward_test.py
+          python3 -m unittest -v \
+            general_sealed_evaluation_test \
+            general_sealed_evaluation_v3_test \
+            general_sealed_evaluation_v4_test \
+            general_research_windows_test \
+            general_target_admission_test \
+            general_autonomous_research_test \
+            general_target_queue_test \
+            general_open_research_test \
+            general_offline_hypothesis_discovery_test \
+            general_target_evaluator_test \
+            general_chronological_walkforward_test
+
       - name: Run repository offline test suite
         run: python3 -m unittest discover -s tests -v
 
