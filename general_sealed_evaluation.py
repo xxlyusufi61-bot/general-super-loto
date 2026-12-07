@@ -359,40 +359,7 @@ def _split_archive_full_history(
     if any(date.fromisoformat(row["date"]) >= target_day for row in pre_target):
         raise SealedEvaluationError("Target/future row leaked into the V4 pre-target partition.")
 
-    ledger = evaluation_ledger or _ledger_empty()
-    from general_research_memory import load_memory
-    import general_research_windows
-
-    memory = load_memory(offline_memory_path)
-    sealed_used = (
-        set(used_validation_dates)
-        if used_validation_dates is not None
-        else _used_validation_dates(ledger)
-    )
-    offline_dates, offline_digest = _offline_development_consumption(offline_memory_path)
-    offline_used = set(offline_dates)
-    # A single historical draw may have appeared in more than one earlier
-    # development/evaluation context. That does not make it unavailable for
-    # later discovery; provenance remains recorded in its original ledgers.
-    previously_used = sealed_used | offline_used
-
-    history = [_copy_row(row) for row in pre_target]
-    history_dates = {row["date"] for row in history}
-    if not previously_used.issubset(history_dates):
-        raise SealedEvaluationError("A previously consumed date is absent from the canonical pre-target archive.")
-
-    # Every earlier TRAIN/DISCOVERY exposure is eligible as training again, but
-    # never as a fresh validation target. The append-only ledger is authoritative.
-    discovery_only = (
-        set(discovery_only_override)
-        if discovery_only_override is not None
-        else general_research_windows.discovery_only_dates(
-            rows, ledger=ledger, memory=memory
-        )
-    )
-    if not discovery_only.issubset(history_dates):
-        raise SealedEvaluationError("A prior discovery exposure is absent from canonical pre-target history.")
-    # V4 has no current-target holdout carve-out. The user's active policy
+undefined    # V4 has no current-target holdout carve-out. The user's active policy
     # requires every suitable pre-target draw, including earlier HOLDOUT and
     # offline-development draws, to participate in discovery/development.
     # Chronological Walk-Forward and prospective future-draw tracking provide
