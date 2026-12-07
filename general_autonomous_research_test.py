@@ -1738,7 +1738,7 @@ class AutonomousResearchStateTests(unittest.TestCase):
             (date(2026, 10, 1) + timedelta(days=index)).isoformat()
             for index in range(validation_count)
         ]
-        discovery_count = max(40, auto.sealed.DEFAULT_MIN_TRAIN_DRAWS)
+        discovery_count = 40
         archive = {
             "last_date": "2026-11-12",
             "archive_sha256": item_next["archive_sha256"],
@@ -1751,18 +1751,17 @@ class AutonomousResearchStateTests(unittest.TestCase):
             "target_in_discovery": False,
             "target_in_validation": False,
             "target_in_reverse_validation": False,
-            "partition_version": auto.sealed.PARTITION_VERSION,
-            "evaluation_available": True,
-            "validation_dates_previously_consumed": False,
+            "partition_version": auto.sealed.FULL_HISTORY_PARTITION_VERSION,
+            "evaluation_available": False,
             "regimes": {
                 "R60": {
-                    "status": "READY",
+                    "status": "DISCOVERY_ONLY_READY",
                     "discovery_count": discovery_count,
                 },
             },
-            "forward_validation_dates": forward_dates,
-            "reverse_validation_dates": reverse_dates,
-            "pre_target_draw_count": discovery_count + 2 * validation_count,
+            "forward_validation_dates": [],
+            "reverse_validation_dates": [],
+            "pre_target_draw_count": discovery_count,
         }
         with patch.object(auto.sealed, "load_archive", return_value=archive), patch.object(
             auto.sealed, "preflight", return_value=plan
