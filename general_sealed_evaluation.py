@@ -325,20 +325,23 @@ def _split_archive_full_history(
     evaluation_ledger: dict[str, Any] | None,
     discovery_only_override: set[str] | None = None,
 ) -> dict[str, Any]:
-    """V4: use every suitable draw strictly before the isolated target.
+    """V4 uses every suitable canonical draw strictly before the isolated target.
 
-    Historical HOLDOUT, TRAIN/DISCOVERY, and offline-development rows are all
-    included in later target discovery/development. V4 does not carve current
-    target history into fresh HOLDOUT windows; historical Walk-Forward and
-    prospective future-draw tracking measure performance instead.
+    Prior TRAIN/DISCOVERY, HOLDOUT, and offline-development dates remain ordinary
+    historical discovery/development data on a later target. V4 does not carve
+    same-target HOLDOUT windows from the data used to discover the formula.
     """
+    del discovery_only_override  # V4 does not split by historical exposure role.
     try:
         checked = guard.validate_archive(rows)
     except Exception:
         raise SealedEvaluationError("Data Guard rejected the archive before V4 splitting.") from None
+
     for row in rows:
         if row.get("numbers") != sorted(row.get("numbers", [])):
-            raise SealedEvaluationError("Archive number sets must be sorted; no silent normalization is allowed.")
+            raise SealedEvaluationError(
+                "Archive number sets must be sorted; no silent normalization is allowed."
+            )
 
     target_date = checked.get("last_date")
     if not isinstance(target_date, str):
@@ -348,58 +351,117 @@ def _split_archive_full_history(
         isolation = guard.isolate_target(rows, target_date)
     except Exception:
         raise SealedEvaluationError("Latest target isolation failed.") from None
-    if isolation.get("isolation_pass") is not True or isolation.get("target_present_in_archive") is not True:
+
+    if (
+        isolation.get("isolation_pass") is not True
+        or isolation.get("target_present_in_archive") is not True
+    ):
         raise SealedEvaluationError("Latest target isolation failed.")
+
     pre_target = isolation.get("train")
     if not isinstance(pre_target, list):
         raise SealedEvaluationError("Data Guard returned a malformed pre-target partition.")
     expected_pre_target = [row for row in rows if row["date"] < target_date]
-    if [row["date"] for row in pre_target] != [row["date"] for row in expected_pre_target]:
-        raise SealedEvaluationError("Pre-target partition does not exactly match canonical chronology.")
+    if [row["date"] for row in pre_target] != [
+        row["date"] for row in expected_pre_target
+    ]:
+        raise SealedEvaluationError(
+            "Pre-target partition does not exactly match canonical chronology."
+        )
     if any(date.fromisoformat(row["date"]) >= target_day for row in pre_target):
-        raise SealedEvaluationError("Target/future row leaked into the V4 pre-target partition.")
+        raise SealedEvaluationError(
+            "Target/future row leaked into the V4 pre-target partition."
+        )
 
-undefined    # V4 has no current-target holdout carve-out. The user's active policy
-    # requires every suitable pre-target draw, including earlier HOLDOUT and
-    # offline-development draws, to participate in discovery/development.
-    # Chronological Walk-Forward and prospective future-draw tracking provide
-    # the temporal measurement; the current target's history is not split into
-    # a smaller discovery middle and hidden edge holdouts.
+    ledger = evaluation_ledger if evaluation_ledger is not None else _ledger_empty()
+    if used_validation_dates is None:
+        sealed_used = _used_validation_dates(ledger)
+    elif isinstance(used_validation_dates, (set, list, tuple)):
+        sealed_used = set(used_validation_dates)
+    else:
+        raise SealedEvaluationError(
+            "Previously consumed validation dates must be a set/list/tuple."
+        )
+
+    offline_dates, offline_digest = _offline_development_consumption(
+        offline_memory_path
+    )
+    offline_used = set(offline_dates)
+    all_pre_target_dates = {row["date"] for row in pre_target}
+    previously_used = sealed_used | offline_used
+
+    for consumed_date in previously_used:
+        if not isinstance(consumed_date, str):
+            raise SealedEvaluationError("Previously consumed date is not text.")
+        try:
+            parsed = date.fromisoformat(consumed_date)
+        except ValueError:
+            raise SealedEvaluationError("Previously consumed date is invalid.") from None
+        if (
+            parsed.isoformat() != consumed_date
+            or parsed >= target_day
+            or consumed_date not in all_pre_target_dates
+        ):
+            raise SealedEvaluationError(
+                "Previously consumed date is not a canonical pre-target archive date."
+            )
+
+    # Keep the established project scope. All suitable rows inside this scope
+    # are supplied, in chronological order, to both isolated research directions.
+    history = [
+        _copy_row(row)
+        for row in pre_target
+        if date.fromisoformat(row["date"]) >= RESEARCH_SCOPE_START
+    ]
+    history_dates = {row["date"] for row in history}
+    if len(history) < FULL_HISTORY_MIN_TRAIN_DRAWS:
+        raise SealedEvaluationError(
+            "At least two in-scope pre-target historical draws are required for safe discovery execution."
+        )
+
+    scoped_sealed_used = sealed_used.intersection(history_dates)
+    scoped_offline_used = offline_used.intersection(history_dates)
+    scoped_previously_used = scoped_sealed_used | scoped_offline_used
+
     discovery = list(history)
     validation: list[dict[str, Any]] = []
     reverse_validation: list[dict[str, Any]] = []
     evaluation_available = False
-    if len(discovery) < FULL_HISTORY_MIN_TRAIN_DRAWS:
-        raise SealedEvaluationError("At least two pre-target historical draws are required for safe discovery execution.")
+
     if {row["date"] for row in discovery} != history_dates:
-        raise SealedEvaluationError("V4 discovery does not account for every pre-target draw.")
+        raise SealedEvaluationError(
+            "V4 discovery does not account for every suitable pre-target draw."
+        )
     if any(row["date"] >= target_date for row in discovery):
-        raise SealedEvaluationError("V4 discovery includes the isolated target or a future draw.")
+        raise SealedEvaluationError(
+            "V4 discovery includes the isolated target or a future draw."
+        )
 
     regime = {
         "regime": "R60",
         "number_pool_size": 60,
         "status": "DISCOVERY_ONLY_READY",
         "reason": (
-            "V4 requires every suitable pre-target draw to participate in discovery/development. "
-            "Fresh sealed HOLDOUT carving is not an active-target admission requirement; "
-            "chronological Walk-Forward and prospective later-draw tracking measure performance."
+            "V4 uses every suitable pre-target draw for discovery/development. "
+            "The same history is not reused as a current-target sealed score; "
+            "chronological Walk-Forward and prospective later-draw tracking "
+            "measure performance."
         ),
         "pre_target_draw_count": len(history),
         "available_pre_target_draw_count": len(history),
-        "previously_consumed_draw_count": len(previously_used),
+        "previously_consumed_draw_count": len(scoped_previously_used),
         "discovery_rows": discovery,
         "validation_rows": validation,
         "reverse_validation_rows": reverse_validation,
         "discovery_count": len(discovery),
-        "validation_count": len(validation),
-        "reverse_validation_count": len(reverse_validation),
-        "discovery_start_date": discovery[0]["date"] if discovery else None,
-        "discovery_end_date": discovery[-1]["date"] if discovery else None,
-        "validation_start_date": validation[0]["date"] if validation else None,
-        "validation_end_date": validation[-1]["date"] if validation else None,
-        "reverse_validation_start_date": reverse_validation[0]["date"] if reverse_validation else None,
-        "reverse_validation_end_date": reverse_validation[-1]["date"] if reverse_validation else None,
+        "validation_count": 0,
+        "reverse_validation_count": 0,
+        "discovery_start_date": discovery[0]["date"],
+        "discovery_end_date": discovery[-1]["date"],
+        "validation_start_date": None,
+        "validation_end_date": None,
+        "reverse_validation_start_date": None,
+        "reverse_validation_end_date": None,
     }
     return {
         "schema_version": 1,
@@ -410,8 +472,8 @@ undefined    # V4 has no current-target holdout carve-out. The user's active pol
         "archive_sha256": archive_sha256,
         "archive_record_count": len(rows),
         "pre_target_draw_count": len(history),
-        "previously_consumed_validation_draw_count": len(sealed_used),
-        "previously_consumed_offline_development_draw_count": len(offline_used),
+        "previously_consumed_validation_draw_count": len(scoped_sealed_used),
+        "previously_consumed_offline_development_draw_count": len(scoped_offline_used),
         "offline_development_memory_sha256": offline_digest,
         "target_numbers_exposed": False,
         "target_in_discovery": False,
@@ -423,6 +485,7 @@ undefined    # V4 has no current-target holdout carve-out. The user's active pol
         "discovery_count": len(discovery),
         "regimes": {"R60": regime},
     }
+
 
 
 def split_archive(
