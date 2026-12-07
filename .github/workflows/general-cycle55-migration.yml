@@ -107,7 +107,7 @@ jobs:
         uses: actions/checkout@v7
         with:
           ref: main
-          persist-credentials: true
+          persist-credentials: false
       - name: Set up Python
         uses: actions/setup-python@v7
         with:
@@ -180,13 +180,13 @@ jobs:
     timeout-minutes: 20
     permissions:
       actions: read
-      contents: write
+      contents: read
     steps:
       - name: Checkout main
         uses: actions/checkout@v7
         with:
           ref: main
-          persist-credentials: true
+          persist-credentials: false
       - name: Set up Python
         uses: actions/setup-python@v7
         with:
@@ -249,20 +249,21 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
           GITHUB_REPOSITORY: ${{ github.repository }}
         run: python3 general_cycle55_migration.py assert-ready --settle-seconds 60
-      - name: Publish only the recovered scheduler state with Generation 52 guard
+      - name: Stage only the recovered scheduler state with Generation 52 guard
         shell: bash
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-          GITHUB_REPOSITORY: ${{ github.repository }}
         run: |
           set -euo pipefail
           cp "$RUNNER_TEMP/cycle55-source/recovery-preview.json" \
             "$GITHUB_WORKSPACE/general_autonomous_research_state.json"
-          python3 general_automation_state_writer.py publish \
-            --workspace "$GITHUB_WORKSPACE" \
-            --expected-generation 52 \
-            --objects autonomous_research_state \
-            --message "Recover Cycle #55 false terminal completion"
+      - name: Publish recovered scheduler state with the scoped Automation State Writer
+        uses: ./.github/actions/publish-automation-state
+        with:
+          app_client_id: ${{ vars.GENERAL_AUTOMATION_STATE_WRITER_APP_CLIENT_ID }}
+          private_key: ${{ secrets.GENERAL_AUTOMATION_STATE_WRITER_APP_PRIVATE_KEY }}
+          writers_validated: ${{ vars.GENERAL_SCOPED_WRITERS_VALIDATED }}
+          expected_generation: "52"
+          objects: autonomous_research_state
+          message: "Recover Cycle #55 false terminal completion"
       - name: Read back and verify the Generation 53 recovery publication
         shell: bash
         env:
