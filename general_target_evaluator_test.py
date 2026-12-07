@@ -176,6 +176,7 @@ class LocalTargetEvaluationTests(unittest.TestCase):
         self.claim = sealed.create_claim(
             self.archive_path, self.ledger_path, self.proposals, self.specs,
             snapshot_directory=self.snapshot_directory,
+            partition_version=sealed.PARTITION_VERSION,
         )
         self.assertTrue(self.claim["claim_created"])
         sealed.evaluate_claim(
