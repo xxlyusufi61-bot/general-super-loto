@@ -314,6 +314,7 @@ class SealedEvaluationDSLv2Tests(unittest.TestCase):
                 proposals,
                 specs,
                 snapshot_directory=root / "snapshots",
+                partition_version=2,
             )
             self.assertTrue(claim["claim_created"])
             self.assertEqual(claim["execution_spec_dsl_version"], 2)
