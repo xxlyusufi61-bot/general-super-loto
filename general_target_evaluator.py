@@ -222,7 +222,8 @@ def recover_evaluated_claim_for_attempt(
         and (
             (
                 package_id is None
-                and entry.get("partition_version") == sealed.FULL_HISTORY_PARTITION_VERSION
+                and entry.get("partition_version", sealed.LEGACY_PARTITION_VERSION)
+                    in {sealed.LEGACY_PARTITION_VERSION, sealed.PARTITION_VERSION}
             )
             or (
                 package_id is not None
