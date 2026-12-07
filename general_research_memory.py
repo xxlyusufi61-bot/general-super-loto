@@ -563,8 +563,8 @@ def _validate_sealed_plan_binding(
             partition_version == FULL_HISTORY_PARTITION_VERSION
             and current_claim is not None
         ):
-            # Reconstruct the pre-claim V4 plan using only exposures that existed
-            # before this claim was appended. The full target history remains discovery.
+            # Keep the exact pre-claim ledger snapshot for deterministic replay.
+            # V4 does not split discovery by historical exposure-role metadata.
             current_index = next(
                 index for index, item in enumerate(ledger.get("entries", []))
                 if item.get("claim_id") == current_claim.get("claim_id")
@@ -573,21 +573,6 @@ def _validate_sealed_plan_binding(
                 **ledger,
                 "entries": ledger["entries"][:current_index],
             }
-            memory = load_memory(memory_path)
-            claimed_at = _validate_timestamp(current_claim.get("claimed_at_utc"))
-            prior_memory = {
-                **memory,
-                "entries": [
-                    item for item in memory["entries"]
-                    if not (
-                        item.get("target_date") == current_claim["target_date"]
-                        and _validate_timestamp(item.get("created_at_utc")) >= claimed_at
-                    )
-                ],
-            }
-            discovery_only_override = general_research_windows.discovery_only_dates(
-                archive.get("rows"), ledger=evaluation_ledger, memory=prior_memory
-            )
         expected = public_plan(
             split_archive(
                 archive.get("rows"),
