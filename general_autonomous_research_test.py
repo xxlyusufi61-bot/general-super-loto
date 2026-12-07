@@ -308,6 +308,7 @@ class AutonomousResearchStateTests(unittest.TestCase):
             retry_plan = auto.prepare_cycle(
                 state, archive_path=archive, ledger_path=ledger_path,
                 global_lock_path=lock, now=NOW + timedelta(minutes=1),
+                partition_version=auto.sealed.UNSEEN_PARTITION_VERSION,
             )
             self.assertTrue(retry_plan["eligible"], retry_plan)
             self.assertTrue(retry_plan["retryable"])
