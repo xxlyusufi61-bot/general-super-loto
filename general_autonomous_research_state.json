@@ -230,6 +230,12 @@
       "outcome": "SUCCEEDED",
       "recorded_at_utc": "2026-11-26T21:43:37.095526+00:00",
       "reason_code": "EVALUATION_COMPLETED"
+    },
+    {
+      "attempt_id": "872af1e714b281cc97b1eb13a5a1cb222a302238f4a5bd0bf83df0b48015c89d",
+      "outcome": "RESEARCH_CAPTURED_UNEVALUATED",
+      "recorded_at_utc": "2026-12-09T11:43:54.075346+00:00",
+      "reason_code": "NO_FRESH_SEALED_HOLDOUTS"
     }
   ],
   "target_queue": {
