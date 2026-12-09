@@ -205,6 +205,7 @@ class ScopedWriterWorkflowGuardTests(unittest.TestCase):
             ".github/workflows/general-autonomous-research.yml",
             ".github/workflows/general-coordinator-execute.yml",
             ".github/workflows/general-target-admission-maintenance.yml",
+            ".github/workflows/general-cycle55-migration.yml",
             ".github/workflows/open-research.yml",
         }
         disabled_legacy_callers = {
@@ -236,6 +237,37 @@ class ScopedWriterWorkflowGuardTests(unittest.TestCase):
                 found_callers.add(relative)
 
         self.assertEqual(found_callers, expected_callers)
+
+    def test_cycle55_one_time_recovery_uses_scoped_state_writer_without_broad_contents(self):
+        relative = ".github/workflows/general-cycle55-migration.yml"
+        workflow = (ROOT / relative).read_text(encoding="utf-8")
+        self.load_yaml_jobs_without_duplicate_keys(relative)
+
+        self.assertIn(
+            "permissions:\n      actions: read\n      contents: read",
+            workflow,
+        )
+        self.assertNotIn("contents: write", workflow)
+        self.assertNotIn("persist-credentials: true", workflow)
+        self.assertNotIn("general_automation_state_writer.py publish", workflow)
+        self.assertIn(
+            "uses: ./.github/actions/publish-automation-state",
+            workflow,
+        )
+        self.assertIn(
+            "app_client_id: ${{ vars.GENERAL_AUTOMATION_STATE_WRITER_APP_CLIENT_ID }}",
+            workflow,
+        )
+        self.assertIn(
+            "private_key: ${{ secrets.GENERAL_AUTOMATION_STATE_WRITER_APP_PRIVATE_KEY }}",
+            workflow,
+        )
+        self.assertIn(
+            "writers_validated: ${{ vars.GENERAL_SCOPED_WRITERS_VALIDATED }}",
+            workflow,
+        )
+        self.assertIn('expected_generation: "52"', workflow)
+        self.assertIn("objects: autonomous_research_state", workflow)
 
     def test_direct_app_token_minting_is_reserved_for_read_only_validation(self):
         validation_workflow = (
