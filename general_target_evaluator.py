@@ -220,9 +220,14 @@ def recover_evaluated_claim_for_attempt(
         and entry.get("archive_sha256") == attempt["archive_sha256"]
         and entry.get("archive_record_count") == attempt["archive_record_count"]
         and (
-            package_id is None
+            (
+                package_id is None
+                and entry.get("partition_version", sealed.LEGACY_PARTITION_VERSION)
+                    in {sealed.LEGACY_PARTITION_VERSION, sealed.PARTITION_VERSION}
+            )
             or (
-                entry.get("partition_version") == 3
+                package_id is not None
+                and entry.get("partition_version") == sealed.UNSEEN_PARTITION_VERSION
                 and entry.get("research_package_id") == package_id
                 and entry.get("scheduler_attempt_id") == package_attempt_id
             )

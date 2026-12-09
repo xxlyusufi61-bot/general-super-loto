@@ -257,10 +257,11 @@ def isolate_discovery_only(
     rows: list[dict[str, Any]],
     *,
     ledger_path: str | Path | None = None,
+    offline_memory_path: str | Path = "general_research_memory.json",
     package_id: str | None = None,
     attempt_id: str | None = None,
 ) -> tuple[str, list[dict[str, Any]], dict[str, Any]]:
-    """Return only fresh discovery rows; previously consumed holdouts stay excluded."""
+    """Return every suitable pre-target archive row for current-target discovery."""
     target, _pre_target = isolate_pre_target(rows)
     resolved_ledger = Path(ledger_path) if ledger_path is not None else BASE / "general_evaluation_ledger.json"
     archive_proof = sealed.load_archive(ARCHIVE)
@@ -269,7 +270,11 @@ def isolate_discovery_only(
     ledger = sealed.load_ledger(resolved_ledger)
     used_dates = sealed.get_used_validation_dates(ledger)
     split = sealed.split_for_research(
-        ARCHIVE, resolved_ledger, package_id=package_id, attempt_id=attempt_id
+        ARCHIVE,
+        resolved_ledger,
+        offline_memory_path=offline_memory_path,
+        package_id=package_id,
+        attempt_id=attempt_id,
     )
     if split.get("target_date") != target:
         raise RuntimeError("Sealed split target disagrees with Data Guard.")
@@ -296,8 +301,11 @@ def isolate_discovery_only(
     discovery_dates = {row["date"] for row in discovery}
     if discovery_dates.intersection(validation_dates):
         raise RuntimeError("Discovery and sealed validation dates overlap.")
-    if discovery_dates.intersection(used_dates):
-        raise RuntimeError("A previously consumed holdout date entered model discovery.")
+    if (
+        split.get("partition_version") != sealed.FULL_HISTORY_PARTITION_VERSION
+        and discovery_dates.intersection(used_dates)
+    ):
+        raise RuntimeError("A previously consumed holdout date entered a legacy discovery partition.")
     if target in discovery_dates or target in validation_dates:
         raise RuntimeError("Isolated target entered the discovery or validation partition.")
     if any(row["date"] >= target for row in discovery):
@@ -472,7 +480,7 @@ def build_messages(
             "metrics. Candidates remain in original generation order and do not imply ranking or automatic selection. Current proposals and the "
             "frozen candidate must still be ordered using only this run's discovery data; never rank a "
             "candidate using prior holdout scores. Verify claims against only this direction's permitted "
-            "discovery data. Never reuse consumed holdout dates or describe consumed feedback as fresh "
+            "discovery data. For this later target, historical rows from prior HOLDOUTs and offline-development windows are ordinary pre-target discovery inputs; their old scores remain historical feedback and must never be described as fresh "
             "independent validation. Reverse outcomes remain retrospective only. No legacy user/Pydroid "
             "research is included. The system message never embeds prior report text or memory records.\n"
         )
@@ -1961,7 +1969,11 @@ def main() -> int:
         package_id = os.environ.get("GENERAL_RESEARCH_PACKAGE_ID", "").strip() or None
         attempt_id = os.environ.get("GENERAL_RESEARCH_ATTEMPT_ID", "").strip() or None
         sealed.preflight(
-            ARCHIVE, ledger_path, partition_version=(sealed.UNSEEN_PARTITION_VERSION if package_id else sealed.PARTITION_VERSION),
+            ARCHIVE, ledger_path,
+            partition_version=(
+                sealed.UNSEEN_PARTITION_VERSION if package_id
+                else sealed.FULL_HISTORY_PARTITION_VERSION
+            ),
             package_id=package_id, attempt_id=attempt_id,
         )
         rows = parse_archive()

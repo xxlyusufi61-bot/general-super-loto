@@ -189,7 +189,13 @@ def prepare_recovery_archive(
         raise RecoveryError("Could not atomically write the pinned recovery archive.") from None
 
     try:
-        plan = sealed.preflight(output, ledger_path)
+        # This one-time 2026-11-05 recovery preserves the original V2
+        # sealed partition. New FIFO targets use the V4 full-history policy.
+        plan = sealed.preflight(
+            output,
+            ledger_path,
+            partition_version=sealed.PARTITION_VERSION,
+        )
     except Exception as exc:
         output.unlink(missing_ok=True)
         raise RecoveryError("Pinned archive has no fresh, disjoint sealed windows: " + type(exc).__name__) from None

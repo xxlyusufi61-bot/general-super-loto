@@ -113,20 +113,23 @@ class OfflineHypothesisDiscoveryTests(unittest.TestCase):
             self.assertEqual(len(memory["entries"]), 1)
             self.assertEqual(len(memory["consumed_development_windows"]), 1)
             self.assertEqual(len(memory["consumed_development_windows"][0]["dates"]), 10)
+            next_archive = synthetic_archive()
             next_sealed_partition = offline.sealed.split_archive(
-                synthetic_archive(),
+                next_archive,
                 archive_sha256="f" * 64,
                 used_validation_dates=set(),
                 offline_memory_path=memory_path,
+                partition_version=offline.sealed.FULL_HISTORY_PARTITION_VERSION,
+                evaluation_ledger=offline.sealed._ledger_empty(),
             )
             r60 = next_sealed_partition["regimes"]["R60"]
             offline_dates = set(memory["consumed_development_windows"][0]["dates"])
-            selected_sealed_dates = {
-                row["date"]
-                for field in ("discovery_rows", "validation_rows", "reverse_validation_rows")
-                for row in r60[field]
-            }
-            self.assertFalse(offline_dates.intersection(selected_sealed_dates))
+            discovery_dates = {row["date"] for row in r60["discovery_rows"]}
+            self.assertTrue(offline_dates.issubset(discovery_dates))
+            self.assertEqual(discovery_dates, {row["date"] for row in next_archive[:-1]})
+            self.assertEqual(r60["validation_rows"], [])
+            self.assertEqual(r60["reverse_validation_rows"], [])
+            self.assertFalse(next_sealed_partition["evaluation_available"])
             self.assertEqual(
                 next_sealed_partition["previously_consumed_offline_development_draw_count"],
                 10,

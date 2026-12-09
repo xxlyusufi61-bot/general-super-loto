@@ -131,6 +131,7 @@ class AutonomousResearchStateTests(unittest.TestCase):
                     "--ledger", str(ledger_path),
                     "--global-lock", str(lock),
                     "--run-id", "420000100",
+                    "--partition-version", str(auto.sealed.UNSEEN_PARTITION_VERSION),
                 ]
                 self.assertEqual(auto.main(args), 0)
 
@@ -264,6 +265,7 @@ class AutonomousResearchStateTests(unittest.TestCase):
             plan = auto.prepare_cycle(
                 state, archive_path=archive, ledger_path=ledger_path,
                 global_lock_path=lock, now=NOW,
+                partition_version=auto.sealed.UNSEEN_PARTITION_VERSION,
             )
             self.assertTrue(plan["eligible"], plan)
             package = plan["research_package"]
@@ -306,6 +308,7 @@ class AutonomousResearchStateTests(unittest.TestCase):
             retry_plan = auto.prepare_cycle(
                 state, archive_path=archive, ledger_path=ledger_path,
                 global_lock_path=lock, now=NOW + timedelta(minutes=1),
+                partition_version=auto.sealed.UNSEEN_PARTITION_VERSION,
             )
             self.assertTrue(retry_plan["eligible"], retry_plan)
             self.assertTrue(retry_plan["retryable"])
@@ -425,45 +428,52 @@ class AutonomousResearchStateTests(unittest.TestCase):
         self.assertTrue(result["eligible"])
         self.assertEqual(result["status"], "READY")
         self.assertEqual(result["archive_record_count"], 90)
-        self.assertGreaterEqual(result["discovery_count"], 40)
-        self.assertGreaterEqual(result["forward_validation_count"], 2)
-        self.assertGreaterEqual(result["reverse_validation_count"], 2)
+        self.assertGreaterEqual(
+            result["discovery_count"],
+            auto.sealed.FULL_HISTORY_MIN_TRAIN_DRAWS,
+        )
+        self.assertEqual(result["forward_validation_count"], 0)
+        self.assertEqual(result["reverse_validation_count"], 0)
+        self.assertFalse(result["evaluation_available"])
+        self.assertEqual(
+            result["partition_version"],
+            auto.sealed.FULL_HISTORY_PARTITION_VERSION,
+        )
         self.assertIs(result["target_numbers_exposed"], False)
         self.assertNotIn("numbers", result)
         self.assertNotIn("forward_validation_dates", result)
 
-    def test_insufficient_fresh_sealed_windows_return_a_wait_state(self):
-        messages = (
-            "No sufficiently sized forward R60 validation interval is available.",
-            "No sufficiently sized reverse R60 validation interval is available.",
-            "R60 discovery history is shorter than the default minimum training window.",
-        )
+    def test_small_pre_target_history_is_not_blocked_by_40_or_44_draw_gates(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             archive = root / "archive.json"
             ledger = root / "ledger.json"
             lock = root / "lock.json"
-            archive.write_text(json.dumps({"draws": synthetic_rows(90)}), encoding="utf-8")
+            archive.write_text(json.dumps({"draws": synthetic_rows(5)}), encoding="utf-8")
             ledger.write_text(
                 json.dumps({"schema_version": 1, "purpose": "test", "entries": []}),
                 encoding="utf-8",
             )
             lock.write_text(json.dumps(initial_lock_state()), encoding="utf-8")
-            for message in messages:
-                with self.subTest(message=message), patch.object(
-                    auto.sealed,
-                    "preflight",
-                    side_effect=auto.sealed.SealedEvaluationError(message),
-                ):
-                    result = auto.prepare_cycle(
-                        active_state(),
-                        archive_path=archive,
-                        ledger_path=ledger,
-                        global_lock_path=lock,
-                        now=NOW,
-                    )
-                    self.assertFalse(result["eligible"])
-                    self.assertEqual(result["status"], "WAITING_FOR_FRESH_SEALED_WINDOWS")
+            result = auto.prepare_cycle(
+                active_state(),
+                archive_path=archive,
+                ledger_path=ledger,
+                global_lock_path=lock,
+                now=NOW,
+            )
+        self.assertTrue(result["eligible"])
+        self.assertEqual(result["status"], "READY")
+        self.assertEqual(result["pre_target_draw_count"], 4)
+        self.assertEqual(result["discovery_count"], 4)
+        self.assertEqual(result["forward_validation_count"], 0)
+        self.assertEqual(result["reverse_validation_count"], 0)
+        self.assertFalse(result["evaluation_available"])
+        self.assertEqual(
+            result["partition_version"],
+            auto.sealed.FULL_HISTORY_PARTITION_VERSION,
+        )
+        self.assertFalse(result["target_numbers_exposed"])
 
     def test_adjacency_preflight_failure_does_not_reserve_a_target_attempt(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -976,10 +986,14 @@ class AutonomousResearchStateTests(unittest.TestCase):
             first_plan = auto.prepare_cycle(
                 state, archive_path=archive, ledger_path=ledger,
                 global_lock_path=lock, now=NOW,
+                partition_version=auto.sealed.PARTITION_VERSION,
             )
             self.assertTrue(first_plan["eligible"])
             self.assertEqual(first_plan["status"], "READY")
-            first_windows = auto.sealed.preflight(archive, ledger)
+            first_windows = auto.sealed.preflight(
+                archive, ledger,
+                partition_version=auto.sealed.PARTITION_VERSION,
+            )
             first_forward = list(first_windows["forward_validation_dates"])
             first_reverse = list(first_windows["reverse_validation_dates"])
 
@@ -993,6 +1007,7 @@ class AutonomousResearchStateTests(unittest.TestCase):
                 proposals,
                 specs,
                 snapshot_directory=root / "snapshots",
+                partition_version=auto.sealed.PARTITION_VERSION,
             )
             auto.record_outcome(
                 state, attempt["attempt_id"], outcome="FAILED",
@@ -1007,7 +1022,10 @@ class AutonomousResearchStateTests(unittest.TestCase):
             self.assertTrue(retry_plan["retryable"])
             self.assertTrue(retry_plan["pending_claim_resume_available"])
             self.assertEqual(retry_plan["pending_claim_id"], auto.sealed.load_ledger(ledger)["entries"][0]["claim_id"])
-            resumed_windows = auto.sealed.preflight(archive, ledger)
+            resumed_windows = auto.sealed.preflight(
+                archive, ledger,
+                partition_version=auto.sealed.PARTITION_VERSION,
+            )
             self.assertEqual(resumed_windows["forward_validation_dates"], first_forward)
             self.assertEqual(resumed_windows["reverse_validation_dates"], first_reverse)
             retry_attempt = claim_legacy_attempt(
@@ -1720,7 +1738,7 @@ class AutonomousResearchStateTests(unittest.TestCase):
             (date(2026, 10, 1) + timedelta(days=index)).isoformat()
             for index in range(validation_count)
         ]
-        discovery_count = max(40, auto.sealed.DEFAULT_MIN_TRAIN_DRAWS)
+        discovery_count = 40
         archive = {
             "last_date": "2026-11-12",
             "archive_sha256": item_next["archive_sha256"],
@@ -1732,15 +1750,18 @@ class AutonomousResearchStateTests(unittest.TestCase):
             "target_numbers_exposed": False,
             "target_in_discovery": False,
             "target_in_validation": False,
+            "target_in_reverse_validation": False,
+            "partition_version": auto.sealed.FULL_HISTORY_PARTITION_VERSION,
+            "evaluation_available": False,
             "regimes": {
                 "R60": {
-                    "status": "READY",
+                    "status": "DISCOVERY_ONLY_READY",
                     "discovery_count": discovery_count,
                 },
             },
-            "forward_validation_dates": forward_dates,
-            "reverse_validation_dates": reverse_dates,
-            "pre_target_draw_count": discovery_count + 2 * validation_count,
+            "forward_validation_dates": [],
+            "reverse_validation_dates": [],
+            "pre_target_draw_count": discovery_count,
         }
         with patch.object(auto.sealed, "load_archive", return_value=archive), patch.object(
             auto.sealed, "preflight", return_value=plan

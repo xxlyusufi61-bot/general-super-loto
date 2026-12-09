@@ -29,7 +29,8 @@ from general_hypothesis_proposals import (
 
 VERSION = "0.1.0"
 MEMORY_SCHEMA_VERSION = 1
-MIN_TRAIN_DRAWS = engine.DEFAULT_MIN_TRAIN_DRAWS
+# Operational minimum for a valid 6/60 history; not a discovery-window quota.
+MIN_TRAIN_DRAWS = 2
 DEVELOPMENT_WINDOW_DRAWS = 10
 CV_FOLDS = 5
 # The explicit template catalogue defines today's search grammar. Candidate
@@ -287,7 +288,7 @@ def generate_hypotheses(training_history: list[dict[str, Any]]) -> list[dict[str
         maximum=engine.MAX_INPUT_HISTORY_DRAWS,
     )
     if len(checked) < MIN_TRAIN_DRAWS:
-        raise OfflineResearchError("At least the existing 40-draw minimum is required for hypothesis generation.")
+        raise OfflineResearchError("At least two canonical historical draws are required for hypothesis generation.")
     output = []
     for family, name, rationale, raw_spec in _candidate_templates():
         spec = engine.validate_execution_spec(raw_spec)
@@ -419,7 +420,7 @@ def evaluate_hypotheses(
         maximum=engine.MAX_INPUT_HISTORY_DRAWS,
     )
     if len(training) < MIN_TRAIN_DRAWS:
-        raise OfflineResearchError("Development split leaves fewer than 40 training draws.")
+        raise OfflineResearchError("Development split leaves fewer than two training draws.")
     if len(validation) < folds or folds < 2:
         raise OfflineResearchError("Development interval is too short for the fixed chronological fold count.")
     if date.fromisoformat(training[-1]["date"]) >= date.fromisoformat(validation[0]["date"]):
@@ -864,6 +865,8 @@ def run_cycle(
         archive_sha256=archive["archive_sha256"],
         used_validation_dates=consumed_dates,
         offline_memory_path=memory_path,
+        partition_version=sealed.FULL_HISTORY_PARTITION_VERSION,
+        evaluation_ledger=sealed_ledger,
     )
     if (
         partition.get("target_numbers_exposed") is not False
@@ -873,9 +876,9 @@ def run_cycle(
     ):
         raise OfflineResearchError("Sealed archive partition failed target isolation.")
     regime = partition.get("regimes", {}).get("R60", {})
-    if regime.get("status") != "READY":
+    if regime.get("status") not in {"READY", "DISCOVERY_ONLY_READY"}:
         result = {
-            "status": "WAITING_FOR_FRESH_SEALED_DISCOVERY_HISTORY",
+            "status": "WAITING_FOR_DISCOVERY_HISTORY",
             "target_date": partition["target_date"],
             "candidate_count": 0,
             "target_numbers_exposed": False,

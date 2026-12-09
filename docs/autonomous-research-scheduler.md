@@ -165,9 +165,10 @@ fetch or push failure blocks the corresponding NVIDIA request.
 - The latest draw remains isolated. The target numbers are never passed to either
   discovery request or to the evaluator.
 - Forward and reverse model requests remain independent and direction-labelled.
-- The sealed evaluator reserves disjoint forward and reverse holdouts and records
-  consumed dates in its existing append-only ledger. The scheduler never changes
-  those dates or silently reduces minimum history requirements.
+- V1/V2/V3 sealed claims preserve their original disjoint forward/reverse
+  HOLDOUT dates in the append-only ledger; exact historical claims are never
+  silently re-split or rewritten. New V4 targets do not carve current-target
+  HOLDOUTs out of discovery: all suitable pre-target rows enter discovery.
 - A target date is reserved in the scheduler's append-only attempt list before
   the first hosted request. NO_PROVIDER_REQUEST_SENT, an explicitly received
   HTTP 5xx after its one bounded request-level retry, and
@@ -292,27 +293,35 @@ includes metadata and JSON formatting) from the FIFO snapshot's newly computed
 canonical digest. If the original source archive cannot be proven byte-for-byte,
 the scheduler stops for manual recovery rather than guessing at an old snapshot.
 
-FIFO retention does not relax the existing research contract. Every target still
-requires its own leakage-free pre-target partition, canonical adjacency,
-fresh disjoint sealed holdouts, unchanged minimum training history, and
-time-ordered evaluation. The adjacency-aware sealed preflight runs inside
-prepare_cycle before the scheduler reserves a target attempt; the standalone
-research workflow also runs it before hosted inference. If either directional
-boundary cannot retain its exact two canonical neighbours while preserving the
-40-row discovery minimum and two validation targets per direction, the cycle
-returns to a waiting state without a provider request, attempt reservation, or
-FIFO completion. Consumed sealed holdout dates and offline development dates
-remain unavailable to later discovery and validation windows. Prior TRAIN /
-DISCOVERY dates may be reused for later training and discovery; they must never
-be promoted into an independent validation holdout. Offline consumption is read
-from the validated research-memory namespace; each new sealed claim pins its
-digest and count so a memory change after claim creation fails closed. New
-claims record partition version 2. Historical claims without that field are
-replayed using the original version 1 partition algorithm, so their frozen
-validation dates are not silently re-split. A queued target may therefore remain
-pending when its own frozen snapshot cannot satisfy fresh sealed-window
-requirements; the scheduler must wait or require recovery, not use later draws,
-lower minimums, reuse consumed HOLDOUT dates, or skip ahead.
+Every target uses a leakage-free pre-target partition with canonical archive
+chronology and the isolated target completely hidden. The preflight runs before
+the scheduler reserves a target attempt and before the standalone research
+workflow makes hosted inference. New research uses partition version 4:
+every suitable draw strictly before the target is assigned to discovery and
+development. This includes prior TRAIN/DISCOVERY dates, consumed sealed HOLDOUT
+dates, and consumed offline-development dates. They are reusable historical
+input for the later target, never relabelled as fresh independent tests. V4
+does not carve current-target HOLDOUT windows and does not require 40 discovery
+draws or a 44-draw V3 package to admit a target.
+
+Historical formula performance is examined through chronological full-history
+Walk-Forward/time-ordered cross-validation. Newly discovered executable
+forward formulas are registered without backfilling and scored prospectively
+only on canonical draws strictly later than their discovery target. Reverse
+research remains retrospective only. The scheduler records successful research
+without a current sealed score as `RESEARCH_CAPTURED_UNEVALUATED` /
+`NO_FRESH_SEALED_HOLDOUTS`; no score is fabricated and no method is promoted.
+Historical V1/V2/V3 claims still retain their exact frozen partition for
+recovery. V3 package reservation and exact claim recovery remain supported, but
+V3 is no longer the active target-admission gate. The scheduler does not rewrite
+historical claims, alter recorded HOLDOUT dates, use post-target data, or skip
+ahead to a newer FIFO target.
+
+V1/V2/V3 claims retain their original immutable partition and replay rules.
+V3 package reservation and exact claim recovery remain supported, but V3 is no
+longer the active target-admission gate. The scheduler does not lower or rewrite
+historical claims, alter consumed validation dates, use post-target data, or
+skip ahead to a newer FIFO target.
 
 The implemented target lifecycle remains: RESERVED, directional discovery,
 proposal/DSL validation, applicable frozen evaluation, Telegram/reporting, and

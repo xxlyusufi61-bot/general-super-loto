@@ -469,7 +469,7 @@ jobs:
           python3 general_autonomous_research.py queue-materialize \
             --output super_loto_archive.json
 
-      - name: Prepare one research pass for the active target and fresh sealed windows
+      - name: Prepare one research pass from the validated pre-target partition
         id: prepare
         if: ${{ steps.status.outputs.authorized == 'true' && steps.status.outputs.lock_clear == 'true' && steps.active_ready.outputs.active_available == 'true' }}
         run: |
@@ -498,7 +498,7 @@ jobs:
           writers_validated: ${{ vars.GENERAL_SCOPED_WRITERS_VALIDATED }}
           expected_generation: ${{ steps.persist_offline_memory.outputs.generation || steps.persist_target_admission.outputs.generation || steps.state_bootstrap.outputs.generation }}
           objects: autonomous_research_state evaluation_ledger
-          message: "Atomically reserve autonomous target and V3 unseen research package"
+          message: "Atomically reserve target research attempt (V4 discovery or legacy claim recovery)"
       - name: Recover exact evaluated candidate pair for an interrupted local score without NVIDIA
         id: frozen_recovery
         if: ${{ steps.attempt_reservation.outputs.attempt_id != '' }}
@@ -535,7 +535,7 @@ jobs:
           GENERAL_DEFAULT_BRANCH: main
           GENERAL_RESEARCH_PACKAGE_ID: ${{ steps.attempt_reservation.outputs.research_package_id }}
           GENERAL_RESEARCH_ATTEMPT_ID: ${{ steps.attempt_reservation.outputs.research_package_attempt_id }}
-          TASK_TEXT: "Explore only the frozen, genuinely unseen chronological package. Propose independently testable hypotheses for the forward and reverse directions. Do not request, infer, or report winning-number predictions."
+          TASK_TEXT: "Explore only the chronological discovery history supplied by the validated partition, strictly before the isolated target. Use no records outside that partition. Previously used HOLDOUT or offline-development rows, when present as pre-target history, are historical inputs only; their old scores are not fresh independent validation. Keep forward and reverse discovery separate; reverse results are retrospective only. Do not request, infer, or report winning-number predictions."
           GENERAL_CONFIRM_LIVE_CALLS: "I_CONFIRM_FREE_ONLY_NO_BILLING_AND_APPROVE_SHARED_1500_PER_24H_NVIDIA_BUDGET"
           GENERAL_ALLOW_NVIDIA_CALL: "true"
           GENERAL_NVIDIA_FREE_USAGE_VERIFIED: "true"
@@ -578,21 +578,25 @@ jobs:
           fi
       - name: Create the frozen sealed evaluation claim
         id: sealed_claim
-        if: ${{ success() && steps.research.outcome == 'success' }}
+        if: ${{ success() && steps.research.outcome == 'success' && steps.prepare.outputs.evaluation_available == 'true' }}
         env:
           RESEARCH_PACKAGE_ID: ${{ steps.attempt_reservation.outputs.research_package_id }}
           ATTEMPT_ID: ${{ steps.attempt_reservation.outputs.research_package_attempt_id }}
         run: |
-          python3 general_sealed_evaluation.py claim \
-            --archive super_loto_archive.json \
-            --ledger general_evaluation_ledger.json \
-            --proposals open_research_proposals.json \
-            --specs open_research_execution_specs.json \
-            --output open_research_evaluation_claim.json \
-            --sealed-plan open_research_sealed_plan.json \
-            --package-id "$RESEARCH_PACKAGE_ID" \
-            --attempt-id "$ATTEMPT_ID" \
+          claim_args=(
+            python3 general_sealed_evaluation.py claim
+            --archive super_loto_archive.json
+            --ledger general_evaluation_ledger.json
+            --proposals open_research_proposals.json
+            --specs open_research_execution_specs.json
+            --output open_research_evaluation_claim.json
+            --sealed-plan open_research_sealed_plan.json
             --github-output "$GITHUB_OUTPUT"
+          )
+          if [ -n "$RESEARCH_PACKAGE_ID" ]; then
+            claim_args+=(--package-id "$RESEARCH_PACKAGE_ID" --attempt-id "$ATTEMPT_ID")
+          fi
+          "${claim_args[@]}"
           cat "$GITHUB_OUTPUT"
       - name: Create short-lived main writer token for sealed snapshot persistence
         if: ${{ steps.sealed_claim.outputs.claim_created == 'true' }}
@@ -740,7 +744,7 @@ jobs:
             --ledger general_evaluation_ledger.json
       - name: Record no-candidate outcome without scoring the archive
         id: finish_no_candidate
-        if: ${{ always() && steps.attempt_reservation.outputs.attempt_id != '' && steps.frozen_recovery.outputs.recovery_required != 'true' && steps.research.outcome == 'success' && steps.sealed_claim.outcome == 'success' && steps.sealed_claim.outputs.claim_created != 'true' && steps.sealed_claim.outputs.claim_reused != 'true' && steps.research_memory.outcome == 'success' && steps.forward_formula_tracking.outcome == 'success' }}
+        if: ${{ always() && steps.attempt_reservation.outputs.attempt_id != '' && steps.prepare.outputs.evaluation_available == 'true' && steps.frozen_recovery.outputs.recovery_required != 'true' && steps.research.outcome == 'success' && steps.sealed_claim.outcome == 'success' && steps.sealed_claim.outputs.claim_created != 'true' && steps.sealed_claim.outputs.claim_reused != 'true' && steps.research_memory.outcome == 'success' && steps.forward_formula_tracking.outcome == 'success' }}
         env:
           ATTEMPT_ID: ${{ steps.attempt_reservation.outputs.attempt_id }}
         run: |
@@ -748,9 +752,20 @@ jobs:
             --attempt-id "$ATTEMPT_ID" \
             --outcome NO_ELIGIBLE_CANDIDATE \
             --reason-code NO_FROZEN_DIRECTIONAL_CANDIDATE
+      - name: Record discovery completion when no fresh sealed HOLDOUT pair exists
+        id: finish_discovery_only
+        if: ${{ always() && steps.attempt_reservation.outputs.attempt_id != '' && steps.prepare.outputs.evaluation_available == 'false' && steps.frozen_recovery.outputs.recovery_required != 'true' && steps.research.outcome == 'success' && steps.research_memory.outcome == 'success' && steps.forward_formula_tracking.outcome == 'success' }}
+        env:
+          ATTEMPT_ID: ${{ steps.attempt_reservation.outputs.attempt_id }}
+        run: |
+          python3 general_autonomous_research.py finish \
+            --attempt-id "$ATTEMPT_ID" \
+            --outcome RESEARCH_CAPTURED_UNEVALUATED \
+            --reason-code NO_FRESH_SEALED_HOLDOUTS \
+            --ledger general_evaluation_ledger.json
       - name: Record failed claimed cycle
         id: finish_failed
-        if: ${{ always() && steps.attempt_reservation.outputs.attempt_id != '' && (steps.persist_attempt.outcome == 'failure' || steps.persist_claim_snapshot.outcome == 'failure' || steps.frozen_recovery.outcome == 'failure' || (steps.frozen_recovery.outputs.recovery_required == 'true' && steps.frozen_recovery.outputs.recovery_available != 'true') || steps.research.outcome == 'failure' || steps.sealed_claim.outcome == 'failure' || steps.persist_claim.outcome == 'failure' || steps.evaluation.outcome == 'failure' || steps.persist_eval.outcome == 'failure' || steps.target_evaluation.outcome == 'failure' || steps.research_memory.outcome == 'failure' || steps.forward_formula_tracking.outcome == 'failure' || steps.finish_evaluation.outcome == 'failure' || steps.finish_no_candidate.outcome == 'failure') }}
+        if: ${{ always() && steps.attempt_reservation.outputs.attempt_id != '' && (steps.persist_attempt.outcome == 'failure' || steps.persist_claim_snapshot.outcome == 'failure' || steps.frozen_recovery.outcome == 'failure' || (steps.frozen_recovery.outputs.recovery_required == 'true' && steps.frozen_recovery.outputs.recovery_available != 'true') || steps.research.outcome == 'failure' || steps.sealed_claim.outcome == 'failure' || steps.persist_claim.outcome == 'failure' || steps.evaluation.outcome == 'failure' || steps.persist_eval.outcome == 'failure' || steps.target_evaluation.outcome == 'failure' || steps.research_memory.outcome == 'failure' || steps.forward_formula_tracking.outcome == 'failure' || steps.finish_evaluation.outcome == 'failure' || steps.finish_no_candidate.outcome == 'failure' || steps.finish_discovery_only.outcome == 'failure') }}
         env:
           ATTEMPT_ID: ${{ steps.attempt_reservation.outputs.attempt_id }}
           CLAIM_CREATED: ${{ steps.sealed_claim.outputs.claim_created }}
@@ -763,6 +778,7 @@ jobs:
           FROZEN_RECOVERY_AVAILABLE: ${{ steps.frozen_recovery.outputs.recovery_available }}
           FINISH_EVALUATION_OUTCOME: ${{ steps.finish_evaluation.outcome }}
           FINISH_NO_CANDIDATE_OUTCOME: ${{ steps.finish_no_candidate.outcome }}
+          FINISH_DISCOVERY_ONLY_OUTCOME: ${{ steps.finish_discovery_only.outcome }}
           RESEARCH_MEMORY_OUTCOME: ${{ steps.research_memory.outcome }}
           FORWARD_TRACKING_OUTCOME: ${{ steps.forward_formula_tracking.outcome }}
         run: |
@@ -790,7 +806,7 @@ jobs:
             reason_code="WORKFLOW_FAILED"
           elif [ "$FROZEN_RECOVERY_OUTCOME" = "failure" ]; then
             reason_code="WORKFLOW_FAILED"
-          elif [ "$FINISH_EVALUATION_OUTCOME" = "failure" ] || [ "$FINISH_NO_CANDIDATE_OUTCOME" = "failure" ]; then
+          elif [ "$FINISH_EVALUATION_OUTCOME" = "failure" ] || [ "$FINISH_NO_CANDIDATE_OUTCOME" = "failure" ] || [ "$FINISH_DISCOVERY_ONLY_OUTCOME" = "failure" ]; then
             reason_code="WORKFLOW_FAILED"
           elif [ "$CLAIM_CREATED" = "true" ] && [ "$CLAIM_PERSIST_OUTCOME" = "success" ] && [ "$EVALUATION_OUTCOME" = "failure" ] && [ "$RESEARCH_MEMORY_OUTCOME" = "success" ]; then
             # The append-only entry is still CLAIMED, not EVALUATED. Route through
@@ -826,7 +842,7 @@ jobs:
           writers_validated: ${{ vars.GENERAL_SCOPED_WRITERS_VALIDATED }}
           expected_generation: ${{ steps.persist_eval.outputs.generation || steps.persist_claim.outputs.generation || steps.persist_attempt.outputs.generation || steps.state_bootstrap.outputs.generation }}
           objects: ${{ steps.forward_formula_tracking.outcome == 'success' && 'autonomous_research_state research_memory evaluation_ledger' || 'autonomous_research_state evaluation_ledger' }}
-          message: "Persist V3 package lifecycle, scheduler outcome and sanitized research memory"
+          message: "Persist V4 full-history research outcome and sanitized memory"
 
       - name: Send separate forward and reverse Telegram reports
         id: telegram_success
@@ -844,7 +860,7 @@ jobs:
             --report-log open_research_evaluation_report.json
       - name: Notify Telegram when no directional DSL candidate was eligible
         id: telegram_no_candidate
-        if: ${{ steps.attempt_reservation.outputs.attempt_id != '' && steps.research.outcome == 'success' && steps.sealed_claim.outcome == 'success' && steps.sealed_claim.outputs.claim_created != 'true' && steps.sealed_claim.outputs.claim_reused != 'true' && steps.forward_formula_tracking.outcome == 'success' && steps.persist_final_state.outcome == 'success' }}
+        if: ${{ steps.attempt_reservation.outputs.attempt_id != '' && steps.prepare.outputs.evaluation_available == 'true' && steps.research.outcome == 'success' && steps.sealed_claim.outcome == 'success' && steps.sealed_claim.outputs.claim_created != 'true' && steps.sealed_claim.outputs.claim_reused != 'true' && steps.forward_formula_tracking.outcome == 'success' && steps.persist_final_state.outcome == 'success' }}
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
@@ -854,9 +870,21 @@ jobs:
             --status success \
             --branch general-automation-state \
             --run-url "https://github.com/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+      - name: Notify Telegram when full-history discovery completes without fresh HOLDOUTs
+        id: telegram_discovery_only
+        if: ${{ steps.attempt_reservation.outputs.attempt_id != '' && steps.prepare.outputs.evaluation_available == 'false' && steps.research.outcome == 'success' && steps.research_memory.outcome == 'success' && steps.forward_formula_tracking.outcome == 'success' && steps.persist_final_state.outcome == 'success' }}
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: |
+          python3 telegram_report.py \
+            --title "Tam arşiv keşfi tamamlandı; yeni bağımsız HOLDOUT yok" \
+            --status success \
+            --branch general-automation-state \
+            --run-url "https://github.com/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
       - name: Notify Telegram after a failed claimed cycle
         id: telegram_failure
-        if: ${{ always() && steps.attempt_reservation.outputs.attempt_id != '' && (steps.persist_attempt.outcome == 'failure' || steps.persist_claim_snapshot.outcome == 'failure' || steps.frozen_recovery.outcome == 'failure' || (steps.frozen_recovery.outputs.recovery_required == 'true' && steps.frozen_recovery.outputs.recovery_available != 'true') || steps.research.outcome == 'failure' || steps.sealed_claim.outcome == 'failure' || steps.persist_claim.outcome == 'failure' || steps.evaluation.outcome == 'failure' || steps.persist_eval.outcome == 'failure' || steps.target_evaluation.outcome == 'failure' || steps.research_memory.outcome == 'failure' || steps.forward_formula_tracking.outcome == 'failure' || steps.finish_evaluation.outcome == 'failure' || steps.finish_no_candidate.outcome == 'failure' || steps.finish_failed.outcome == 'failure' || steps.persist_final_state.outcome == 'failure') }}
+        if: ${{ always() && steps.attempt_reservation.outputs.attempt_id != '' && (steps.persist_attempt.outcome == 'failure' || steps.persist_claim_snapshot.outcome == 'failure' || steps.frozen_recovery.outcome == 'failure' || (steps.frozen_recovery.outputs.recovery_required == 'true' && steps.frozen_recovery.outputs.recovery_available != 'true') || steps.research.outcome == 'failure' || steps.sealed_claim.outcome == 'failure' || steps.persist_claim.outcome == 'failure' || steps.evaluation.outcome == 'failure' || steps.persist_eval.outcome == 'failure' || steps.target_evaluation.outcome == 'failure' || steps.research_memory.outcome == 'failure' || steps.forward_formula_tracking.outcome == 'failure' || steps.finish_evaluation.outcome == 'failure' || steps.finish_no_candidate.outcome == 'failure' || steps.finish_discovery_only.outcome == 'failure' || steps.finish_failed.outcome == 'failure' || steps.persist_final_state.outcome == 'failure') }}
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
@@ -943,12 +971,14 @@ jobs:
           SUCCESS_REPORT_OUTCOME: ${{ steps.telegram_success.outcome }}
           NO_CANDIDATE_REPORT_OUTCOME: ${{ steps.telegram_no_candidate.outcome }}
           FAILURE_REPORT_OUTCOME: ${{ steps.telegram_failure.outcome }}
+          DISCOVERY_ONLY_REPORT_OUTCOME: ${{ steps.telegram_discovery_only.outcome }}
         run: |
           set -euo pipefail
           report_delivered=false
           if [ "$SUCCESS_REPORT_OUTCOME" = "success" ] \
             || [ "$NO_CANDIDATE_REPORT_OUTCOME" = "success" ] \
-            || [ "$FAILURE_REPORT_OUTCOME" = "success" ]; then
+            || [ "$FAILURE_REPORT_OUTCOME" = "success" ] \
+            || [ "$DISCOVERY_ONLY_REPORT_OUTCOME" = "success" ]; then
             report_delivered=true
           fi
           python3 general_continuous_research.py plan-next \

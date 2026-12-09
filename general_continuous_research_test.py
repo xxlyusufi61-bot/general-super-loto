@@ -289,6 +289,63 @@ class ContinuousSessionContextTests(unittest.TestCase):
 
         self.assertEqual(result, (True, "NEXT_CYCLE_ELIGIBLE"))
 
+    def test_v4_discovery_only_outcome_is_terminal_for_the_completed_target(self):
+        attempt_id = "c" * 64
+        target_date = "2026-12-06"
+        state = {
+            "attempts": [{
+                "attempt_id": attempt_id,
+                "target_date": target_date,
+                "archive_sha256": "d" * 64,
+            }],
+            "events": [{
+                "attempt_id": attempt_id,
+                "outcome": "RESEARCH_CAPTURED_UNEVALUATED",
+                "reason_code": "NO_FRESH_SEALED_HOLDOUTS",
+            }],
+            "target_queue": {"schema_version": 2},
+        }
+        active = {
+            "target_date": target_date,
+            "archive_sha256": "d" * 64,
+        }
+
+        class ReadOnlyStore:
+            def __init__(self, repository, token):
+                self.repository = repository
+                self.token = token
+
+            def hydrate(self, destination):
+                return None
+
+        with (
+            patch.object(continuous.state_writer, "GitHubStateStoreWriter", ReadOnlyStore),
+            patch.object(continuous.autonomous, "read_state", return_value=state),
+            patch.object(
+                continuous.autonomous, "authorization_status",
+                return_value={"authorized": True},
+            ),
+            patch.object(
+                continuous.nvidia, "read_remote_lock",
+                return_value=({"locked": False}, "lock-sha"),
+            ),
+            patch.object(continuous.target_queue, "active_item", return_value=active),
+            patch.object(continuous.target_queue, "materialize_front"),
+            patch.object(
+                continuous.autonomous, "prepare_cycle",
+                return_value={"eligible": False, "status": "TARGET_ALREADY_COMPLETED"},
+            ) as prepare,
+            patch.object(continuous.nvidia, "read_remote_rate_limit") as read_rate,
+        ):
+            result = continuous._read_only_next_cycle_probe(
+                repository=continuous.REPOSITORY,
+                token="offline-test-token",
+            )
+
+        self.assertEqual(result, (False, "TARGET_ALREADY_COMPLETED"))
+        prepare.assert_called_once()
+        read_rate.assert_not_called()
+
     def test_session_does_not_expire_or_stop_at_150_iterations(self):
         long_running = dict(self.context, iteration=150)
         plan = continuous.build_continuation_plan(
@@ -337,6 +394,8 @@ class ContinuousSessionContextTests(unittest.TestCase):
         self.assertIn("steps.telegram_success.outcome", workflow)
         self.assertIn("steps.telegram_no_candidate.outcome", workflow)
         self.assertIn("steps.telegram_failure.outcome", workflow)
+        self.assertIn("steps.telegram_discovery_only.outcome", workflow)
+        self.assertIn("DISCOVERY_ONLY_REPORT_OUTCOME", workflow)
         self.assertIn("needs.scheduled-cycle.result == 'success'", workflow)
         self.assertIn("needs.scheduled-cycle.outputs.continue_enabled == 'true'", workflow)
         self.assertNotIn("always() && needs.scheduled-cycle.outputs.continue_enabled", workflow)

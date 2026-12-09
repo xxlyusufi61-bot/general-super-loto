@@ -67,10 +67,18 @@ def legacy_discovery_dates(rows, memory):
     if not isinstance(memory, dict) or not isinstance(memory.get("entries"), list):
         raise ResearchWindowError("GENERAL memory schema is invalid.")
     for index, entry in enumerate(memory["entries"]):
-        window = entry.get("discovery_window") if isinstance(entry, dict) else None
+        if not isinstance(entry, dict):
+            raise ResearchWindowError(f"GENERAL memory entry {index + 1} is malformed.")
+        # Earlier active targets become historical discovery data on later targets.
+        prior_target = entry.get("target_date")
+        if prior_target is not None:
+            prior_target = day(prior_target)
+            if prior_target in dates[:-1]:
+                exposed.add(prior_target)
+        window = entry.get("discovery_window")
         if not isinstance(window, dict):
             raise ResearchWindowError(
-                f"Legacy memory entry {index + 1} lacks exposure provenance."
+                f"GENERAL memory entry {index + 1} lacks exposure provenance."
             )
         start, end = day(window.get("start_date")), day(window.get("end_date"))
         count = window.get("draw_count")
@@ -89,6 +97,11 @@ def legacy_discovery_dates(rows, memory):
     for index, entry in enumerate(offline.get("entries", [])):
         if not isinstance(entry, dict):
             raise ResearchWindowError("Offline research-memory entry is malformed.")
+        prior_target = entry.get("target_date")
+        if prior_target is not None:
+            prior_target = day(prior_target)
+            if prior_target in dates[:-1]:
+                exposed.add(prior_target)
         window = entry.get("discovery_window")
         target = day(entry.get("target_date"))
         if not isinstance(window, dict):
@@ -118,21 +131,38 @@ def legacy_ledger_discovery_dates(rows, ledger):
         if not isinstance(entry, dict):
             raise ResearchWindowError("Evaluation ledger entry is malformed.")
         version = entry.get("partition_version", 1)
-        if type(version) is not int or version not in {1, 2, 3}:
+        if type(version) is not int or version not in {1, 2, 3, 4}:
             raise ResearchWindowError("Evaluation ledger partition version is invalid.")
+        target_value = entry.get("target_date")
+        if target_value is not None:
+            target = day(target_value)
+            if target not in dates:
+                raise ResearchWindowError(
+                    "A sealed-claim target is absent from the canonical archive."
+                )
+            if target in dates[:-1]:
+                # A previous target is ordinary historical data for later targets,
+                # but it must never be promoted to a fresh independent HOLDOUT.
+                exposed.add(target)
         if version == 3:
             continue
-        target = day(entry.get("target_date"))
-        if target not in dates:
-            raise ResearchWindowError(
-                "A legacy sealed-claim target is absent from the canonical archive."
-            )
-        start = day(entry.get("discovery_start_date"))
-        end = day(entry.get("discovery_end_date"))
+        start_value = entry.get("discovery_start_date")
+        end_value = entry.get("discovery_end_date")
         count = entry.get("r60_discovery_count", entry.get("discovery_count"))
+        if start_value is None and end_value is None and count is None:
+            # Some older V1/V2 ledger entries recorded only directional
+            # validation dates. They carry no discovery-range provenance.
+            # Their former target/holdout dates are still discovery-only history
+            # for later V4 targets, which needs no reconstructed range here.
+            continue
+        if start_value is None or end_value is None or count is None:
+            raise ResearchWindowError("Legacy discovery provenance is incomplete.")
+        start = day(start_value)
+        end = day(end_value)
+        minimum_count = 2 if version == 4 else MIN_DISCOVERY_DRAWS
         if (
             start < RESEARCH_SCOPE_START or start > end or end >= target
-            or type(count) is not int or count < MIN_DISCOVERY_DRAWS
+            or type(count) is not int or count < minimum_count
         ):
             raise ResearchWindowError(
                 f"Legacy sealed claim {index + 1} has incomplete discovery provenance."

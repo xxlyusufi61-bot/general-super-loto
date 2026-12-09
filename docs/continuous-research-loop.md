@@ -2,155 +2,161 @@
 
 ## Purpose
 
-The autonomous research workflow now supports a serial chain of complete
-research runs. A six-hour scheduled trigger starts a session. After one complete
-research/evaluation attempt and its matching Telegram outcome report, a small
-read-only controller determines whether another full run is eligible. If so,
-a dedicated workflow job dispatches exactly one successor run.
+The autonomous research workflow runs one complete, serial research cycle for
+the latest eligible FIFO target. A six-hour scheduled trigger starts a session.
+After a terminal outcome and its matching Telegram report, a read-only
+controller decides whether another full workflow run is eligible.
 
-Each successor repeats the existing archive refresh, one-active-target queue
-capture, offline discovery, NVIDIA authorization and lock gates, directional
-research, sealed evaluation, state publication, and Telegram reporting. The
-system does not loop only the model-prompt step and does not create parallel
-research attempts.
+Each successor repeats archive refresh, one-active-target queue admission,
+offline discovery, authorization and global-lock checks, directional research,
+applicable evaluation, state publication, and Telegram reporting. The system
+does not loop only a model-prompt step or create parallel research attempts.
 
 ## Session behavior
 
 - A scheduled trigger opens a continuous research chain. The chain has no
-  fixed session-duration limit and no maximum research-iteration count.
+  fixed session-duration limit or maximum research-iteration count.
 - Each iteration is a separate GitHub Actions workflow run. The original
-  session ID and start timestamp are propagated for lineage and audit; neither
-  is used to expire the session or cap the number of turns.
-- The existing 60-minute timeout on an individual scheduled-cycle job remains
-  unchanged. It is a per-run infrastructure timeout, not a session-duration
-  or research-turn ceiling. A successor is a separate workflow run.
-- Each successor is accepted only on main, through workflow_dispatch, with
-  action continue, and actor github-actions[bot]. The child verifies its parent
-  run is this workflow and that the parent's dedicated continue-research job
-  actually dispatched it. Manually selecting continue does not authorize a run.
+  session ID and start timestamp are propagated for lineage and audit.
+- The existing 60-minute timeout applies to one scheduled-cycle job, not to the
+  overall session.
+- A successor is accepted only on main, through workflow_dispatch, with action
+  continue, and actor github-actions[bot]. The child verifies that its parent
+  is this workflow and that the dedicated continuation job dispatched it.
 - The dispatch job gets only contents: read and actions: write. Existing
-  scoped writer Apps and their permissions are unchanged.
+  scoped writer Apps and permissions remain unchanged.
 
 ## Continuation gates
 
 The controller proceeds only when all conditions pass:
 
-1. The current iteration has reached a terminal state and its matching success,
-   no-candidate, or failure Telegram report was confirmed.
+1. The current attempt has a terminal outcome and its matching Telegram
+   success, no-candidate, discovery-only, or failure report is confirmed.
 2. The expiring free-only authorization remains active.
 3. The remote global NVIDIA lock is verified clear.
-4. The shared rate-limit ledger is readable and has capacity for both initial
-   directional requests in the next turn, using either the ordinary forward and
-   reverse categories or the retry reserve selected by the existing scheduler.
-5. The ordinary prepare_cycle preflight confirms that the exact active target,
-   archive snapshot, retry provenance, pending sealed claim, consumed holdout
-   dates, and fresh directional validation windows make another attempt eligible.
+4. The shared rate-limit ledger is readable and has capacity for the next
+   directional request pair, using ordinary categories or the retry reserve
+   selected by the existing scheduler.
+5. The ordinary prepare_cycle preflight confirms the immutable active target,
+   archive identity, retry provenance, any pending legacy sealed claim, and
+   the applicable research partition.
 
-A `NO_ELIGIBLE_CANDIDATE` result for one V3 package is not terminal by itself.
-The session continues only when normal scheduler preflight can reserve another
-package with at least 40 chronological discovery draws and two independent
-holdouts in each direction. Earlier GENERAL TRAIN/DISCOVERY rows may be reused
-in the discovery role. They may never be promoted into a new forward or reverse
-holdout. Holdouts must be dates never exposed to discovery and never previously
-scored or consumed. Unclaimed holdouts from an EXPOSED package may be reused
-only when they were never shown to the model and were never scored. The session
-stops when no such independent package remains or another existing gate fails.
+The controller reads state through the verified state-store hydration path and
+checks the NVIDIA lock and rate-limit ledger read-only. It runs prepare_cycle
+against a temporary hydrated copy. It does not publish runtime state, migrate
+the remote budget ledger, reserve NVIDIA requests, activate or pause
+authorization, clear a lock, or update the target queue.
 
-The controller reads state through the existing verified state-store hydration
-path and checks the NVIDIA lock and rate-limit ledger read-only. It runs
-prepare_cycle against a temporary hydrated copy. It does not publish runtime
-state, migrate the remote budget ledger, reserve NVIDIA requests, activate or
-pause authorization, clear a lock, or update the target queue.
+## V4 full-history target lifecycle
 
-The ordinary request reservation remains the final authority immediately before
-each provider call. The existing 30-request normal rate ceiling, immutable
-40-request hard ceiling, 1,500-request rolling daily budget, category
-allocations, and retry accounting remain enforced by general_nvidia_guard.py.
-The continuation preflight requires two available request slots so it does not
-start a partial forward/reverse pair.
+New FIFO targets use sealed partition version 4:
+
+- Every suitable canonical 6-of-60 draw strictly before the isolated target,
+  from the existing 2020-08-02 scope onward, is supplied as discovery history.
+  This includes dates previously used as TRAIN, DISCOVERY, sealed HOLDOUT, or
+  offline development for earlier targets.
+- These earlier rows are historical inputs for the later target. Their old
+  evaluation results remain historical feedback; they are never relabelled as
+  fresh independent validation for the current target.
+- Forward and reverse discovery remain separate. Forward input is chronological;
+  reverse input is reverse-ordered retrospective context only.
+- The current target and all later rows remain outside discovery, fitting,
+  selection, model context, and formula evaluation.
+- V4 does not carve new same-target HOLDOUT windows out of the same complete
+  history used for discovery. It does not manufacture a sealed score from that
+  history. When no separate eligible sealed claim exists, a successful cycle
+  is recorded as `RESEARCH_CAPTURED_UNEVALUATED` /
+  `NO_FRESH_SEALED_HOLDOUTS`.
+- That discovery-only event is terminal for the pinned target. The controller
+  does not repeat model discovery against the same unchanged target. Once a
+  later canonical draw is observed, FIFO admission may complete the prior
+  target and promote the next chronological target.
+- Historical performance is examined with chronological full-history
+  walk-forward and time-ordered cross-validation. Newly discovered executable
+  forward formulas are registered without backfilling and measured
+  prospectively only on canonical draws strictly later than their discovery
+  target. Reverse results remain retrospective stress tests, never predictive
+  evidence.
+
+The active target no longer requires a 40-draw V3 discovery middle, a 44-draw V3
+package, or fresh 2+2 same-target HOLDOUTs for V4 discovery admission. The
+separate first-training-window requirement used by historical walk-forward
+evaluation is not a target-admission gate. The workflow still requires the
+existing authorization, global-lock, request-budget, FIFO, and reporting gates
+before any provider request.
+
+## Legacy V1/V2/V3 compatibility
+
+Historical V1/V2/V3 claims are not rewritten or silently repartitioned. Their
+exact frozen archive identities, discovery partitions, candidate pairs, and
+HOLDOUT dates remain bound to their original ledger records for replay and
+recovery. Legacy V3 package minimums and fresh-HOLDOUT rules remain applicable
+only when resuming or recovering an already-existing V3 claim. New FIFO targets
+use V4 full-history discovery rather than creating another V3 package.
+
+The continuous controller still permits a legacy V3 no-candidate attempt to
+continue only when the ordinary scheduler proves another compatible package is
+eligible under that legacy claim's existing rules. A V4
+`RESEARCH_CAPTURED_UNEVALUATED` event is handled as a terminal outcome, not as
+an unfinished V3 package.
 
 ## Target continuity and research integrity
 
-Every successor begins by refreshing the canonical archive and applying the
-existing one-active-target queue rules. An unfinished target remains pinned to
-its exact archive snapshot. A newer draw is staged as the latest archive
-snapshot and cannot replace unfinished work. Once the existing sealed
-evaluation and queue lifecycle resolves the old target, a later iteration can
-advance to the newer target.
+Every workflow run refreshes the canonical archive and applies the existing
+one-active-target FIFO rules. An unfinished target remains pinned to its exact
+archive snapshot. A newer draw cannot replace an unfinished target; it is
+staged until the queue lifecycle safely advances. No target is skipped.
 
-The loop does not change discovery or evaluation methodology:
+The research rules remain unchanged:
 
-- Target and post-target draw values remain hidden from discovery, training,
-  tuning, and selection.
-- The archive scope remains 6-of-60 draws dated 2020-08-02 and later.
+- Archive scope remains 6-of-60 draws dated 2020-08-02 and later.
+- Discovery, fitting, tuning, and selection use only rows strictly before the
+  current target. The target and post-target values stay hidden.
 - Forward walk-forward and time-ordered cross-validation remain chronological.
-- Reverse research remains a separate retrospective stress test, never
-  predictive evidence.
-- Consumed sealed holdout and offline development dates remain unavailable for
-  later research. Prior TRAIN/DISCOVERY dates may be reused as future discovery,
-  but cannot be reclassified as independent validation holdouts.
-- A→B→C, A→T, and MOD5→T remain open research-family labels only.
+- Reverse research is a separately labelled retrospective stress test.
+- A→B→C, A→T, and MOD5→T remain open research-family labels only. No formula
+  definition is silently supplied and no method is automatically promoted.
 - The user's earlier manual/Pydroid formulas and reports remain outside GENERAL
-  research context. GENERAL may use only its own validated append-only learning.
-- Candidates remain hypotheses. There is no automatic selection, promotion, or
-  canonical approval.
-- Validated forward DSL formulas from each GENERAL/open-research cycle are
-  registered in the append-only forward_formula_tracking namespace. A formula
-  is scored only on canonical draws strictly later than its discovery target,
-  using each target's exact earlier chronological prefix and a frozen spec.
-  Newly registered formulas are not backtested on already-observed draws.
-- Every later draw is added to the reference prefix only after its own score is
-  recorded. Reverse formulas are excluded from this predictive tracker; reverse
-  evaluation remains retrospective stress testing only.
-- Per-draw tracking receipts retain aggregate hit counts and prefix hashes,
-  never target/predicted number sets or rankings. Tracking receipts are not
-  included in model prompt context, are not tuned against, and do not promote
-  formulas or modify the method registry. The tracking pass itself makes no
-  provider request and may run even when no hosted research attempt is eligible.
+  research context. GENERAL may use only its own validated append-only
+  learning.
+- Candidates remain hypotheses. There is no automatic selection, promotion,
+  or canonical approval.
+- Forward formula tracking evaluates a frozen executable formula only on later
+  canonical draws, using that target's strictly earlier prefix. Reverse
+  formulas are excluded from this predictive tracker.
+- Tracking receipts retain safe aggregate metrics and prefix hashes, not
+  target/predicted number sets or rankings. They are not included in model
+  prompt context and do not modify the method registry.
 
-A `NO_ELIGIBLE_CANDIDATE` outcome ends the current active-target session only
-when the scheduler has no independent V3 package with fresh forward/reverse
-holdouts and the fixed discovery minimum to reserve.
-The controller never invents random attempts: it continues only through the
-normal package-eligibility preflight and the existing authorization, lock,
-rate-budget, and reporting gates. If the latest archive has advanced to a
-different eligible target, the existing scheduler preflight decides whether
-that newer target may begin. Retryable failures can continue only through
-existing retry rules; manual-unlock requirements for `WORKFLOW_FAILED` and
-`PROVIDER_DELIVERY_UNCERTAIN` are unchanged.
+## Request limits and reporting
 
-## Telegram and dispatch reliability
+The ordinary request reservation remains the final authority immediately
+before each provider call. The normal 30-request rate ceiling, immutable
+40-request hard ceiling, 1,500-request rolling daily budget, category
+allocations, and retry accounting remain enforced by
+`general_nvidia_guard.py`. A continuation preflight requires capacity for both
+initial directional requests so it does not begin a partial forward/reverse
+pair.
 
 A successor is dispatched only after the iteration's state/report stages and
-Telegram outcome step complete successfully. If an actual research attempt was
-made, a confirmed Telegram success, no-candidate, or failure report is required.
-If no research attempt was made because the queue has no new target, the session
-can stop with WAITING_FOR_NEW_LATEST_DRAW without inventing a missing research
-report. If Telegram delivery for an actual attempt is uncertain, the chain
-stops to avoid duplicate reporting. The controller sends one workflow-dispatch
-request and never retries an ambiguous dispatch; an uncertain dispatch is
-reported as blocked rather than risking two children.
+Telegram outcome step complete successfully. A confirmed discovery-only
+Telegram message counts as the terminal research report. If delivery of an
+actual research report is uncertain, the chain stops to avoid duplicate
+reporting. The controller sends one workflow-dispatch request and never retries
+an ambiguous dispatch.
 
-A separate stop-status message reports budget exhaustion,
-authorization or lock failure, missing eligible work, and other safe stop
-reasons when the research report itself was successfully delivered. It is not
-used to replay or compensate for an uncertain Telegram research report.
+A separate stop-status message reports budget exhaustion, authorization or
+lock failure, missing eligible work, and other safe stop reasons when the
+research report itself was successfully delivered.
 
 ## Validation boundary
 
-The new controller has deterministic offline tests for session identity,
-expiration, iteration ceilings, Telegram gating, dispatch authorization, and
-read-only budget-capacity checks. Workflow syntax and existing continuity,
-target-queue, sealed-evaluation, research-memory, and coordinator regressions
-run in the existing pull-request CI workflows.
+Deterministic offline tests cover session identity, terminal outcome handling,
+Telegram gating, dispatch authorization, and read-only budget-capacity checks.
+Workflow syntax and the existing continuity, target-queue, sealed-evaluation,
+research-memory, and coordinator regressions run in pull-request CI.
 
-Passing these tests verifies the code paths they exercise only. It does not
-activate the production writer-validation variable, migrate the live budget
-ledger, dispatch a live research run, make a live NVIDIA request, or prove that
-Telegram delivery occurred in production.
-
-## V3 package chaining
-
-For each eligible active target, the existing continuous controller evaluates one complete V3 package per iteration. After terminal state and Telegram reporting are confirmed, PR #129's existing continuation job starts the next full workflow run. A later package may reuse prior GENERAL TRAIN/DISCOVERY history in its discovery middle; it must reserve fresh, disjoint forward and reverse holdouts that were never exposed to discovery and were never scored. The package identity binds both the protected-holdout snapshot and the prior-discovery snapshot.
-
-The continuous session remains open-ended subject to the existing authorization, global-lock, rolling NVIDIA budget, FIFO, reporting, and package-eligibility gates. When no package meeting the fixed chronology, 40-draw discovery minimum, and independent 2+2 holdout requirements remains, the session stops with `WAITING_FOR_FRESH_SEALED_WINDOWS`. No archive row is invented, no minimum is lowered, and no prior discovery date is silently reclassified as untouched validation data.
+Passing these tests verifies only the paths they exercise. They do not
+activate production writer validation, migrate the live budget ledger,
+dispatch a live research run, make a live NVIDIA/provider request, or prove
+production Telegram delivery.

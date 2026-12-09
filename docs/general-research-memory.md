@@ -111,13 +111,36 @@ validation failures are not automatically retried.
 
 ## Consumed validation feedback
 
-PR #63 remains unchanged:
-- A draw date consumed by either sealed directional holdout stays excluded from all later discovery and fresh holdouts.
-- The raw consumed draw rows are never placed in the model's later discovery context.
-- The exact consumed dates remain authoritative only in the append-only evaluation ledger and immutable archive snapshot mechanism.
-- Memory may retain only safe aggregate metrics and the direction-specific interpretation, with `holdout_consumed: true`.
-- Such feedback is development history only. It is never a fresh independent validation result and must not be used to select the first frozen candidate for the current one-shot claim.
-- Reverse metrics are always marked `retrospective_only: true`; they are not predictive evidence.
+The append-only history remains authoritative, but a consumed date has different
+roles across target dates:
+- For the target whose frozen claim used a draw as HOLDOUT, that date is excluded
+  from discovery, tuning, and candidate selection for that same evaluation.
+- For every later target, that draw is historical archive data and is reusable
+  in discovery/training/development. The raw draw remains in the canonical
+  archive and is supplied only through the later target's leakage-free
+  pre-target discovery partition.
+- A previously consumed HOLDOUT date can never be relabelled as a fresh,
+  independent forward or reverse HOLDOUT. Its old result remains historical
+  feedback, not a new validation result.
+- Offline-development dates follow the same later-target rule: reusable as
+  historical discovery/training data, never silently recycled as new independent
+  validation.
+- Memory retains only safe aggregate metrics and direction-specific
+  interpretation, with `holdout_consumed: true`. It does not copy raw draw rows,
+  number sets, or a date list of consumed draws.
+- Reverse metrics remain marked `retrospective_only: true`; they are not forward
+  predictive evidence.
+
+V4 reconstructs the current target's partition from the canonical archive and
+append-only ledger/memory provenance. Every suitable pre-target row is assigned
+to discovery/development, including historical HOLDOUT and offline-development
+dates. The current target's pre-target history is not split into current
+directional HOLDOUTs. Historical Walk-Forward/time-ordered CV supplies the
+chronological historical measurement; newly discovered executable forward
+formulas are registered without backfill and scored only on later canonical
+draws strictly after their discovery target. Reverse research remains
+retrospective only. No current-target sealed score is fabricated from the same
+history used for discovery.
 
 The memory writer checks that evaluation feedback matches the candidate/specification frozen for that direction and that the evaluation report is backed by an `EVALUATED` ledger entry for the current archive and target. If an evaluation report exists locally but the ledger is still only `CLAIMED`, its scores are discarded from memory. The claim remains reserved for its exact frozen candidate pair and can resume with the same immutable holdout; it is not treated as a completed evaluation until the ledger reaches `EVALUATED`.
 
@@ -127,7 +150,7 @@ The schema-v4 `forward_formula_tracking` namespace is a separate append-only mea
 
 A formula is registered once by its canonical execution-specification SHA-256. Registration is bound to the exact GENERAL research-memory source entry, source cycle, discovery target date, discovery-window bounds, and DSL version. Existing memory is not retroactively registered or scored when the tracker is first activated. A just-discovered formula is not scored against the target that was active during its discovery cycle.
 
-The first eligible evaluation date must be strictly later than that formula's discovery target date. On each later canonical target, every previously registered formula is evaluated locally using only the exact chronological prefix before that target. The initial reference history must contain at least 40 draws. If multiple canonical draws become available between runs, they are evaluated sequentially in date order; after each test, that draw is part of the reference history for later tests. The execution specification is frozen at registration and is never tuned or replaced using its subsequent results.
+The first eligible evaluation date must be strictly later than that formula's discovery target date. On each later canonical target, every previously registered formula is evaluated locally using only the exact chronological prefix before that target. The initial reference history must contain at least two draws for the frozen DSL execution context. If multiple canonical draws become available between runs, they are evaluated sequentially in date order; after each test, that draw is part of the reference history for later tests. The execution specification is frozen at registration and is never tuned or replaced using its subsequent results.
 
 Each evaluation receipt stores only the target date, a SHA-256 digest of the canonical archive prefix through that target, a separate SHA-256 digest of the earlier reference prefix, the total number of available prior draws, the effective scoring-context count, aggregate hit count from zero to six, the fixed 0.600/6 random baseline, and evaluation timestamp. The effective count preserves the frozen DSL semantics: DSL v1 receives at most its existing 64-draw history window; DSL v2 scores from the two immediately preceding states while the complete earlier prefix is still passed for canonical chronology verification. Receipts are checked against the registered DSL version and exact source-memory entry. It does not store target number sets, predicted values, rankings, or raw archive rows. A reverse formula is never registered, and reverse results are never included in this forward measurement ledger.
 
@@ -170,16 +193,33 @@ Offline tests do not make hosted NVIDIA requests and do not claim a formula has 
 
 This repository is public. Persistent memory records, hypotheses, definitions, aggregate results, and failure metadata committed here are visible to repository visitors. The memory format intentionally excludes raw draw rows and predicted number values, but its research content is still public.
 
-## V3 reusable chronological research context
+## Active V4 full-history context and legacy V3 package recovery
 
-A V3 research prompt is bound to one immutable, contiguous package. The model receives only the package's discovery middle; neither directional holdout is sent to discovery. Prior GENERAL same-direction research memory may be reused when its target date is not later than the active target and its record predates the current request. The prior package's discovery interval does not have to end before the new package begins. This includes earlier V3 memory and legacy V1/V2 memory with validated provenance. Earlier formulas, hypotheses, aggregate evaluation feedback, failures, and learning notes remain historical development context, not independent confirmation.
+Active V4 research gives the model every suitable canonical draw strictly before
+the isolated target. The discovery middle/edge split from the historical V3
+package protocol is not used for new targets. Previously consumed sealed
+HOLDOUTs, prior TRAIN/DISCOVERY exposures, and offline-development draws are
+ordinary historical discovery/development data for a later target. They are
+never relabelled as fresh independent validation.
 
-Forward and reverse model contexts remain isolated. A forward candidate list, report, or memory item is never passed to reverse discovery, and vice versa. The offline symbolic namespace remains forward-only. A prior offline cycle may enter a later forward prompt when its discovery and consumed-development provenance is complete and chronologically valid. Its structured candidate records and aggregate feedback may inform later research; raw consumed development rows and holdout dates are never reintroduced as prompt data. Reverse prompts never receive offline forward context. Missing or ambiguous provenance is omitted rather than guessed.
+Forward and reverse model contexts remain isolated. A forward candidate list,
+report, or memory item is never passed to reverse discovery, and vice versa.
+The offline symbolic namespace remains forward-only. A prior offline cycle may
+inform a later forward prompt through its structured candidate records and
+aggregate feedback when its provenance is complete and chronologically valid.
+The raw rows themselves are not copied from memory; V4 supplies them from the
+canonical pre-target archive. Reverse prompts never receive offline forward
+context. Missing or ambiguous provenance is omitted rather than guessed.
 
-V3 package construction keeps separate snapshots for:
-- prior unavailable dates: sealed forward/reverse holdouts, consumed offline development dates, and active reservations;
-- prior discovery-only dates: earlier TRAIN/DISCOVERY exposures that can be reused in the discovery role but cannot become current validation holdouts.
+V3 package construction and exact historical claim replay remain supported for
+already-created V3 records. Only that legacy package protocol keeps separate
+snapshots for prior unavailable dates and prior discovery-only dates. Its
+package ID binds those snapshots to the immutable archive/target identity and
+offline-memory digest. Its old sealed HOLDOUTs remain protected from being
+relabeled as fresh V3 HOLDOUTs, but they are reusable as discovery data for a
+later V4 target.
 
-The package ID binds both snapshots together with the immutable archive/target identity and offline-memory digest. The append-only evaluation ledger validates the package identity before any research-memory write. A prior discovery date may be used again as training, but it cannot be promoted into a fresh forward or reverse holdout. Previously consumed holdouts remain excluded from discovery, tuning, selection, and future holdout windows.
-
-Previously exposed dates remain in the memory redaction set so learning notes cannot reintroduce them as date-specific recommendations. V1/V2 sealed-memory binding remains unchanged.
+Previously exposed dates remain in the memory redaction set so learning notes
+cannot turn them into date-specific recommendations. This text-only memory
+safeguard does not exclude the underlying canonical archive rows from V4
+discovery. V1/V2/V3 sealed-memory binding and replay remain unchanged.

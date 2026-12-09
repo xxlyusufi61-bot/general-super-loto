@@ -63,7 +63,7 @@ def _preflight_snapshot(
             archive_path,
             ledger_path,
             offline_memory_path=memory_path,
-            partition_version=sealed.UNSEEN_PARTITION_VERSION,
+            partition_version=sealed.FULL_HISTORY_PARTITION_VERSION,
         )
     except sealed.SealedEvaluationError as exc:
         reason_code = INSUFFICIENT_WINDOW_ERRORS.get(str(exc))
@@ -83,10 +83,23 @@ def _preflight_snapshot(
             "target_numbers_exposed": False,
         }
 
+    partition_version = plan.get("partition_version") if isinstance(plan, dict) else None
+    pending_legacy_claim = (
+        isinstance(plan, dict)
+        and plan.get("pending_claim_resume_available") is True
+        and partition_version in {
+            sealed.LEGACY_PARTITION_VERSION,
+            sealed.PARTITION_VERSION,
+            sealed.UNSEEN_PARTITION_VERSION,
+        }
+    )
     if (
         not isinstance(plan, dict)
         or plan.get("status") != "READY"
-        or plan.get("partition_version") != sealed.UNSEEN_PARTITION_VERSION
+        or (
+            partition_version != sealed.FULL_HISTORY_PARTITION_VERSION
+            and not pending_legacy_claim
+        )
     ):
         raise TargetAdmissionError("Sealed preflight returned an unknown, outdated, or non-ready result.")
     if (
@@ -107,19 +120,34 @@ def _preflight_snapshot(
     r60 = regimes.get("R60") if isinstance(regimes, dict) else None
     forward = plan.get("forward_validation_dates")
     reverse = plan.get("reverse_validation_dates")
+    minimum_discovery = (
+        sealed.DEFAULT_MIN_TRAIN_DRAWS
+        if pending_legacy_claim
+        else sealed.FULL_HISTORY_MIN_TRAIN_DRAWS
+    )
     if (
         not isinstance(r60, dict)
-        or r60.get("status") != "READY"
+        or r60.get("status") not in {"READY", "DISCOVERY_ONLY_READY"}
         or type(r60.get("discovery_count")) is not int
-        or r60["discovery_count"] < sealed.DEFAULT_MIN_TRAIN_DRAWS
+        or r60["discovery_count"] < minimum_discovery
         or not isinstance(forward, list)
-        or len(forward) < sealed.MIN_VALIDATION_DRAWS
         or not isinstance(reverse, list)
-        or len(reverse) < sealed.MIN_VALIDATION_DRAWS
         or set(forward).intersection(reverse)
-        or plan.get("validation_dates_previously_consumed") is not False
+        or plan.get("evaluation_available") not in {True, False}
+        or (
+            plan.get("evaluation_available") is True
+            and (
+                len(forward) < sealed.MIN_VALIDATION_DRAWS
+                or len(reverse) < sealed.MIN_VALIDATION_DRAWS
+                or plan.get("validation_dates_previously_consumed") is not False
+            )
+        )
+        or (
+            plan.get("evaluation_available") is False
+            and (forward or reverse)
+        )
     ):
-        raise TargetAdmissionError("Sealed preflight metadata did not meet the fixed directional minimums.")
+        raise TargetAdmissionError("Sealed preflight metadata did not meet its frozen partition contract.")
     return {
         "eligible": True,
         "status": "READY",
@@ -129,6 +157,7 @@ def _preflight_snapshot(
         "discovery_count": r60["discovery_count"],
         "forward_validation_count": len(forward),
         "reverse_validation_count": len(reverse),
+        "evaluation_available": plan["evaluation_available"],
         "target_numbers_exposed": False,
     }
 

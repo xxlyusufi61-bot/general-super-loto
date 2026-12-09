@@ -179,6 +179,7 @@ class SingleActiveTargetQueueTests(unittest.TestCase):
         for outcome, reason in (
             ("SUCCEEDED", "EVALUATION_COMPLETED"),
             ("NO_ELIGIBLE_CANDIDATE", "NO_FROZEN_DIRECTIONAL_CANDIDATE"),
+            ("RESEARCH_CAPTURED_UNEVALUATED", "NO_FRESH_SEALED_HOLDOUTS"),
         ):
             with self.subTest(outcome=outcome), tempfile.TemporaryDirectory() as directory:
                 root = Path(directory)

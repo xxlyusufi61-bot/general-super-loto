@@ -1673,25 +1673,17 @@ class AutonomousResearchMemoryIntegrationTests(unittest.TestCase):
             github_run_id=self.GITHUB_RUN_ID,
             now=self.AUTONOMOUS_NOW,
         )
-        package = prepared["research_package"]
-        exposure_attempt_id = attempt.get(
-            "research_package_attempt_id", attempt["attempt_id"]
-        )
-        evaluation_ledger = sealed.load_ledger(ledger_path)
-        research_windows.reserve_research_package(
-            evaluation_ledger,
-            package,
-            attempt_id=exposure_attempt_id,
-            created_at_utc=attempt["claimed_at_utc"],
-            unavailable=set(package.get("previously_unavailable_dates", [])),
-        )
-        write_json(ledger_path, evaluation_ledger)
+        # New V4 discovery uses every pre-target row directly. This fixture
+        # intentionally has no current-target sealed HOLDOUT claim or V3 package.
         prepared_plan = sealed.preflight(
             archive_path,
             ledger_path,
-            partition_version=sealed.UNSEEN_PARTITION_VERSION,
-            package_id=package["package_id"],
-            attempt_id=exposure_attempt_id,
+            partition_version=sealed.FULL_HISTORY_PARTITION_VERSION,
+        )
+        self.assertFalse(prepared_plan["evaluation_available"])
+        self.assertEqual(
+            prepared_plan["regimes"]["R60"]["discovery_count"],
+            len(archive["rows"]) - 1,
         )
         sealed_plan = sealed.public_plan(prepared_plan)
         write_json(sealed_plan_path, sealed_plan)
