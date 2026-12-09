@@ -469,7 +469,7 @@ jobs:
           python3 general_autonomous_research.py queue-materialize \
             --output super_loto_archive.json
 
-      - name: Prepare one research pass for the active target and fresh sealed windows
+      - name: Prepare one research pass from the validated pre-target partition
         id: prepare
         if: ${{ steps.status.outputs.authorized == 'true' && steps.status.outputs.lock_clear == 'true' && steps.active_ready.outputs.active_available == 'true' }}
         run: |
@@ -498,7 +498,7 @@ jobs:
           writers_validated: ${{ vars.GENERAL_SCOPED_WRITERS_VALIDATED }}
           expected_generation: ${{ steps.persist_offline_memory.outputs.generation || steps.persist_target_admission.outputs.generation || steps.state_bootstrap.outputs.generation }}
           objects: autonomous_research_state evaluation_ledger
-          message: "Atomically reserve autonomous target and V3 unseen research package"
+          message: "Atomically reserve target research attempt (V4 discovery or legacy claim recovery)"
       - name: Recover exact evaluated candidate pair for an interrupted local score without NVIDIA
         id: frozen_recovery
         if: ${{ steps.attempt_reservation.outputs.attempt_id != '' }}
@@ -535,7 +535,7 @@ jobs:
           GENERAL_DEFAULT_BRANCH: main
           GENERAL_RESEARCH_PACKAGE_ID: ${{ steps.attempt_reservation.outputs.research_package_id }}
           GENERAL_RESEARCH_ATTEMPT_ID: ${{ steps.attempt_reservation.outputs.research_package_attempt_id }}
-          TASK_TEXT: "Explore only the frozen, genuinely unseen chronological package. Propose independently testable hypotheses for the forward and reverse directions. Do not request, infer, or report winning-number predictions."
+          TASK_TEXT: "Explore only the chronological discovery history supplied by the validated partition, strictly before the isolated target. Use no records outside that partition. Previously used HOLDOUT or offline-development rows, when present as pre-target history, are historical inputs only; their old scores are not fresh independent validation. Keep forward and reverse discovery separate; reverse results are retrospective only. Do not request, infer, or report winning-number predictions."
           GENERAL_CONFIRM_LIVE_CALLS: "I_CONFIRM_FREE_ONLY_NO_BILLING_AND_APPROVE_SHARED_1500_PER_24H_NVIDIA_BUDGET"
           GENERAL_ALLOW_NVIDIA_CALL: "true"
           GENERAL_NVIDIA_FREE_USAGE_VERIFIED: "true"
@@ -971,12 +971,14 @@ jobs:
           SUCCESS_REPORT_OUTCOME: ${{ steps.telegram_success.outcome }}
           NO_CANDIDATE_REPORT_OUTCOME: ${{ steps.telegram_no_candidate.outcome }}
           FAILURE_REPORT_OUTCOME: ${{ steps.telegram_failure.outcome }}
+          DISCOVERY_ONLY_REPORT_OUTCOME: ${{ steps.telegram_discovery_only.outcome }}
         run: |
           set -euo pipefail
           report_delivered=false
           if [ "$SUCCESS_REPORT_OUTCOME" = "success" ] \
             || [ "$NO_CANDIDATE_REPORT_OUTCOME" = "success" ] \
-            || [ "$FAILURE_REPORT_OUTCOME" = "success" ]; then
+            || [ "$FAILURE_REPORT_OUTCOME" = "success" ] \
+            || [ "$DISCOVERY_ONLY_REPORT_OUTCOME" = "success" ]; then
             report_delivered=true
           fi
           python3 general_continuous_research.py plan-next \

@@ -410,7 +410,10 @@ def _read_only_next_cycle_probe(
             )
             if last_event is None:
                 return False, "LAST_ATTEMPT_NOT_FINALIZED"
-            if last_event["outcome"] not in {"SUCCEEDED", "FAILED", "NO_ELIGIBLE_CANDIDATE"}:
+            if last_event["outcome"] not in {
+                "SUCCEEDED", "FAILED", "NO_ELIGIBLE_CANDIDATE",
+                "RESEARCH_CAPTURED_UNEVALUATED",
+            }:
                 return False, "LAST_ATTEMPT_NOT_TERMINAL"
 
         # The existing scheduler is the authority for retries, manual-unlock
@@ -441,11 +444,11 @@ def _read_only_next_cycle_probe(
         if plan.get("pending_claim_resume_available") is True:
             return True, "PENDING_SEALED_CLAIM_RECOVERY_READY"
 
-        # A no-candidate result is not terminal for a V3 unseen-package
-        # session. prepare_cycle above has already checked whether another
-        # independent chronological package exists. If it does, continue below
-        # subject to the same remote rate-budget gate; otherwise it returned
-        # ineligible and the session stops without a provider request.
+        # Legacy V3 no-candidate attempts may continue only when the scheduler
+        # can reserve another exact compatible package. A V4
+        # RESEARCH_CAPTURED_UNEVALUATED event is terminal for this pinned
+        # target; prepare_cycle advances only when FIFO admission has promoted
+        # a later canonical target. V4 never creates a same-history sealed score.
 
         rate_state, _rate_head = nvidia.read_remote_rate_limit()
         capacity, capacity_reason = budget_has_next_turn_capacity(
