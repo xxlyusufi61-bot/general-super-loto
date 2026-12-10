@@ -3061,7 +3061,7 @@ def main(argv: list[str] | None = None) -> int:
         elif args.command == "pending-claim-state":
             pending_claim = ledger_has_pending_claim(load_ledger(args.ledger))
             result = {
-                "status": "PENDING_CLAIM" if pending_claim else "NO_PENDING_CLAIM",
+                "status": "PENDING_SEALED_RECOVERY" if pending_claim else "NO_PENDING_SEALED_RECOVERY",
                 "pending_claim": pending_claim,
                 "numbers_stored": False,
             }
