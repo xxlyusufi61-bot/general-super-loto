@@ -20,7 +20,7 @@ from typing import Any
 import general_hypothesis_execution as engine
 import general_sealed_evaluation as sealed
 
-VERSION = "0.1.0"
+VERSION = "0.2.0"
 SCHEMA_VERSION = 1
 BATCH_SIZE = 16
 MIN_TRAIN_DRAWS = 40
@@ -89,11 +89,11 @@ def _distance(value: dict[str, Any], candidate: dict[str, Any], modulus: int | N
     )
 
 
-def _kernel_expression(family: str, parameter: int, modulus: int | None):
+def _kernel_expression(family: str, parameter: int, distance_weight: int, modulus: int | None):
     value = _var("value")
     candidate = _var("candidate")
     age = _var("draw_age")
-    distance = _distance(value, candidate, modulus)
+    distance = _binary("mul", _distance(value, candidate, modulus), _const(distance_weight))
     if family in {"distance_kernel", "modular_distance_kernel"}:
         denominator = _binary("add", distance, _const(parameter))
     elif family in {"recency_distance_kernel", "modular_recency_distance_kernel"}:
@@ -114,29 +114,35 @@ def _kernel_expression(family: str, parameter: int, modulus: int | None):
 
 
 def candidate_at(index: int) -> dict[str, Any]:
-    """Build an interleaved fixed-catalogue candidate without archive data."""
+    """Build an interleaved two-parameter fixed-catalogue candidate without archive data."""
     if type(index) is not int or not 0 <= index < TOTAL_CANDIDATES:
         raise TargetIndependentResearchError("Candidate catalogue index is outside its immutable range.")
-    scale_index, within_scale = divmod(index, CATALOGUE_PER_SCALE)
+    pair_index, within_pair = divmod(index, CATALOGUE_PER_PARAMETER_PAIR)
+    scale_index, weight_index = divmod(pair_index, MAX_SCALE)
     parameter = scale_index + 1
-    if within_scale < 3:
-        family = FAMILIES[within_scale]
+    distance_weight = weight_index + 1
+    if within_pair < 3:
+        family = FAMILIES[within_pair]
         modulus = None
     else:
-        modular_offset = within_scale - 3
+        modular_offset = within_pair - 3
         modular_family_index, modulus_index = divmod(modular_offset, len(MODULI))
         family = FAMILIES[3 + modular_family_index]
         modulus = MODULI[modulus_index]
     spec = {
         "schema_version": 1,
-        "score_expression": _kernel_expression(family, parameter, modulus),
+        "score_expression": _kernel_expression(family, parameter, distance_weight, modulus),
     }
     checked = engine.validate_execution_spec(spec)
     return {
-        "candidate_id": "TIR-" + str(index + 1).zfill(8),
+        "candidate_id": "TIR-" + str(index + 1).zfill(16),
         "catalogue_index": index,
         "family": family,
-        "parameters": {"scale": parameter, **({"modulus": modulus} if modulus is not None else {})},
+        "parameters": {
+            "scale": parameter,
+            "distance_weight": distance_weight,
+            **({"modulus": modulus} if modulus is not None else {}),
+        },
         "execution_spec": checked,
         "specification_sha256": _sha(_canonical(checked)),
     }
@@ -568,7 +574,7 @@ def run_cycle(
         "schema_version": 1,
         "runner_version": VERSION,
         "status": "COMPLETED_TARGET_INDEPENDENT_EXPLORATION",
-        "catalogue_version": 1,
+        "catalogue_version": 2,
         "candidate_index_start": start_index,
         "candidate_index_end_exclusive": end_index,
         "candidate_count": len(results),
