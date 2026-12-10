@@ -5,7 +5,7 @@ import tempfile
 import types
 import unittest
 from importlib.util import find_spec
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
