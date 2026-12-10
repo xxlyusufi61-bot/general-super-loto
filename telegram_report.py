@@ -1118,9 +1118,11 @@ def format_forward_formula_tracking_messages(
         if item["newly_registered_this_run"] and (
             count != 0
             or new_count != 0
-            or item["discovery_target_date"] != report["active_target_date"]
+            or registration_day < active_target
         ):
-            raise ValueError("A newly registered formula cannot have same-run forward test results.")
+            raise ValueError(
+                "A newly registered formula must be untested and registered no earlier than the active archive target."
+            )
         distribution = item["hit_distribution"]
         if (
             not isinstance(distribution, dict)
