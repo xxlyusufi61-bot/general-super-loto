@@ -53,7 +53,9 @@ canonical draws can provide prospective evidence.
 The continuous controller accepts another turn when either the ordinary
 target-bound scheduler is eligible or this target-independent catalogue still
 has work. Free-only authorization and the remote global safety lock remain
-hard gates for both lanes. If the catalogue is exhausted, a later versioned
+hard gates for both lanes. Any NVIDIA request that fails or has uncertain
+delivery pauses target-independent automation as well; it cannot be used to
+bypass the existing manual-recovery requirements. If the catalogue is exhausted, a later versioned
 catalogue extension is required; this version does not silently repeat
 previous definitions.
 
