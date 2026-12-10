@@ -13,7 +13,7 @@ import hashlib
 import json
 import math
 import sys
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -321,7 +321,9 @@ def catalogue_available(payload: dict[str, Any]) -> bool:
     return validate_memory_document(payload)["next_candidate_index"] < TOTAL_CANDIDATES
 
 
-def _evaluate_candidate(rows: list[dict[str, Any]], spec: dict[str, Any]) -> dict[str, Any]:
+def _evaluate_candidate(
+    rows: list[dict[str, Any]], spec: dict[str, Any]
+) -> tuple[dict[str, Any], dict[str, Any]]:
     start = max(MIN_TRAIN_DRAWS, len(rows) - MAX_WALK_FORWARD_DRAWS)
     hits_per_draw = []
     for target_index in range(start, len(rows)):
@@ -352,7 +354,7 @@ def _evaluate_candidate(rows: list[dict[str, Any]], spec: dict[str, Any]) -> dic
         standard_error = 0.0
     training = rows[:start]
     validation = rows[start:]
-    cutoff_date = (date.fromisoformat(rows[-1]["date"]) + __import__("datetime").timedelta(days=1)).isoformat()
+    cutoff_date = (date.fromisoformat(rows[-1]["date"]) + timedelta(days=1)).isoformat()
     cross_validation = engine.evaluate_time_ordered_cv(
         training,
         validation,
