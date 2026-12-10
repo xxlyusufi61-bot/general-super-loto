@@ -790,25 +790,30 @@ def format_offline_research_messages(report, run_url="", branch="general-automat
 
 
 
+def _format_symbolic_parameter(value):
+    if type(value) not in {int, float} or not math.isfinite(float(value)):
+        raise ValueError("Target-independent formula parameter is not finite.")
+    if float(value).is_integer():
+        return str(int(value))
+    return format(float(value), ".12g")
+
+
 def _target_independent_formula_description(candidate):
     family = candidate["family"]
     parameters = candidate["parameters"]
-    scale = parameters["scale"]
-    weight = parameters["distance_weight"]
-    if family == "distance_kernel":
-        return f"SUM 1/({weight}*abs(v-c)+{scale})"
-    if family == "recency_distance_kernel":
-        return f"SUM 1/(({weight}*abs(v-c)+1)*(age+{scale}))"
-    if family == "age_additive_distance_kernel":
-        return f"SUM 1/({weight}*abs(v-c)+age+{scale})"
-    modulus = parameters["modulus"]
-    distance = f"abs((v mod {modulus})-(c mod {modulus}))"
-    if family == "modular_distance_kernel":
+    scale = _format_symbolic_parameter(parameters["scale"])
+    weight = _format_symbolic_parameter(parameters["distance_weight"])
+    if family in {"distance_kernel", "recency_distance_kernel", "age_additive_distance_kernel"}:
+        distance = "abs(v-c)"
+    else:
+        modulus = parameters["modulus"]
+        distance = f"abs((v mod {modulus})-(c mod {modulus}))"
+    if family in {"distance_kernel", "modular_distance_kernel"}:
         return f"SUM 1/({weight}*{distance}+{scale})"
-    if family == "modular_recency_distance_kernel":
-        return f"SUM 1/(({weight}*{distance}+1)*(age+{scale}))"
-    if family == "modular_age_additive_distance_kernel":
-        return f"SUM 1/({weight}*{distance}+age+{scale})"
+    if family in {"recency_distance_kernel", "modular_recency_distance_kernel"}:
+        return f"SUM 1/(({distance}+1)*({weight}*age+{scale}))"
+    if family in {"age_additive_distance_kernel", "modular_age_additive_distance_kernel"}:
+        return f"SUM 1/({distance}+{weight}*age+{scale})"
     raise ValueError("Unknown target-independent symbolic formula family.")
 
 
