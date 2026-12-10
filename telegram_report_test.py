@@ -112,11 +112,11 @@ class TelegramReportTests(unittest.TestCase):
         self.assertNotIn('"predicted_numbers"', messages[0])
         self.assertNotIn('"execution_spec"', messages[0])
 
-    def test_target_independent_report_paginates_full_sixteen_candidate_batches(self):
+    def test_target_independent_report_paginates_maximum_sixty_four_candidate_batch(self):
         report = self._target_independent_report_fixture()
         template = report["candidates"][0]
         candidates = []
-        for index in range(164, 180):
+        for index in range(164, 228):
             candidate = target_independent.candidate_at(index)
             candidate.update({
                 "synthetic_tests": copy.deepcopy(template["synthetic_tests"]),
@@ -134,9 +134,9 @@ class TelegramReportTests(unittest.TestCase):
             candidates.append(candidate)
         report.update({
             "candidate_index_start": 164,
-            "candidate_index_end_exclusive": 180,
-            "candidate_count": 16,
-            "total_candidates_tested": 180,
+            "candidate_index_end_exclusive": 228,
+            "candidate_count": 64,
+            "total_candidates_tested": 228,
             "promising_candidate_count": 0,
             "candidates": candidates,
         })
