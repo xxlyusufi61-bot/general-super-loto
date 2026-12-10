@@ -292,7 +292,7 @@ def validate_tracking_sources(
         if isinstance(entry, dict) and isinstance(entry.get("cycle_id"), str):
             by_cycle.setdefault(entry["cycle_id"], []).append(entry)
 
-    symbolic_candidates = []
+    symbolic_candidates_by_source: dict[tuple[int, str], dict[str, Any]] = {}
     if target_independent_research is not None:
         import general_target_independent_research as target_independent
         try:
@@ -301,7 +301,16 @@ def validate_tracking_sources(
             raise ForwardFormulaTrackingError(
                 "Target-independent source memory failed validation: " + type(exc).__name__
             ) from None
-        symbolic_candidates = target_independent_research["promising_candidates"]
+        for candidate in target_independent_research["promising_candidates"]:
+            source_key = (
+                candidate["catalogue_index"] + 1,
+                _target_independent_source_cycle_id(candidate),
+            )
+            if source_key in symbolic_candidates_by_source:
+                raise ForwardFormulaTrackingError(
+                    "Target-independent candidate source keys are not unique."
+                )
+            symbolic_candidates_by_source[source_key] = candidate
 
     for formula in tracking["entries"]:
         if formula["source"] == "GENERAL/open-research":
@@ -330,16 +339,13 @@ def validate_tracking_sources(
             continue
 
         if formula["source"] == "GENERAL/target-independent-symbolic-discovery":
-            matches = [
-                candidate for candidate in symbolic_candidates
-                if candidate["catalogue_index"] + 1 == formula["source_entry_id"]
-                and _target_independent_source_cycle_id(candidate) == formula["source_cycle_id"]
-            ]
-            if len(matches) != 1:
+            candidate = symbolic_candidates_by_source.get(
+                (formula["source_entry_id"], formula["source_cycle_id"])
+            )
+            if candidate is None:
                 raise ForwardFormulaTrackingError(
                     "Tracked symbolic formula has no unique target-independent candidate source."
                 )
-            candidate = matches[0]
             try:
                 discovered_at = datetime.fromisoformat(
                     candidate["discovered_at_utc"].replace("Z", "+00:00")
@@ -661,11 +667,8 @@ def process_tracking(
     timestamp = (now or datetime.now(timezone.utc)).astimezone(timezone.utc).isoformat()
     memory = research_memory.load_memory(memory_path)
     tracking = copy.deepcopy(validate_tracking_document(memory["forward_formula_tracking"]))
-    validate_tracking_sources(
-        tracking,
-        memory["entries"],
-        memory["target_independent_research"],
-    )
+    # load_memory() already validated source provenance. Revalidate after
+    # registrations below, avoiding a redundant full scan on every cycle.
     validate_tracking_archive_bindings(tracking, rows)
     changed = False
     if tracking["activated_at_utc"] is None:
@@ -679,7 +682,13 @@ def process_tracking(
     # is backlogged. Collect both before appending so the append-only tracker
     # never receives a newer symbolic source ahead of an older current-cycle
     # source.
+    known_formula_ids = {item["formula_id"] for item in tracking["entries"]}
     for candidate in memory["target_independent_research"]["promising_candidates"]:
+        # The memory validator has already bound this frozen candidate's
+        # specification hash to its deterministic catalogue index. Do not
+        # rerun synthetic contracts for candidates already registered.
+        if candidate["specification_sha256"] in known_formula_ids:
+            continue
         pending_formulas.append(
             _new_formula_entry_from_target_independent(
                 candidate,
