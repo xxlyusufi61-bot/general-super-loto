@@ -638,6 +638,18 @@ class OpenResearchIsolationTests(unittest.TestCase):
             "candidates": [candidate],
             "predictive_evidence": False,
             "independent_confirmation": False,
+            "interpretation": (
+                "These are complete frozen symbolic candidates transferred only as prior forward-direction "
+                "research context. The projection includes the most recently generated records, not the "
+                "highest-scoring records; its order is not a ranking. Their walk-forward and CV results reuse "
+                "historical discovery data and are not predictive evidence or independent confirmation. "
+                "Do not promote them or call them successful. Current-target and post-target values were not "
+                "used to generate their definitions."
+            ),
+            "holdout_reuse": (
+                "FORBIDDEN; historical metrics are exploratory feedback only. Any future validation must "
+                "use a strictly later draw after the candidate discovery date."
+            ),
         }]
         messages = research.build_messages(
             target, train, direction="forward", prior_memory=context
@@ -2040,8 +2052,8 @@ class OpenResearchWorkflowRegressionTests(unittest.TestCase):
         finish_success = self._workflow_step(workflow, "Record successful evaluation outcome")
         self.assertIn("steps.frozen_recovery.outputs.recovery_available == 'true'", finish_success)
 
-        pending_check = self._workflow_step(workflow, "Detect pending sealed claim before offline discovery")
-        self.assertIn("general_sealed_evaluation.py pending-claim", pending_check)
+        pending_check = self._workflow_step(workflow, "Detect pending sealed claim before any offline research")
+        self.assertIn("general_sealed_evaluation.py pending-claim-state", pending_check)
         offline_step = self._workflow_step(workflow, "Run bounded offline hypothesis discovery and evaluation")
         self.assertIn("steps.pending_claim_check.outputs.pending_claim != 'true'", offline_step)
         claim_step = self._workflow_step(workflow, "Create the frozen sealed evaluation claim")
