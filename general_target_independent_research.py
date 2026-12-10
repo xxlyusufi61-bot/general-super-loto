@@ -61,7 +61,7 @@ def _var(name: str) -> dict[str, Any]:
     return {"op": "var", "name": name}
 
 
-def _const(value: int) -> dict[str, Any]:
+def _const(value: int | float) -> dict[str, Any]:
     return {"op": "const", "value": value}
 
 
@@ -555,6 +555,14 @@ def run_cycle(
     # Candidate generation receives only integer indices. The archive rows are
     # not passed to, or inspected by, the symbolic catalogue generator.
     batch = [candidate_at(index) for index in range(start_index, end_index)]
+    # Bind the candidate's provenance digest only to the pre-target
+    # discovery input. The full-archive digest includes the isolated target
+    # numbers and must never be copied into a candidate sent to later model
+    # context, even as a hash (which could be brute-forced from a known prefix).
+    discovery_archive_sha256 = _sha(_canonical([
+        {"date": row["date"], "numbers": row["numbers"]}
+        for row in research_rows
+    ]))
     results = []
     batch_created_at_utc = datetime.now(timezone.utc).isoformat()
     for candidate in batch:
@@ -566,7 +574,7 @@ def run_cycle(
         candidate_result = {
             **candidate,
             "discovery_target_date": isolated_target_date,
-            "discovery_archive_sha256": archive["archive_sha256"],
+            "discovery_archive_sha256": discovery_archive_sha256,
             "discovery_window_start_date": research_rows[0]["date"],
             "discovery_window_end_date": research_rows[-1]["date"],
             "discovery_window_draw_count": len(research_rows),
