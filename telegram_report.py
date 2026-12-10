@@ -1010,7 +1010,7 @@ def format_forward_formula_tracking_messages(
     if report["notification_recommended"] is not True:
         raise ValueError("Forward formula-tracking report has no new result to notify.")
     expected_summary_keys = {
-        "formula_id", "source_entry_id", "discovery_target_date",
+        "formula_id", "source", "source_entry_id", "discovery_target_date",
         "evaluation_count", "newly_registered_this_run",
         "new_evaluations_this_run", "first_evaluated_date", "last_evaluated_date",
         "mean_hits_out_of_6", "uniform_random_expected_hits_out_of_6",
@@ -1028,6 +1028,11 @@ def format_forward_formula_tracking_messages(
         if formula_id in seen_ids:
             raise ValueError("Forward formula identifiers must be unique.")
         seen_ids.add(formula_id)
+        if item["source"] not in {
+            "GENERAL/open-research",
+            "GENERAL/target-independent-symbolic-discovery",
+        }:
+            raise ValueError("Forward formula source provenance is invalid.")
         if type(item["source_entry_id"]) is not int or item["source_entry_id"] < 1:
             raise ValueError("Forward formula source identifier is invalid.")
         discovery_day = canonical_day(item["discovery_target_date"], "formula discovery date")
@@ -1104,6 +1109,7 @@ def format_forward_formula_tracking_messages(
         for item in chunk:
             lines.append("")
             lines.append("Formül kimliği: " + item["formula_id"][:12])
+            lines.append("Kaynak: " + item["source"])
             lines.append("Keşif hedefi: " + item["discovery_target_date"])
             if item["evaluation_count"] == 0:
                 lines.append("İleriye dönük test henüz yok; sonraki uygun çekiliş bekleniyor.")
