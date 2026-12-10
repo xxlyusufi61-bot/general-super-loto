@@ -707,6 +707,15 @@ class TargetIndependentWorkflowIntegrationTests(unittest.TestCase):
         guard = self.step_block(
             "Recheck global NVIDIA safety lock before target-independent offline research"
         )
+        tracker = self.step_block(
+            "Evaluate prior GENERAL formulas on later chronological draws and register this cycle's formula"
+        )
+        persist_tracker = self.step_block(
+            "Persist forward formula tracking when no research attempt was reserved"
+        )
+        tracker_failure_notice = self.step_block(
+            "Notify Telegram after forward formula tracking failure without a reserved research attempt"
+        )
         runner = self.step_block("Run target-independent continuous symbolic exploration")
 
         self.assertIn("/tmp/general_nvidia_api_attempted_", provider_gate)
@@ -719,6 +728,15 @@ class TargetIndependentWorkflowIntegrationTests(unittest.TestCase):
         self.assertIn("steps.status.outputs.authorized == 'true'", guard)
         self.assertIn("steps.status.outputs.lock_clear == 'true'", guard)
         self.assertIn("env.GENERAL_NVIDIA_GUARD_PASSED == '1'", guard)
+        self.assertIn("steps.target_independent_provider_gate.outputs.provider_research_allowed == 'true'", tracker)
+        self.assertIn("steps.target_independent_guard.outcome == 'success'", tracker)
+        self.assertIn("steps.pending_claim_check.outputs.pending_claim != 'true'", tracker)
+        self.assertIn("steps.active_ready.outputs.active_available != 'true'", tracker)
+        self.assertIn("steps.attempt_reservation.outputs.attempt_id == ''", tracker)
+        self.assertNotIn("steps.active_ready.outputs.active_available == 'true' && steps.research_memory.outcome == 'success' }}", tracker)
+        self.assertNotIn("steps.active_ready.outputs.active_available == 'true'", persist_tracker)
+        self.assertIn("steps.forward_formula_tracking.outcome == 'failure'", tracker_failure_notice)
+        self.assertIn("steps.attempt_reservation.outputs.attempt_id == ''", tracker_failure_notice)
         self.assertIn("steps.target_independent_provider_gate.outputs.provider_research_allowed == 'true'", runner)
         self.assertIn("steps.target_independent_guard.outcome == 'success'", runner)
         self.assertIn("steps.finish_failed.outcome == 'skipped'", runner)
@@ -766,6 +784,8 @@ class TargetIndependentWorkflowIntegrationTests(unittest.TestCase):
             self.workflow.index("      - name: Detect pending sealed claim before any offline research"),
             self.workflow.index("      - name: Verify no NVIDIA request failed or had uncertain delivery before offline research"),
             self.workflow.index("      - name: Recheck global NVIDIA safety lock before target-independent offline research"),
+            self.workflow.index("      - name: Evaluate prior GENERAL formulas on later chronological draws and register this cycle's formula"),
+            self.workflow.index("      - name: Persist forward formula tracking when no research attempt was reserved"),
             self.workflow.index("      - name: Run target-independent continuous symbolic exploration"),
             self.workflow.index("      - name: Persist target-independent research learning"),
             self.workflow.index("      - name: Send target-independent formula and test summary to Telegram"),
