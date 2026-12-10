@@ -2,7 +2,7 @@ import json
 import random
 import tempfile
 import unittest
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 import general_research_memory as research_memory
@@ -72,6 +72,66 @@ class TargetIndependentResearchTests(unittest.TestCase):
             candidate = research.candidate_at(index)
             self.assertNotIn("modulus", candidate["parameters"])
             walk(candidate["execution_spec"])
+
+    def test_candidate_provenance_requires_exact_scope_window_and_post_target_utc_time(self):
+        rows = synthetic_archive(80)
+        pre_target_rows = rows[:-1]
+        discovery_target = rows[-1]["date"]
+        candidate = research.candidate_at(0)
+        metrics, cv_metrics = research._evaluate_candidate(
+            pre_target_rows,
+            candidate["execution_spec"],
+        )
+        candidate.update({
+            "synthetic_tests": {
+                "status": "PASS",
+                "synthetic_cases": 3,
+                "ranked_values_checked": 60,
+            },
+            "walk_forward": metrics,
+            "time_ordered_cross_validation": cv_metrics,
+            "discovery_target_date": discovery_target,
+            "discovery_archive_sha256": research._sha(
+                research._canonical(pre_target_rows)
+            ),
+            "discovery_window_start_date": pre_target_rows[0]["date"],
+            "discovery_window_end_date": pre_target_rows[-1]["date"],
+            "discovery_window_draw_count": len(pre_target_rows),
+            "discovered_at_utc": datetime.combine(
+                date.fromisoformat(discovery_target),
+                datetime.min.time(),
+                tzinfo=timezone.utc,
+            ).isoformat(),
+        })
+        research._validate_candidate_record(candidate)
+
+        predating_time = json.loads(json.dumps(candidate))
+        predating_time["discovered_at_utc"] = datetime.combine(
+            date.fromisoformat(discovery_target) - timedelta(days=1),
+            datetime.min.time(),
+            tzinfo=timezone.utc,
+        ).isoformat()
+        with self.assertRaisesRegex(
+            research.TargetIndependentResearchError,
+            "must be UTC and not predate",
+        ):
+            research._validate_candidate_record(predating_time)
+
+        wrong_metric_window = json.loads(json.dumps(candidate))
+        wrong_metric_window["discovery_window_draw_count"] = 50
+        with self.assertRaisesRegex(
+            research.TargetIndependentResearchError,
+            "does not match its exact discovery window",
+        ):
+            research._validate_candidate_record(wrong_metric_window)
+
+        wrong_scope_start = json.loads(json.dumps(candidate))
+        wrong_scope_start["discovery_window_start_date"] = "2020-08-01"
+        with self.assertRaisesRegex(
+            research.TargetIndependentResearchError,
+            "provenance is inconsistent",
+        ):
+            research._validate_candidate_record(wrong_scope_start)
 
     def test_candidate_specs_pass_execution_and_synthetic_contract_validation(self):
         indices = (
