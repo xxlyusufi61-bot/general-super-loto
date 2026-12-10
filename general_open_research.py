@@ -491,6 +491,11 @@ def build_messages(
                 raise ValueError("Target-independent context has invalid forward target chronology.") from None
             if (
                 direction != "forward"
+                or context_target.isoformat() != item.get("for_target_date")
+                or (
+                    package_start is not None
+                    and package_start.isoformat() != item.get("package_start_date")
+                )
                 or item.get("candidate_transfer_mode") != "RECENT_GENERATION_ORDER"
                 or not valid_records
                 or len(candidate_ids) != len(set(candidate_ids))
