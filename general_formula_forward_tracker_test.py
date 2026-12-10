@@ -500,6 +500,70 @@ class ForwardFormulaTrackingTests(unittest.TestCase):
             self.assertEqual(evaluation["reference_draw_count"], 2)
             self.assertGreater(evaluation["target_date"], updated_formula["discovery_target_date"])
 
+    def test_mixed_source_registrations_are_appended_in_discovery_date_order(self):
+        tracking_doc = tracker.empty_tracking_document()
+        pending = [
+            {
+                "formula_id": "b" * 64,
+                "source": "GENERAL/target-independent-symbolic-discovery",
+                "source_entry_id": 21,
+                "discovery_target_date": "2026-12-08",
+            },
+            {
+                "formula_id": "a" * 64,
+                "source": "GENERAL/open-research",
+                "source_entry_id": 9,
+                "discovery_target_date": "2026-12-06",
+            },
+        ]
+        registrations, skipped, new_ids = (
+            tracker._register_pending_formulas_in_discovery_order(
+                tracking_doc,
+                pending,
+            )
+        )
+        self.assertEqual(registrations, 2)
+        self.assertEqual(skipped, 0)
+        self.assertEqual(new_ids, {"a" * 64, "b" * 64})
+        self.assertEqual(
+            [item["discovery_target_date"] for item in tracking_doc["entries"]],
+            ["2026-12-06", "2026-12-08"],
+        )
+
+    def test_mixed_source_registration_skips_only_items_behind_append_watermark(self):
+        tracking_doc = tracker.empty_tracking_document()
+        tracking_doc["entries"] = [{
+            "formula_id": "c" * 64,
+            "discovery_target_date": "2026-12-07",
+        }]
+        pending = [
+            {
+                "formula_id": "a" * 64,
+                "source": "GENERAL/open-research",
+                "source_entry_id": 8,
+                "discovery_target_date": "2026-12-06",
+            },
+            {
+                "formula_id": "b" * 64,
+                "source": "GENERAL/target-independent-symbolic-discovery",
+                "source_entry_id": 22,
+                "discovery_target_date": "2026-12-08",
+            },
+        ]
+        registrations, skipped, new_ids = (
+            tracker._register_pending_formulas_in_discovery_order(
+                tracking_doc,
+                pending,
+            )
+        )
+        self.assertEqual(registrations, 1)
+        self.assertEqual(skipped, 1)
+        self.assertEqual(new_ids, {"b" * 64})
+        self.assertEqual(
+            [item["discovery_target_date"] for item in tracking_doc["entries"]],
+            ["2026-12-07", "2026-12-08"],
+        )
+
     def test_pinned_source_archive_registers_against_latest_canonical_archive_without_backfill(self):
         canonical_rows = synthetic_rows(80)
         pinned_source_rows = canonical_rows[:70]
