@@ -481,7 +481,6 @@ def _formula_summary(
     mean_hits = round(statistics.fmean(hits), 6) if hits else None
     return {
         "formula_id": formula["formula_id"],
-        "source": formula["source"],
         "source_entry_id": formula["source_entry_id"],
         "discovery_target_date": formula["discovery_target_date"],
         "evaluation_count": len(evaluations),
