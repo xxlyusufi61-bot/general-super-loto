@@ -454,6 +454,9 @@ def build_messages(
                 item.get("candidate_transfer_mode") != "FULL_VALIDATED_RECORDS"
                 or not candidate_records_valid
                 or len(candidate_ids) != len(set(candidate_ids))
+                or candidate_indices != sorted(set(candidate_indices))
+                or item.get("prior_target_date") != candidates[-1].get("discovery_target_date")
+                or item.get("prior_recorded_at_utc") != candidates[-1].get("discovered_at_utc")
                 or type(item.get("candidates_in_memory")) is not int
                 or type(item.get("candidates_in_context")) is not int
                 or item["candidates_in_memory"] != len(candidates)
@@ -466,8 +469,17 @@ def build_messages(
                 )
         elif item.get("source") == "GENERAL/target-independent-symbolic-discovery":
             import general_target_independent_research as target_independent
+            context_keys = {
+                "context_schema_version", "prior_target_date", "prior_recorded_at_utc",
+                "for_target_date", "package_start_date", "source", "direction",
+                "status", "candidate_selection", "candidate_transfer_mode",
+                "candidates_in_memory", "candidates_in_context",
+                "candidate_context_truncated", "candidates", "predictive_evidence",
+                "independent_confirmation", "interpretation", "holdout_reuse",
+            }
             candidates = item.get("candidates")
             candidate_ids = []
+            candidate_indices = []
             valid_records = isinstance(candidates, list) and bool(candidates)
             if valid_records:
                 for candidate in candidates:
@@ -481,6 +493,7 @@ def build_messages(
                         valid_records = False
                         break
                     candidate_ids.append(candidate_id)
+                    candidate_indices.append(candidate["catalogue_index"])
             try:
                 context_target = date.fromisoformat(item["for_target_date"])
                 package_start = (
@@ -490,7 +503,11 @@ def build_messages(
             except (KeyError, TypeError, ValueError):
                 raise ValueError("Target-independent context has invalid forward target chronology.") from None
             if (
-                direction != "forward"
+                set(item) != context_keys
+                or item.get("context_schema_version") != 1
+                or item.get("source") != "GENERAL/target-independent-symbolic-discovery"
+                or item.get("direction") != "forward"
+                or item.get("status") != "EXPLORATORY_ONLY"
                 or context_target.isoformat() != item.get("for_target_date")
                 or context_target.isoformat() != target
                 or (
