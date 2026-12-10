@@ -716,6 +716,8 @@ class TargetIndependentWorkflowIntegrationTests(unittest.TestCase):
         self.assertIn("provider_research_allowed=false", provider_gate)
         self.assertIn("needs.archive-refresh.result == 'success'", pending_claim)
         self.assertNotIn("steps.active_ready.outputs.active_available", pending_claim)
+        self.assertIn("general_sealed_evaluation.py pending-claim-state", pending_claim)
+        self.assertNotIn("--archive", pending_claim)
         self.assertIn("steps.status.outputs.authorized == 'true'", guard)
         self.assertIn("steps.status.outputs.lock_clear == 'true'", guard)
         self.assertIn("env.GENERAL_NVIDIA_GUARD_PASSED == '1'", guard)
