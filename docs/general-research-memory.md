@@ -23,21 +23,24 @@ separate from the sealed directional entries, offline development ledger, and
 prospective forward-formula tracker. It stores no archive rows, draw-number
 sets, predicted-number sets, candidate rankings, or per-draw hit details.
 
-Catalogue v2 interleaves six fixed symbolic formula families across 100,000
-scale values, 100,000 distance-weight values, and 59 modular values
-(1,800,000,000,000 definitions). Candidate definitions are generated from the
-catalogue index alone; archive rows are used only after candidate generation
-for historical scoring. The newest canonical draw is isolated and excluded
-from both walk-forward and CV scoring.
+Catalogue v3 interleaves six fixed symbolic formula families across
+100,000,000,000,000 distinct high-resolution values for each of two bounded
+parameters (both remain within the DSL literal range 1..100,000), and 59
+modular values, for 1,800,000,000,000,000,000,000,000,000,000 definitions.
+Candidate definitions are generated from the catalogue index alone; archive
+rows are used only after candidate generation for historical scoring. The
+newest canonical draw is isolated and excluded from both walk-forward and CV
+scoring.
 
 Historical aggregates are exploratory and are reused across candidates; they
 are not fresh sealed HOLDOUTs, independent confirmation, or predictive proof.
 Every stored candidate explicitly carries `predictive_evidence=false` and
 `independent_confirmation=false`. No automatic selection, Method Registry
-promotion, or future-formula registration occurs in this namespace. Its
-finite catalogue does not imply that a successful formula will be found; if
-exhausted, it stops rather than repeating candidates and needs a reviewed,
-versioned extension.
+promotion, or future-formula registration occurs in this namespace. Its finite
+catalogue has no configured time or iteration ceiling, but theoretical
+exhaustion fails closed rather than repeating candidates and requires a
+reviewed, versioned extension. The search space does not guarantee that a
+successful formula will be found.
 
 ## Direction separation
 
