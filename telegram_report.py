@@ -954,7 +954,8 @@ def format_forward_formula_tracking_messages(
     required = {
         "schema_version", "purpose", "status", "active_target_date",
         "activation_target_date", "updated", "registered_formula_count",
-        "tracked_formula_count", "new_forward_draw_evaluations",
+        "skipped_out_of_order_candidate_count", "tracked_formula_count",
+        "new_forward_draw_evaluations",
         "reverse_formulas_tracked", "formula_summaries",
         "notification_recommended", "target_numbers_stored",
         "predicted_numbers_stored", "target_values_sent_to_model",
@@ -995,8 +996,8 @@ def format_forward_formula_tracking_messages(
     if activation_target > active_target:
         raise ValueError("Forward formula-tracking activation is after the active target.")
     for field in (
-        "registered_formula_count", "tracked_formula_count",
-        "new_forward_draw_evaluations",
+        "registered_formula_count", "skipped_out_of_order_candidate_count",
+        "tracked_formula_count", "new_forward_draw_evaluations",
     ):
         if type(report[field]) is not int or report[field] < 0:
             raise ValueError(field + " is invalid.")
@@ -1103,6 +1104,7 @@ def format_forward_formula_tracking_messages(
             "📊 GENERAL: " + title,
             "Hedef tarihi: " + report["active_target_date"],
             "Yeni formül kaydı: " + str(report["registered_formula_count"]),
+            "Sıra dışı gecikmiş aday (eklenmedi): " + str(report["skipped_out_of_order_candidate_count"]),
             "Yeni ileriye dönük test: " + str(report["new_forward_draw_evaluations"]),
             "Takipteki formül: " + str(report["tracked_formula_count"]),
         ]
