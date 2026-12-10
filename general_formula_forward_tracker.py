@@ -536,8 +536,13 @@ def process_tracking(
         changed = True
 
     registrations = 0
+    skipped_out_of_order_candidate_count = 0
     newly_registered_ids: set[str] = set()
     known_ids = {item["formula_id"] for item in tracking["entries"]}
+    tracking_watermark = max(
+        (item["discovery_target_date"] for item in tracking["entries"]),
+        default="0000-00-00",
+    )
     # Promising target-independent candidates are frozen and registered before
     # scoring the current archive target. Their discovery target is strictly
     # earlier than any eligible prospective evaluation, so no historical row
@@ -548,6 +553,13 @@ def process_tracking(
             registered_at_utc=timestamp,
         )
         if formula["formula_id"] in known_ids:
+            continue
+        if formula["discovery_target_date"] < tracking_watermark:
+            # A late recovery must never insert an older source behind an
+            # already-advanced append-only tracker. Such a candidate remains
+            # available to the forward research memory context, but it is not
+            # backfilled or presented as prospectively tracked.
+            skipped_out_of_order_candidate_count += 1
             continue
         if len(tracking["entries"]) >= MAX_FORMULAS:
             raise ForwardFormulaTrackingError("Forward formula tracker reached its explicit storage safety limit.")
@@ -661,6 +673,7 @@ def process_tracking(
         "active_target_date": current_target,
         "activation_target_date": tracking["activation_target_date"],
         "registered_formula_count": registrations,
+        "skipped_out_of_order_candidate_count": skipped_out_of_order_candidate_count,
         "tracked_formula_count": len(tracking["entries"]),
         "new_forward_draw_evaluations": evaluated_count,
         "reverse_formulas_tracked": 0,
