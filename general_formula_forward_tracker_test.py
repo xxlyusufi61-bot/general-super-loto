@@ -226,6 +226,12 @@ class ForwardFormulaTrackingTests(unittest.TestCase):
                 "end_index": 1,
                 "candidate_count": 1,
                 "archive_sha256": "a" * 64,
+                "discovery_archive_sha256": candidate["discovery_archive_sha256"],
+                "discovery_window_draw_count": len(rows) - 2,
+                "family_test_counts": {
+                    family: 1 if family == candidate["family"] else 0
+                    for family in target_independent.FAMILIES
+                },
                 "history_start_date": rows[0]["date"],
                 "history_end_date": history_end,
                 "test_start_date": rows[-32]["date"],
