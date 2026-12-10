@@ -798,37 +798,6 @@ def process_tracking(
             changed = True
         formula["content_sha256"] = _formula_hash(formula)
 
-    # Register only a forward entry created by this exact run. Existing memory
-    # is not backfilled: old target-bound formulas start tracking only when
-    # explicitly rediscovered as a new current-cycle entry.
-    cycle_id = hashlib.sha256(
-        (run_id + "|" + run_attempt + "|" + source_target + "|" + source_archive["archive_sha256"] + "|forward").encode("utf-8")
-    ).hexdigest()
-    for memory_entry in memory["entries"]:
-        if memory_entry["cycle_id"] != cycle_id:
-            continue
-        if (
-            memory_entry["direction"] != "forward"
-            or memory_entry["target_date"] != source_target
-            or memory_entry["archive_sha256"] != source_archive["archive_sha256"]
-            or memory_entry["execution_spec_status"] != "VALIDATED_SPECS"
-            or memory_entry["proposal_status"] != "VALID_PROPOSALS"
-            or not isinstance(memory_entry["execution_spec"], dict)
-        ):
-            continue
-        candidate = _new_formula_entry(
-            memory_entry,
-            registered_at_utc=timestamp,
-            registered_target_date=current_target,
-        )
-        if candidate["formula_id"] in known_ids:
-            continue
-        tracking["entries"].append(candidate)
-        known_ids.add(candidate["formula_id"])
-        registrations += 1
-        newly_registered_ids.add(candidate["formula_id"])
-        changed = True
-
     validate_tracking_document(tracking)
     validate_tracking_sources(tracking, memory["entries"], memory["target_independent_research"])
     validate_tracking_archive_bindings(tracking, rows)
