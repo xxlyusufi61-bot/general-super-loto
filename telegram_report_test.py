@@ -518,6 +518,8 @@ class TelegramReportTests(unittest.TestCase):
             ("offline", "cancelled"),
             ("forward-tracking", "failure"),
             ("forward-tracking", "cancelled"),
+            ("target-independent", "failure"),
+            ("target-independent", "cancelled"),
         )
         for kind, status in invalid_combinations:
             with self.subTest(kind=kind, status=status):
@@ -539,7 +541,7 @@ class TelegramReportTests(unittest.TestCase):
                             telegram_report.main()
                     self.assertEqual(raised.exception.code, 2)
                     self.assertIn(
-                        "--non-blocking-delivery is only valid for successful offline, chronological, or forward-tracking reports.",
+                        "--non-blocking-delivery is only valid for successful offline, chronological, forward-tracking, or target-independent reports.",
                         stderr.getvalue(),
                     )
                     send.assert_not_called()
