@@ -28,6 +28,8 @@ import general_autonomous_research as autonomous
 import general_automation_state_writer as state_writer
 import general_nvidia_guard as nvidia
 import general_target_queue as target_queue
+import general_research_memory as research_memory
+import general_target_independent_research as target_independent_research
 
 REPOSITORY = "xxlyusufi61-bot/general-super-loto"
 WORKFLOW_FILE = "general-autonomous-research.yml"
@@ -363,6 +365,19 @@ def _safe_status_code(value: Any, fallback: str) -> str:
     return rendered[:80] or fallback
 
 
+def _target_independent_catalogue_available(memory_path: str | Path) -> bool:
+    """Fail closed when the target-independent catalogue state cannot be validated."""
+    try:
+        memory = research_memory.load_memory(memory_path)
+        namespace = memory.get("target_independent_research")
+        return target_independent_research.catalogue_available(namespace)
+    except Exception as exc:
+        raise ContinuousResearchError(
+            "Target-independent research memory could not be validated: "
+            + type(exc).__name__
+        ) from None
+
+
 def _read_only_next_cycle_probe(
     *,
     repository: str,
@@ -391,12 +406,6 @@ def _read_only_next_cycle_probe(
             encoding="utf-8",
         )
 
-        authorization = autonomous.authorization_status(state)
-        if not authorization["authorized"]:
-            return False, "AUTONOMOUS_AUTHORIZATION_INACTIVE"
-        if lock_state.get("locked") is not False:
-            return False, "GLOBAL_NVIDIA_LOCK_ACTIVE"
-
         attempts = state["attempts"]
         last_attempt = attempts[-1] if attempts else None
         last_event = None
@@ -415,6 +424,28 @@ def _read_only_next_cycle_probe(
                 "RESEARCH_CAPTURED_UNEVALUATED",
             }:
                 return False, "LAST_ATTEMPT_NOT_TERMINAL"
+
+        # Target-independent symbolic work is strictly offline. It may keep
+        # progressing when there is no eligible FIFO target, authorization is
+        # inactive, the NVIDIA lock is set, or the provider budget is exhausted.
+        # It never clears a lock, reserves provider requests, or changes a target.
+        independent_available = _target_independent_catalogue_available(
+            root / "general_research_memory.json"
+        )
+        if not independent_available:
+            independent_reason = "TARGET_INDEPENDENT_CATALOGUE_EXHAUSTED"
+        else:
+            independent_reason = "TARGET_INDEPENDENT_RESEARCH_AVAILABLE"
+
+        authorization = autonomous.authorization_status(state)
+        if not authorization["authorized"]:
+            return (True, independent_reason) if independent_available else (
+                False, "AUTONOMOUS_AUTHORIZATION_INACTIVE"
+            )
+        if lock_state.get("locked") is not False:
+            return (True, independent_reason) if independent_available else (
+                False, "GLOBAL_NVIDIA_LOCK_ACTIVE"
+            )
 
         # The existing scheduler is the authority for retries, manual-unlock
         # rules, the per-target failed-attempt ceiling, frozen-claim recovery,
@@ -436,7 +467,9 @@ def _read_only_next_cycle_probe(
             os.chdir(original_cwd)
 
         if plan.get("eligible") is not True:
-            return False, _safe_status_code(plan.get("status"), "NEXT_CYCLE_NOT_ELIGIBLE")
+            return (True, independent_reason) if independent_available else (
+                False, _safe_status_code(plan.get("status"), "NEXT_CYCLE_NOT_ELIGIBLE")
+            )
 
         # A persisted CLAIMED sealed interval already has its exact candidates,
         # archive snapshot, and holdout dates. The next run can finish this
@@ -456,7 +489,9 @@ def _read_only_next_cycle_probe(
             retry_mode=plan.get("retryable") is True,
         )
         if not capacity:
-            return False, capacity_reason
+            return (True, independent_reason) if independent_available else (
+                False, capacity_reason
+            )
         return True, "NEXT_CYCLE_ELIGIBLE"
 
 
