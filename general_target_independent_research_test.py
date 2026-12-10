@@ -29,23 +29,27 @@ class TargetIndependentResearchTests(unittest.TestCase):
         self.assertEqual(first, same)
         self.assertEqual(first, changed)
         self.assertEqual(first["family"], "distance_kernel")
-        self.assertEqual(research.candidate_at(research.FAMILY_BLOCK)["family"], "recency_distance_kernel")
-        self.assertEqual(research.candidate_at(2 * research.FAMILY_BLOCK)["family"], "age_additive_distance_kernel")
-        self.assertEqual(research.candidate_at(3 * research.FAMILY_BLOCK)["family"], "modular_distance_kernel")
+        self.assertEqual(research.candidate_at(1)["family"], "recency_distance_kernel")
+        self.assertEqual(research.candidate_at(2)["family"], "age_additive_distance_kernel")
+        self.assertEqual(research.candidate_at(3)["family"], "modular_distance_kernel")
         self.assertEqual(
-            research.candidate_at(3 * research.FAMILY_BLOCK + research.MODULAR_BLOCK)["family"],
+            research.candidate_at(3 + len(research.MODULI))["family"],
             "modular_recency_distance_kernel",
         )
         self.assertEqual(
-            research.candidate_at(3 * research.FAMILY_BLOCK + 2 * research.MODULAR_BLOCK)["family"],
+            research.candidate_at(3 + 2 * len(research.MODULI))["family"],
             "modular_age_additive_distance_kernel",
+        )
+        self.assertEqual(
+            research.candidate_at(research.CATALOGUE_PER_SCALE)["parameters"]["scale"],
+            2,
         )
         self.assertEqual(
             len({
                 research.candidate_at(index)["specification_sha256"]
-                for index in (0, 1, 100000, 200000, 300000, 300001, 300000 + research.MODULAR_BLOCK)
+                for index in (0, 1, 2, 3, 4, 62, 121, 180)
             }),
-            7,
+            8,
         )
 
     def test_candidate_specs_pass_execution_and_synthetic_contract_validation(self):
