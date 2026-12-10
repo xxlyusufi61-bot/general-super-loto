@@ -2086,7 +2086,15 @@ def _target_independent_context_item(
             continue
         if package_start_date is not None and candidate["discovery_target_date"] >= package_start_date:
             continue
-        if _validate_timestamp(candidate["discovered_at_utc"]) >= now:
+        discovered_at = _validate_timestamp(candidate["discovered_at_utc"])
+        if (
+            discovered_at >= now
+            or discovered_at.date() >= target_date
+            or (
+                package_start_date is not None
+                and discovered_at.date().isoformat() >= package_start_date
+            )
+        ):
             continue
         eligible.append(candidate)
     if not eligible:
