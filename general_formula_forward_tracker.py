@@ -608,9 +608,20 @@ def process_tracking(
     evaluated_count = 0
     new_evaluations_by_formula: dict[str, int] = {}
     for formula in tracking["entries"]:
-        last_evaluated = (
-            formula["evaluations"][-1]["target_date"]
-            if formula["evaluations"] else formula["discovery_target_date"]
+        # Historical rows already present when a formula is registered are
+        # never a prospective test, even when they are later than its original
+        # discovery target. The UTC registration date is a conservative
+        # activation boundary; same-day draws are deliberately excluded.
+        try:
+            registration_date = date.fromisoformat(formula["registered_at_utc"][:10])
+        except (TypeError, ValueError):
+            raise ForwardFormulaTrackingError(
+                "Tracked formula registration date is not canonical."
+            ) from None
+        last_evaluated = max(
+            formula["evaluations"][-1]["target_date"] if formula["evaluations"]
+            else formula["discovery_target_date"],
+            registration_date.isoformat(),
         )
         for index, target in enumerate(rows):
             if target["date"] <= last_evaluated:
