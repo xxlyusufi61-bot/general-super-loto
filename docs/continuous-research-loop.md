@@ -23,11 +23,12 @@ or a newly admitted draw. It runs locally and makes no NVIDIA/provider request.
 
 The candidate generator receives only a monotonically advancing catalogue
 index. It does not receive archive rows, drawn values, target values, or
-model-generated target context. The current catalogue v3 interleaves six formula families across
-100,000,000,000,000 distinct bounded high-resolution values for each of two
-parameters (within the DSL's 1..100,000 literal range), together with 59
-modular values. This yields 1,800,000,000,000,000,000,000,000,000,000
-deterministic candidate definitions. Each turn tests a bounded batch of 16
+model-generated target context. The current catalogue v4 interleaves three
+non-modular formula families across 100,000,000,000,000 distinct bounded
+high-resolution values for each of two parameters (within the DSL's 1..100,000
+literal range). This yields 30,000,000,000,000,000,000,000,000,000
+deterministic candidate definitions. Modular projections are excluded so that
+no residue convention or MOD5→T definition is selected. Each turn tests a bounded batch of 16
 candidates by default. The safe declarative DSL and synthetic contract tests
 validate each definition before scoring. The parameter grid is versioned and
 does not use archive values to generate or alter candidate definitions.
