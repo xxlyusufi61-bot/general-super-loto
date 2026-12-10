@@ -300,7 +300,7 @@ def validate_memory_document(payload: Any) -> dict[str, Any]:
             or last["predictive_evidence"] is not False
         ):
             raise TargetIndependentResearchError("Target-independent batch receipt failed its invariants.")
-        for field in ("history_start_date", "history_end_date", "test_start_date", "test_end_date"):
+        for field in ("history_start_date", "history_end_date", "test_start_date", "test_end_date", "isolated_target_date"):
             try:
                 day = date.fromisoformat(last[field])
             except (TypeError, ValueError):
@@ -539,7 +539,6 @@ def run_cycle(
         "candidate_generation_used_archive_values": False,
         "target_values_exposed_to_candidate_generation": False,
         "target_or_future_rows_used_for_candidate_generation": False,
-        "isolated_target_date": isolated_target_date,
         "active_target_excluded_from_scoring": True,
         "active_target_numbers_used_for_scoring": False,
         "active_target_numbers_exposed_to_candidate_generation": False,
