@@ -35,8 +35,12 @@ scoring.
 Historical aggregates are exploratory and are reused across candidates; they
 are not fresh sealed HOLDOUTs, independent confirmation, or predictive proof.
 Every stored candidate explicitly carries `predictive_evidence=false` and
-`independent_confirmation=false`. No automatic selection, Method Registry
-promotion, or future-formula registration occurs in this namespace. Its finite
+`independent_confirmation=false`. No automatic selection or Method Registry promotion occurs in this namespace.
+Promising candidates are transferred, only to a later forward-direction prompt,
+as untrusted historical research context in recent catalogue order. They are
+not registered directly with the forward tracker; a later target-specific
+research pass must re-derive an executable proposal before the existing
+prospective tracker can evaluate it on strictly later draws. Their finite
 catalogue has no configured time or iteration ceiling, but theoretical
 exhaustion fails closed rather than repeating candidates and requires a
 reviewed, versioned extension. The search space does not guarantee that a
