@@ -905,9 +905,8 @@ def format_target_independent_research_messages(
     if (
         type(report.get("test_draw_count")) is not int
         or not 1 <= report["test_draw_count"] <= 30
-        or report["test_draw_count"] != (report["candidate_index_end_exclusive"] -
-                                        report["candidate_index_start"] if False else report["test_draw_count"])
-        or not SHA_RE.fullmatch(report["archive_sha256"])
+        or not isinstance(report.get("archive_sha256"), str)
+        or not re.fullmatch(r"[0-9a-f]{64}", report["archive_sha256"])
     ):
         raise ValueError("Target-independent report has invalid test-window metadata or archive digest.")
     if (
