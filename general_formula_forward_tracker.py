@@ -127,7 +127,7 @@ def _validate_formula_entry(value: Any, expected_index: int | None = None) -> di
         "execution_spec", "execution_spec_sha256", "registered_at_utc",
         "evaluations", "content_sha256",
     }
-    if not isinstance(value, dict) or set(value) != keys:
+    if not isinstance(value, dict) or set(value) not in (keys, keys | {"registered_target_date"}):
         raise ForwardFormulaTrackingError("Tracked formula entry schema is invalid.")
     if not isinstance(value["formula_id"], str) or not HEX64.fullmatch(value["formula_id"]):
         raise ForwardFormulaTrackingError("Tracked formula ID is invalid.")
@@ -166,6 +166,12 @@ def _validate_formula_entry(value: Any, expected_index: int | None = None) -> di
         raise ForwardFormulaTrackingError("Formula registration date is not canonical.") from None
     if registration_day.isoformat() != value["registered_at_utc"][:10] or registration_day < date.fromisoformat(discovery_date):
         raise ForwardFormulaTrackingError("Formula registration chronology predates its discovery target.")
+    registered_target = (
+        _day(value["registered_target_date"], "Formula registration target date")
+        if "registered_target_date" in value else None
+    )
+    if registered_target is not None and registered_target < discovery_date:
+        raise ForwardFormulaTrackingError("Formula registration target predates discovery.")
     evaluations = value["evaluations"]
     if not isinstance(evaluations, list) or len(evaluations) > MAX_EVALUATIONS_PER_FORMULA:
         raise ForwardFormulaTrackingError("Tracked formula evaluation list is invalid.")
@@ -177,6 +183,10 @@ def _validate_formula_entry(value: Any, expected_index: int | None = None) -> di
         context_limit = 2
     for item in evaluations:
         _validate_evaluation(item, discovery_target_date=discovery_date, previous_date=previous_date)
+        if registered_target is not None and item["target_date"] <= registered_target:
+            raise ForwardFormulaTrackingError(
+                "A newly registered formula contains an evaluation at or before its registration target."
+            )
         expected_context_count = min(item["available_prior_draw_count"], context_limit)
         if item["reference_draw_count"] != expected_context_count:
             raise ForwardFormulaTrackingError("Forward receipt scoring-context count does not match the frozen DSL version.")
