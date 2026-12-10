@@ -109,6 +109,40 @@ class TelegramReportTests(unittest.TestCase):
         self.assertNotIn('"predicted_numbers"', messages[0])
         self.assertNotIn('"execution_spec"', messages[0])
 
+    def test_target_independent_report_paginates_full_sixteen_candidate_batches(self):
+        report = self._target_independent_report_fixture()
+        template = report["candidates"][0]
+        candidates = []
+        for index in range(164, 180):
+            candidate = target_independent.candidate_at(index)
+            candidate.update({
+                "synthetic_tests": copy.deepcopy(template["synthetic_tests"]),
+                "walk_forward": copy.deepcopy(template["walk_forward"]),
+                "time_ordered_cross_validation": copy.deepcopy(
+                    template["time_ordered_cross_validation"]
+                ),
+                "discovery_target_date": template["discovery_target_date"],
+                "discovery_archive_sha256": template["discovery_archive_sha256"],
+                "discovery_window_start_date": template["discovery_window_start_date"],
+                "discovery_window_end_date": template["discovery_window_end_date"],
+                "discovery_window_draw_count": template["discovery_window_draw_count"],
+                "discovered_at_utc": template["discovered_at_utc"],
+            })
+            candidates.append(candidate)
+        report.update({
+            "candidate_index_start": 164,
+            "candidate_index_end_exclusive": 180,
+            "candidate_count": 16,
+            "total_candidates_tested": 180,
+            "promising_candidate_count": 0,
+            "candidates": candidates,
+        })
+        messages = format_target_independent_research_messages(report)
+        self.assertGreater(len(messages), 1)
+        self.assertTrue(all(len(message) <= 3800 for message in messages))
+        self.assertIn("devam", messages[1])
+        self.assertIn("6/6 kanıtı iddia edilmiyor", messages[0])
+
     def test_target_independent_report_rejects_scoring_of_the_isolated_target(self):
         report = self._target_independent_report_fixture()
         report["test_end_date"] = report["isolated_target_date"]
