@@ -437,15 +437,14 @@ def _read_only_next_cycle_probe(
         else:
             independent_reason = "TARGET_INDEPENDENT_RESEARCH_AVAILABLE"
 
+        # The free-only authorization and global safety lock remain hard
+        # gates for the complete autonomous research session, including offline
+        # candidate exploration after a provider failure or uncertain response.
         authorization = autonomous.authorization_status(state)
         if not authorization["authorized"]:
-            return (True, independent_reason) if independent_available else (
-                False, "AUTONOMOUS_AUTHORIZATION_INACTIVE"
-            )
+            return False, "AUTONOMOUS_AUTHORIZATION_INACTIVE"
         if lock_state.get("locked") is not False:
-            return (True, independent_reason) if independent_available else (
-                False, "GLOBAL_NVIDIA_LOCK_ACTIVE"
-            )
+            return False, "GLOBAL_NVIDIA_LOCK_ACTIVE"
 
         # The existing scheduler is the authority for retries, manual-unlock
         # rules, the per-target failed-attempt ceiling, frozen-claim recovery,
