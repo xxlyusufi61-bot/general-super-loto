@@ -34,11 +34,14 @@ are intentionally excluded: no residue convention, position order, aggregation,
 or MOD5→T definition is selected by this catalogue.
 Candidate definitions are generated from the catalogue index alone; archive
 rows are used only after candidate generation for historical scoring. The
-candidate's `discovery_archive_sha256` binds only the complete pre-target
-history prefix, never the full archive digest that includes the isolated
-target. The full archive digest remains in the local batch receipt and is not
-transferred to later model context. The newest canonical draw is isolated and
-excluded from both walk-forward and CV scoring.
+runner receives the latest refreshed canonical archive, not the pinned FIFO
+snapshot used by the target-bound model lane, so pending older FIFO targets do
+not make the independent research history stale. The candidate's
+`discovery_archive_sha256` binds only the complete pre-target history prefix,
+never the full archive digest that includes the isolated target. The full
+archive digest remains in the local batch receipt and is not transferred to
+later model context. The newest canonical draw is isolated and excluded from
+both walk-forward and CV scoring.
 
 Historical aggregates are exploratory and are reused across candidates; they
 are not fresh sealed HOLDOUTs, independent confirmation, or predictive proof.
