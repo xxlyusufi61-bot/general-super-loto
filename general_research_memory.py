@@ -59,6 +59,7 @@ MAX_CONTEXT_ENTRIES = 6
 # additional room for request framing and the 8,192-token completion.
 MAX_CONTEXT_BYTES = 850_000
 MAX_OFFLINE_CONTEXT_BYTES = 800_000
+MAX_TARGET_INDEPENDENT_CONTEXT_CANDIDATES = 64
 MAX_REPORT_CHARS = 9000
 MAX_ENTRIES = 10000
 HEX64 = re.compile(r"^[0-9a-f]{64}$")
@@ -2067,6 +2068,71 @@ def _compact_proposal(proposal: dict[str, Any]) -> dict[str, Any]:
 
 
 
+def _target_independent_context_item(
+    target_independent: dict[str, Any],
+    target_date: date,
+    package_start_date: str | None,
+    now: datetime,
+) -> dict[str, Any] | None:
+    """Project recent frozen symbolic candidates into a later forward-only prompt."""
+    from general_target_independent_research import _validate_candidate_record
+
+    eligible = []
+    for candidate in target_independent["promising_candidates"]:
+        _validate_candidate_record(candidate)
+        discovery_date = date.fromisoformat(candidate["discovery_target_date"])
+        if discovery_date >= target_date:
+            continue
+        if package_start_date is not None and candidate["discovery_target_date"] >= package_start_date:
+            continue
+        if _validate_timestamp(candidate["discovered_at_utc"]) >= now:
+            continue
+        eligible.append(candidate)
+    if not eligible:
+        return None
+
+    # Context is bounded by recency in catalogue generation order, never by
+    # historical performance. Truncation is explicit and the memory remains
+    # append-only; the unprojected candidates are not deleted or re-ranked.
+    selected = eligible[-MAX_TARGET_INDEPENDENT_CONTEXT_CANDIDATES:]
+    context = {
+        "context_schema_version": 1,
+        "prior_target_date": selected[-1]["discovery_target_date"],
+        "prior_recorded_at_utc": selected[-1]["discovered_at_utc"],
+        "for_target_date": target_date.isoformat(),
+        "package_start_date": package_start_date,
+        "source": "GENERAL/target-independent-symbolic-discovery",
+        "direction": "forward",
+        "status": "EXPLORATORY_ONLY",
+        "candidate_selection": "NONE",
+        "candidate_transfer_mode": "RECENT_GENERATION_ORDER",
+        "candidates_in_memory": len(eligible),
+        "candidates_in_context": len(selected),
+        "candidate_context_truncated": len(selected) < len(eligible),
+        "candidates": selected,
+        "predictive_evidence": False,
+        "independent_confirmation": False,
+        "interpretation": (
+            "These are complete frozen symbolic candidates transferred only as prior forward-direction "
+            "research context. The projection includes the most recently generated records, not the "
+            "highest-scoring records; its order is not a ranking. Their walk-forward and CV results reuse "
+            "historical discovery data and are not predictive evidence or independent confirmation. "
+            "Do not promote them or call them successful. Current-target and post-target values were not "
+            "used to generate their definitions."
+        ),
+        "holdout_reuse": (
+            "FORBIDDEN; historical metrics are exploratory feedback only. Any future validation must "
+            "use a strictly later draw after the candidate discovery date."
+        ),
+    }
+    _reject_number_values(context, "Target-independent forward context")
+    if len(_canonical([context])) > MAX_OFFLINE_CONTEXT_BYTES:
+        raise ResearchMemoryError(
+            "Target-independent candidate context exceeds its byte budget; no partial context was emitted."
+        )
+    return context
+
+
 def direction_context(
     direction: str,
     target_date: str,
@@ -2091,6 +2157,19 @@ def direction_context(
     memory = load_memory(memory_path)
     now = datetime.now(timezone.utc)
     context = []
+
+    # Target-independent symbolic candidates are eligible only in later
+    # forward research. Their own discovery target and every package start
+    # boundary must be strictly earlier than the current forward target.
+    if direction == "forward":
+        target_independent_context = _target_independent_context_item(
+            memory["target_independent_research"],
+            current_target,
+            package_start_date,
+            now,
+        )
+        if target_independent_context is not None:
+            context.append(target_independent_context)
 
     # The offline symbolic namespace is forward-only. In V3 it is eligible
     # only when both its discovery interval and every consumed development date
