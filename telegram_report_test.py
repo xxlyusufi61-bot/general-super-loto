@@ -50,6 +50,12 @@ class TelegramReportTests(unittest.TestCase):
                 "predictive_evidence": False,
                 "independent_confirmation": False,
             },
+            "discovery_target_date": "2026-12-01",
+            "discovery_archive_sha256": "a" * 64,
+            "discovery_window_start_date": "2020-08-02",
+            "discovery_window_end_date": "2026-11-28",
+            "discovery_window_draw_count": 1000,
+            "discovered_at_utc": "2026-12-10T21:00:00+00:00",
         })
         return {
             "schema_version": 1,
