@@ -25,7 +25,8 @@ SCHEMA_VERSION = 1
 BATCH_SIZE = 16
 MIN_TRAIN_DRAWS = 40
 MAX_WALK_FORWARD_DRAWS = 30
-MAX_SCALE = 100_000
+MAX_SCALE = 100_000_000_000_000
+MAX_SCALE_VALUE = 100_000.0
 MODULI = tuple(range(2, 61))
 CATALOGUE_PER_PARAMETER_PAIR = 3 + 3 * len(MODULI)
 FAMILIES = (
@@ -121,14 +122,21 @@ def _kernel_expression(family: str, parameter: int, distance_weight: int, modulu
     return _number_sum(_binary("div", _const(1), denominator))
 
 
+def _parameter_value(index: int) -> float:
+    """Map a catalogue coordinate to a unique bounded high-resolution DSL literal."""
+    if type(index) is not int or not 0 <= index < MAX_SCALE:
+        raise TargetIndependentResearchError("A symbolic parameter coordinate is outside its immutable range.")
+    return 1.0 + index * ((MAX_SCALE_VALUE - 1.0) / (MAX_SCALE - 1))
+
+
 def candidate_at(index: int) -> dict[str, Any]:
     """Build an interleaved two-parameter fixed-catalogue candidate without archive data."""
     if type(index) is not int or not 0 <= index < TOTAL_CANDIDATES:
         raise TargetIndependentResearchError("Candidate catalogue index is outside its immutable range.")
     pair_index, within_pair = divmod(index, CATALOGUE_PER_PARAMETER_PAIR)
     scale_index, weight_index = divmod(pair_index, MAX_SCALE)
-    parameter = scale_index + 1
-    distance_weight = weight_index + 1
+    parameter = _parameter_value(scale_index)
+    distance_weight = _parameter_value(weight_index)
     if within_pair < 3:
         family = FAMILIES[within_pair]
         modulus = None
