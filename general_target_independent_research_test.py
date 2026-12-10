@@ -270,6 +270,25 @@ class TargetIndependentResearchTests(unittest.TestCase):
             }
             research_memory.append_target_independent_research_memory(updated, path=path)
             saved = research_memory.load_memory(path)["target_independent_research"]
+
+            wrong_total_family_counts = json.loads(json.dumps(saved))
+            wrong_total_family_counts["family_test_counts"]["distance_kernel"] = 0
+            wrong_total_family_counts["family_test_counts"]["recency_distance_kernel"] = 1
+            with self.assertRaisesRegex(
+                research.TargetIndependentResearchError,
+                "family counters do not match the deterministic catalogue cursor",
+            ):
+                research.validate_memory_document(wrong_total_family_counts)
+
+            wrong_batch_family_counts = json.loads(json.dumps(saved))
+            wrong_batch_family_counts["last_batch"]["family_test_counts"]["distance_kernel"] = 0
+            wrong_batch_family_counts["last_batch"]["family_test_counts"]["recency_distance_kernel"] = 1
+            with self.assertRaisesRegex(
+                research.TargetIndependentResearchError,
+                "batch receipt failed its invariants",
+            ):
+                research.validate_memory_document(wrong_batch_family_counts)
+
             tampered = json.loads(json.dumps(saved))
             tampered["next_candidate_index"] = 0
             tampered["total_candidates_tested"] = 0
