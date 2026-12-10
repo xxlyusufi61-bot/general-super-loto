@@ -49,8 +49,13 @@ winner ranking, final formula choice, success criterion, or Method Registry
 promotion. Candidates passing that pre-registered screen are frozen and
 registered with the existing forward formula tracker on the next eligible
 pass. The exact candidate DSL v1 specification and discovery provenance are
-bound to the tracker entry. It is evaluated only on draws strictly later than
-its discovery target; there is no historical backfill.
+bound to the tracker entry. Each new entry also freezes the latest observed
+archive target at registration. Evaluation begins only on draws strictly later
+than both that registration watermark and the UTC registration date; already
+archived draws are never backfilled. Existing legacy tracker entries remain
+append-only: any stored evaluation dated on or before its registration date is
+retained as history but excluded from prospective averages and reported as a
+pre-registration replay, not evidence.
 Late out-of-order registrations are skipped rather than inserted behind the
 append-only tracker watermark. A bounded recent projection of promising
 candidates is also supplied only to later forward-direction model prompts as
@@ -59,6 +64,10 @@ criterion and does not promote a method. Their finite catalogue has no
 configured time or iteration ceiling, but theoretical exhaustion fails closed
 rather than repeating candidates and requires a reviewed, versioned extension.
 The search space does not guarantee that a successful formula will be found.
+The shared generation-guarded research-memory object also retains its existing
+8 MiB state-writer limit. This is a storage ceiling, not a candidate-count
+guarantee; a separately reviewed state-store sharding change would be required
+before persistent candidate memory can exceed that object limit.
 
 ## Direction separation
 
