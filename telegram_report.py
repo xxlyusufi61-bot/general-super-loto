@@ -875,7 +875,7 @@ def format_target_independent_research_messages(
     indices = [item["catalogue_index"] for item in checked]
     if indices != list(range(report["candidate_index_start"], report["candidate_index_end_exclusive"])):
         raise ValueError("Target-independent report candidate sequence is not contiguous.")
-    lines = [
+    header = [
         "✅ GENERAL — HEDEF BAĞIMSIZ FORMÜL ARAŞTIRMASI",
         f"Durum: Sembolik araştırma turu tamamlandı | {len(checked)} yeni aday test edildi.",
         f"Katalog ilerlemesi: {report['candidate_index_end_exclusive']:,} / {report.get('total_catalogue_candidates', 0):,}",
@@ -887,25 +887,56 @@ def format_target_independent_research_messages(
         "",
         "Bu turda test edilen adaylar (sıralama değildir):",
     ]
+    footer = []
+    if branch:
+        footer.append("Dal: " + branch)
+    if run_url:
+        footer.append("GitHub Actions: " + run_url)
+
+    candidate_lines = []
     for item in checked:
         metrics = item["walk_forward"]
         cv = item["time_ordered_cross_validation"]
         formula = _target_independent_formula_description(item)
-        lines.append(
+        candidate_lines.append(
             f"{item['candidate_id']} · {item['family']} · Skor(c)={formula} · "
             f"walk-forward {metrics['mean_hits_out_of_6']:.3f}/6 "
             f"(SE {metrics['standard_error_of_mean_hits']:.3f}) · "
             f"5-kat CV {cv['mean_hits_out_of_6']:.3f}/6 · "
             f"6/6: {metrics['six_hit_count']} · test: {metrics['validation_draw_count']}"
         )
-    if branch:
-        lines.append("Dal: " + branch)
-    if run_url:
-        lines.append("GitHub Actions: " + run_url)
-    message = "\\n".join(lines)
-    if len(message) > 3800:
-        raise ValueError("Target-independent Telegram summary exceeds the safe message limit.")
-    return [message]
+
+    messages = []
+    current = list(header)
+    current_count = 0
+
+    def finalize(lines):
+        message = "\\n".join(lines + footer)
+        if len(message) > 3800:
+            raise ValueError("A target-independent Telegram page exceeds the safe message limit.")
+        messages.append(message)
+
+    for line in candidate_lines:
+        proposed = current + [line]
+        if len("\\n".join(proposed + footer)) <= 3800:
+            current = proposed
+            current_count += 1
+            continue
+        if current_count == 0:
+            raise ValueError("A target-independent formula line cannot fit in a Telegram page.")
+        finalize(current)
+        current = [
+            "✅ GENERAL — HEDEF BAĞIMSIZ FORMÜL ARAŞTIRMASI (devam)",
+            f"Katalog ilerlemesi: {report['candidate_index_end_exclusive']:,} / {report.get('total_catalogue_candidates', 0):,}",
+            "Önceki ve bu sayfadaki sonuçlar keşif amaçlıdır; bağımsız holdout veya başarı kanıtı değildir.",
+            "Bu turda test edilen adaylar (sıralama değildir):",
+            line,
+        ]
+        current_count = 1
+        if len("\\n".join(current + footer)) > 3800:
+            raise ValueError("A target-independent continuation page exceeds the safe message limit.")
+    finalize(current)
+    return messages
 
 
 
