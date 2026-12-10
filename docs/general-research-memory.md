@@ -16,12 +16,15 @@ The checksums detect accidental or unauthorized content changes relative to the 
 
 ## Target-independent symbolic research
 
-The `target_independent_research` namespace stores only the deterministic
-catalogue cursor, per-family test counts, safe aggregate walk-forward and
-chronological-CV metrics, and the current batch provenance receipt. It is
-separate from the sealed directional entries, offline development ledger, and
-prospective forward-formula tracker. It stores no archive rows, draw-number
-sets, predicted-number sets, candidate rankings, or per-draw hit details.
+The `target_independent_research` namespace stores the deterministic
+catalogue cursor, per-family test counts, a safe aggregate batch receipt, and
+complete immutable records for candidates that pass a pre-registered historical
+screening floor. Each retained record includes its deterministic DSL definition,
+synthetic-test receipt, aggregate walk-forward/CV metrics, and discovery
+provenance. It stores no archive rows, draw-number sets, predicted-number sets,
+candidate rankings, or per-draw hit details. It is separate from the sealed
+directional entries, offline development ledger, and prospective forward-formula
+tracker.
 
 Catalogue v3 interleaves six fixed symbolic formula families across
 100,000,000,000,000 distinct high-resolution values for each of two bounded
@@ -29,18 +32,23 @@ parameters (both remain within the DSL literal range 1..100,000), and 59
 modular values, for 1,800,000,000,000,000,000,000,000,000,000 definitions.
 Candidate definitions are generated from the catalogue index alone; archive
 rows are used only after candidate generation for historical scoring. The
-newest canonical draw is isolated and excluded from both walk-forward and CV
-scoring.
+candidate's `discovery_archive_sha256` binds only the complete pre-target
+history prefix, never the full archive digest that includes the isolated
+target. The full archive digest remains in the local batch receipt and is not
+transferred to later model context. The newest canonical draw is isolated and
+excluded from both walk-forward and CV scoring.
 
 Historical aggregates are exploratory and are reused across candidates; they
 are not fresh sealed HOLDOUTs, independent confirmation, or predictive proof.
 Every stored candidate explicitly carries `predictive_evidence=false` and
-`independent_confirmation=false`. No automatic selection or Method Registry promotion occurs in this
-namespace. Candidates that pass the pre-registered historical screening floor
-are frozen and registered with the existing forward formula tracker on the
-next eligible pass. The exact candidate DSL v1 specification and discovery
-provenance are bound to the tracker entry. It is evaluated only on draws
-strictly later than its discovery target; there is no historical backfill.
+`independent_confirmation=false`. A fixed historical mean floor of 1.200/6
+is used only to screen candidates into prospective tracking; this is not a
+winner ranking, final formula choice, success criterion, or Method Registry
+promotion. Candidates passing that pre-registered screen are frozen and
+registered with the existing forward formula tracker on the next eligible
+pass. The exact candidate DSL v1 specification and discovery provenance are
+bound to the tracker entry. It is evaluated only on draws strictly later than
+its discovery target; there is no historical backfill.
 Late out-of-order registrations are skipped rather than inserted behind the
 append-only tracker watermark. A bounded recent projection of promising
 candidates is also supplied only to later forward-direction model prompts as
