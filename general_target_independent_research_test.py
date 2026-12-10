@@ -302,26 +302,30 @@ class TargetIndependentResearchTests(unittest.TestCase):
             updated["total_candidates_tested"] = 1
             updated["total_batches"] = 1
             updated["family_test_counts"]["distance_kernel"] = 1
+            history_rows = synthetic_archive(100)
+            isolated_target_date = (
+                date.fromisoformat(history_rows[-1]["date"]) + timedelta(days=3)
+            ).isoformat()
             updated["last_batch"] = {
                 "start_index": 0,
                 "end_index": 1,
                 "candidate_count": 1,
                 "archive_sha256": "a" * 64,
                 "discovery_archive_sha256": "b" * 64,
-                "discovery_window_draw_count": 100,
+                "discovery_window_draw_count": len(history_rows),
                 "family_test_counts": {
                     family: 1 if family == "distance_kernel" else 0
                     for family in research.FAMILIES
                 },
                 "history_start_date": "2020-08-02",
-                "history_end_date": "2020-10-01",
-                "test_start_date": "2020-09-01",
-                "test_end_date": "2020-10-01",
-                "isolated_target_date": "2020-10-04",
-                "test_draw_count": 10,
+                "history_end_date": history_rows[-1]["date"],
+                "test_start_date": history_rows[-30]["date"],
+                "test_end_date": history_rows[-1]["date"],
+                "isolated_target_date": isolated_target_date,
+                "test_draw_count": 30,
                 "mean_hits_out_of_6": 0.6,
                 "random_baseline": 0.6,
-                "created_at_utc": "2026-12-10T00:00:00+00:00",
+                "created_at_utc": isolated_target_date + "T00:00:00+00:00",
                 "candidate_generation_used_archive_values": False,
                 "active_target_excluded_from_scoring": True,
                 "active_target_numbers_used_for_scoring": False,
