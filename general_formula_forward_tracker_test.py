@@ -500,6 +500,107 @@ class ForwardFormulaTrackingTests(unittest.TestCase):
             self.assertEqual(evaluation["reference_draw_count"], 2)
             self.assertGreater(evaluation["target_date"], updated_formula["discovery_target_date"])
 
+    def test_pinned_source_archive_registers_against_latest_canonical_archive_without_backfill(self):
+        canonical_rows = synthetic_rows(80)
+        pinned_source_rows = canonical_rows[:70]
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            canonical_path = root / "canonical-archive.json"
+            source_path = root / "pinned-source-archive.json"
+            canonical_archive = self._archive(canonical_path, canonical_rows)
+            source_archive = self._archive(source_path, pinned_source_rows)
+            source_entry = memory_source_entry(
+                pinned_source_rows,
+                source_archive["archive_sha256"],
+                "pinned-target-run",
+            )
+            memory_doc = research_memory.empty_memory()
+            memory_doc["entries"] = [source_entry]
+            saved = {}
+
+            def persist_tracking(value, path):
+                saved["tracking"] = copy.deepcopy(value)
+                return {"status": "UPDATED"}
+
+            with patch.object(
+                research_memory, "load_memory", return_value=memory_doc
+            ), patch.object(
+                research_memory, "update_forward_formula_tracking",
+                side_effect=persist_tracking,
+            ):
+                first = tracker.process_tracking(
+                    canonical_path,
+                    root / "unused-memory.json",
+                    source_archive_path=source_path,
+                    run_id="pinned-target-run",
+                    now=datetime(2026, 12, 2, 10, 5, tzinfo=timezone.utc),
+                )
+
+                formula = saved["tracking"]["entries"][0]
+                self.assertEqual(first["registered_formula_count"], 1)
+                self.assertEqual(formula["discovery_target_date"], pinned_source_rows[-1]["date"])
+                self.assertEqual(
+                    formula["registered_target_date"],
+                    canonical_archive["last_date"],
+                )
+                self.assertEqual(formula["evaluations"], [])
+                tracker.validate_tracking_archive_bindings(
+                    saved["tracking"],
+                    canonical_rows,
+                )
+
+                # The old pinned target remains an exact canonical prefix, but
+                # only a draw strictly after both the canonical watermark and
+                # the actual UTC registration day may be scored.
+                future_row = {
+                    "date": "2026-12-05",
+                    "numbers": [4, 14, 24, 34, 44, 54],
+                }
+                updated_rows = canonical_rows + [future_row]
+                self._archive(canonical_path, updated_rows)
+                second = tracker.process_tracking(
+                    canonical_path,
+                    root / "unused-memory.json",
+                    source_archive_path=source_path,
+                    run_id="later-run",
+                    now=datetime(2026, 12, 6, 10, 5, tzinfo=timezone.utc),
+                )
+
+            formula = saved["tracking"]["entries"][0]
+            self.assertEqual(second["new_forward_draw_evaluations"], 1)
+            self.assertEqual(
+                [item["target_date"] for item in formula["evaluations"]],
+                ["2026-12-05"],
+            )
+
+    def test_pinned_source_archive_must_be_an_exact_prefix_of_canonical_archive(self):
+        canonical_rows = synthetic_rows(80)
+        altered_source_rows = copy.deepcopy(canonical_rows[:70])
+        altered_source_rows[-1]["numbers"] = sorted(
+            {((value + 1) % 60) + 1 for value in altered_source_rows[-1]["numbers"]}
+        )
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            canonical_path = root / "canonical-archive.json"
+            source_path = root / "pinned-source-archive.json"
+            self._archive(canonical_path, canonical_rows)
+            self._archive(source_path, altered_source_rows)
+            with patch.object(
+                research_memory, "load_memory",
+                return_value=research_memory.empty_memory(),
+            ):
+                with self.assertRaisesRegex(
+                    tracker.ForwardFormulaTrackingError,
+                    "not an exact chronological prefix",
+                ):
+                    tracker.process_tracking(
+                        canonical_path,
+                        root / "unused-memory.json",
+                        source_archive_path=source_path,
+                        run_id="bad-pinned-source",
+                        now=datetime(2026, 12, 2, 10, 5, tzinfo=timezone.utc),
+                    )
+
     def test_old_memory_entries_are_not_retroactively_registered_or_backfilled(self):
         rows = synthetic_rows(43)
         with tempfile.TemporaryDirectory() as temp:
