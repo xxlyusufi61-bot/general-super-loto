@@ -111,6 +111,11 @@ class TargetIndependentResearchTests(unittest.TestCase):
             self.assertIs(first["target_values_exposed_to_candidate_generation"], False)
             self.assertIs(first["candidate_selection"], "NONE")
             self.assertIs(first["predictive_evidence"], False)
+            self.assertIs(first["active_target_excluded_from_scoring"], True)
+            self.assertIs(first["active_target_numbers_used_for_scoring"], False)
+            self.assertEqual(first["history_end_date"], synthetic_archive()[-2]["date"])
+            self.assertEqual(first["test_end_date"], synthetic_archive()[-2]["date"])
+            self.assertEqual(first["isolated_target_date"], synthetic_archive()[-1]["date"])
 
             second = research.run_cycle(
                 archive_path=archive_path,
@@ -137,6 +142,44 @@ class TargetIndependentResearchTests(unittest.TestCase):
             self.assertNotIn("predicted_numbers", serialized)
             self.assertNotIn("drawn_numbers", serialized)
             self.assertNotIn('"numbers"', serialized)
+
+    def test_latest_isolated_target_values_do_not_change_candidate_or_historical_scores(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            original_rows = synthetic_archive()
+            changed_rows = json.loads(json.dumps(original_rows))
+            changed_rows[-1]["numbers"] = [55, 56, 57, 58, 59, 60]
+            original_archive = root / "archive-original.json"
+            changed_archive = root / "archive-changed-target.json"
+            original_archive.write_text(json.dumps(original_rows), encoding="utf-8")
+            changed_archive.write_text(json.dumps(changed_rows), encoding="utf-8")
+            original_memory = root / "memory-original.json"
+            changed_memory = root / "memory-changed.json"
+            original_memory.write_text(json.dumps(research_memory.empty_memory()), encoding="utf-8")
+            changed_memory.write_text(json.dumps(research_memory.empty_memory()), encoding="utf-8")
+
+            original = research.run_cycle(
+                archive_path=original_archive,
+                memory_path=original_memory,
+                report_path=root / "original-report.json",
+                batch_size=2,
+            )
+            changed = research.run_cycle(
+                archive_path=changed_archive,
+                memory_path=changed_memory,
+                report_path=root / "changed-report.json",
+                batch_size=2,
+            )
+            self.assertNotEqual(original["archive_sha256"], changed["archive_sha256"])
+            self.assertEqual(original["isolated_target_date"], changed["isolated_target_date"])
+            self.assertIs(original["active_target_excluded_from_scoring"], True)
+            self.assertIs(changed["active_target_excluded_from_scoring"], True)
+            self.assertEqual(original["candidates"], changed["candidates"])
+            self.assertEqual(
+                original["test_end_date"],
+                original_rows[-2]["date"],
+            )
+            self.assertLess(original["test_end_date"], original["isolated_target_date"])
 
     def test_append_rejects_cursor_rewind_or_mutation_of_promising_prefix(self):
         with tempfile.TemporaryDirectory() as temporary:
