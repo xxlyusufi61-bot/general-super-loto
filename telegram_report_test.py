@@ -257,6 +257,14 @@ class TelegramReportTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "skipped_out_of_order_candidate_count"):
             format_forward_formula_tracking_messages(report)
 
+    def test_forward_formula_tracking_message_accepts_late_registration_of_frozen_candidate(self):
+        report = self._forward_tracking_fixture()
+        report["formula_summaries"][0]["discovery_target_date"] = "2026-11-20"
+        report["formula_summaries"][0]["registration_date"] = "2026-12-05"
+        messages = format_forward_formula_tracking_messages(report)
+        self.assertIn("Keşif hedefi: 2026-11-20", messages[0])
+        self.assertIn("Kayıt tarihi (UTC): 2026-12-05", messages[0])
+
     def test_forward_formula_tracking_message_rejects_pre_registration_scoring(self):
         report = self._forward_tracking_fixture()
         report["formula_summaries"][1]["registration_date"] = "2026-12-04"
