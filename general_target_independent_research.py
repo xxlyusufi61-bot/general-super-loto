@@ -158,7 +158,7 @@ def _validate_candidate_record(record: Any) -> dict[str, Any]:
     required = {
         "candidate_id", "catalogue_index", "family", "parameters",
         "execution_spec", "specification_sha256", "synthetic_tests",
-        "walk_forward",
+        "walk_forward", "time_ordered_cross_validation",
     }
     if not isinstance(record, dict) or set(record) != required:
         raise TargetIndependentResearchError("Stored target-independent candidate schema is invalid.")
@@ -208,6 +208,27 @@ def _validate_candidate_record(record: Any) -> dict[str, Any]:
         or metrics["independent_confirmation"] is not False
     ):
         raise TargetIndependentResearchError("Stored walk-forward metrics or safety flags are invalid.")
+    cv = record["time_ordered_cross_validation"]
+    cv_keys = {
+        "fold_count", "validation_draw_count", "mean_hits_out_of_6",
+        "uniform_random_expected_hits_out_of_6", "predictive_evidence",
+        "independent_confirmation",
+    }
+    if not isinstance(cv, dict) or set(cv) != cv_keys:
+        raise TargetIndependentResearchError("Stored time-ordered CV schema is invalid.")
+    if (
+        type(cv["fold_count"]) is not int or cv["fold_count"] != 5
+        or type(cv["validation_draw_count"]) is not int
+        or cv["validation_draw_count"] != n
+        or type(cv["mean_hits_out_of_6"]) not in {int, float}
+        or not math.isfinite(float(cv["mean_hits_out_of_6"]))
+        or not 0 <= float(cv["mean_hits_out_of_6"]) <= 6
+        or type(cv["uniform_random_expected_hits_out_of_6"]) not in {int, float}
+        or abs(float(cv["uniform_random_expected_hits_out_of_6"]) - 0.6) > 1e-9
+        or cv["predictive_evidence"] is not False
+        or cv["independent_confirmation"] is not False
+    ):
+        raise TargetIndependentResearchError("Stored time-ordered CV metrics or safety flags are invalid.")
     return record
 
 
@@ -329,6 +350,26 @@ def _evaluate_candidate(rows: list[dict[str, Any]], spec: dict[str, Any]) -> dic
         standard_error = math.sqrt(sample_variance / count)
     else:
         standard_error = 0.0
+    training = rows[:start]
+    validation = rows[start:]
+    cutoff_date = (date.fromisoformat(rows[-1]["date"]) + __import__("datetime").timedelta(days=1)).isoformat()
+    cross_validation = engine.evaluate_time_ordered_cv(
+        training,
+        validation,
+        cutoff_date=cutoff_date,
+        number_pool_size=60,
+        execution_spec=spec,
+        folds=5,
+        min_train_draws=MIN_TRAIN_DRAWS,
+    )
+    if (
+        cross_validation.get("status") != "EVALUATED"
+        or cross_validation.get("current_isolated_target_included") is not False
+        or cross_validation.get("current_target_numbers_exposed") is not False
+        or cross_validation.get("automatic_candidate_selection") is not False
+        or cross_validation.get("method_registry_modified") is not False
+    ):
+        raise TargetIndependentResearchError("Time-ordered CV did not preserve its frozen evaluation contract.")
     return {
         "validation_draw_count": count,
         "mean_hits_out_of_6": round(mean, 8),
@@ -336,6 +377,13 @@ def _evaluate_candidate(rows: list[dict[str, Any]], spec: dict[str, Any]) -> dic
         "uniform_random_expected_hits_out_of_6": 0.6,
         "zero_hit_count": sum(value == 0 for value in hits_per_draw),
         "six_hit_count": sum(value == 6 for value in hits_per_draw),
+        "predictive_evidence": False,
+        "independent_confirmation": False,
+    }, {
+        "fold_count": cross_validation["folds"],
+        "validation_draw_count": cross_validation["validation_draw_count"],
+        "mean_hits_out_of_6": cross_validation["mean_hits_out_of_6"],
+        "uniform_random_expected_hits_out_of_6": cross_validation["uniform_random_expected_hits_out_of_6"],
         "predictive_evidence": False,
         "independent_confirmation": False,
     }
@@ -401,7 +449,7 @@ def run_cycle(
         synthetic = engine.run_synthetic_contract_tests(spec)
         if synthetic.get("status") != "PASS":
             raise TargetIndependentResearchError("A generated candidate failed its deterministic synthetic contract.")
-        metrics = _evaluate_candidate(rows, spec)
+        metrics, cv_metrics = _evaluate_candidate(rows, spec)
         candidate_result = {
             **candidate,
             "synthetic_tests": {
@@ -410,6 +458,7 @@ def run_cycle(
                 "ranked_values_checked": synthetic["ranked_values_checked"],
             },
             "walk_forward": metrics,
+            "time_ordered_cross_validation": cv_metrics,
         }
         results.append(candidate_result)
 
