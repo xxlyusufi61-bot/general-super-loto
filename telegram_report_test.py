@@ -42,6 +42,14 @@ class TelegramReportTests(unittest.TestCase):
                 "predictive_evidence": False,
                 "independent_confirmation": False,
             },
+            "time_ordered_cross_validation": {
+                "fold_count": 5,
+                "validation_draw_count": 30,
+                "mean_hits_out_of_6": 0.65,
+                "uniform_random_expected_hits_out_of_6": 0.6,
+                "predictive_evidence": False,
+                "independent_confirmation": False,
+            },
         })
         return {
             "schema_version": 1,
@@ -81,7 +89,8 @@ class TelegramReportTests(unittest.TestCase):
         )
         self.assertEqual(len(messages), 1)
         self.assertIn("HEDEF BAĞIMSIZ", messages[0])
-        self.assertIn("0.700/6", messages[0])
+        self.assertIn("walk-forward 0.700/6", messages[0])
+        self.assertIn("5-kat CV 0.650/6", messages[0])
         self.assertIn("bağımsız holdout değildir", messages[0])
         self.assertIn("Gelecek çekiliş doğrulaması yapılmadı", messages[0])
         self.assertNotIn('"numbers"', messages[0])
