@@ -690,8 +690,9 @@ class DirectionalMemoryContextTests(unittest.TestCase):
         payload = memory.empty_memory()
         payload["entries"] = [valid, overlapping]
         with tempfile.TemporaryDirectory() as directory:
+            import json
             path = Path(directory) / "memory.json"
-            write_json(path, payload)
+            path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
             context = memory.direction_context(
                 "forward", "2026-11-26",
                 memory_path=path,
