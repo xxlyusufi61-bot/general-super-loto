@@ -1151,6 +1151,30 @@ def append_target_independent_research_memory(
         raise ResearchMemoryError(
             "Target-independent learning must advance exactly one append-only catalogue batch."
         )
+    new_candidates = checked["promising_candidates"][len(previous["promising_candidates"]):]
+    if any(
+        not (
+            last["start_index"] <= candidate["catalogue_index"] < last["end_index"]
+            and candidate["discovery_target_date"] == last["isolated_target_date"]
+            and candidate["discovery_archive_sha256"] == last["discovery_archive_sha256"]
+            and candidate["discovery_window_start_date"] == last["history_start_date"]
+            and candidate["discovery_window_end_date"] == last["history_end_date"]
+            and candidate["discovery_window_draw_count"] == last["discovery_window_draw_count"]
+            and candidate["discovered_at_utc"] == last["created_at_utc"]
+        )
+        for candidate in new_candidates
+    ):
+        raise ResearchMemoryError(
+            "New symbolic candidates do not match the exact target, prefix, and batch receipt."
+        )
+    if any(
+        checked["family_test_counts"][family] - previous["family_test_counts"][family]
+        != last["family_test_counts"][family]
+        for family in checked["family_test_counts"]
+    ):
+        raise ResearchMemoryError(
+            "Target-independent family counters do not match the exact appended batch."
+        )
     if old_last is not None and last["start_index"] != old_last["end_index"]:
         raise ResearchMemoryError("Target-independent catalogue batches must be contiguous.")
     updated = dict(current)
