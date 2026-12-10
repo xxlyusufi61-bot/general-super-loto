@@ -1110,6 +1110,21 @@ def append_target_independent_research_memory(
     from general_target_independent_research import validate_memory_document
     current = load_memory(path)
     previous = current["target_independent_research"]
+    # Check cursor monotonicity before deep validation so a rewind/missing
+    # receipt is rejected as an append violation, not mistaken for a new valid
+    # empty document.
+    raw_last = updated_research.get("last_batch") if isinstance(updated_research, dict) else None
+    raw_cursor = updated_research.get("next_candidate_index") if isinstance(updated_research, dict) else None
+    if (
+        not isinstance(raw_last, dict)
+        or type(raw_cursor) is not int
+        or raw_last.get("start_index") != previous["next_candidate_index"]
+        or raw_last.get("end_index") != raw_cursor
+        or raw_cursor <= previous["next_candidate_index"]
+    ):
+        raise ResearchMemoryError(
+            "Target-independent learning must advance exactly one append-only catalogue batch."
+        )
     checked = validate_memory_document(updated_research)
     last = checked.get("last_batch")
     old_last = previous.get("last_batch")
@@ -1947,8 +1962,11 @@ def _write_memory(memory: dict[str, Any], path: str | Path) -> None:
         memory.keys() != checked.keys()
         or memory["entries"][:len(checked["entries"])] != checked["entries"]
         or memory["offline_research"] != checked["offline_research"]
+        or memory["target_independent_research"] != checked["target_independent_research"]
     ):
-        raise ResearchMemoryError("Memory update is not append-only; sealed entries or the offline namespace changed.")
+        raise ResearchMemoryError(
+            "Memory update is not append-only; sealed, offline, or target-independent research changed."
+        )
     from general_formula_forward_tracker import is_append_only_update
     if not is_append_only_update(
         checked["forward_formula_tracking"], memory["forward_formula_tracking"]
