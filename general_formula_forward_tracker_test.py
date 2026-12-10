@@ -180,6 +180,44 @@ class ForwardFormulaTrackingTests(unittest.TestCase):
         self.assertEqual(summary["last_evaluated_date"], "2026-12-05")
         self.assertAlmostEqual(summary["mean_hits_out_of_6"], 2.0)
 
+    def test_new_formula_rejects_evaluation_at_or_before_its_registration_target(self):
+        rows = synthetic_rows(43)
+        entry = memory_source_entry(rows, "a" * 64, "registration-watermark")
+        entry["target_date"] = rows[39]["date"]
+        entry["discovery_window"] = {
+            "start_date": rows[0]["date"],
+            "end_date": rows[39]["date"],
+            "draw_count": 40,
+        }
+        entry["cycle_id"] = hashlib.sha256(b"registration-watermark-cycle").hexdigest()
+        registration_target = rows[40]["date"]
+        registered_at = datetime.combine(
+            date.fromisoformat(registration_target) + timedelta(days=1),
+            datetime.min.time(),
+            tzinfo=timezone.utc,
+        ).isoformat()
+        formula = tracker._new_formula_entry(
+            entry,
+            registered_at_utc=registered_at,
+            registered_target_date=registration_target,
+        )
+        formula["evaluations"] = [{
+            "target_date": registration_target,
+            "prefix_sha256": tracker._prefix_hash(rows[:41]),
+            "reference_prefix_sha256": tracker._prefix_hash(rows[:40]),
+            "available_prior_draw_count": 40,
+            "reference_draw_count": 40,
+            "hit_count": 1,
+            "uniform_random_expected_hits_out_of_6": 0.6,
+            "evaluated_at_utc": registered_at,
+        }]
+        formula["content_sha256"] = tracker._formula_hash(formula)
+        with self.assertRaisesRegex(
+            tracker.ForwardFormulaTrackingError,
+            "at or before its registration target",
+        ):
+            tracker._validate_formula_entry(formula)
+
     def test_new_formula_is_registered_but_never_backtested_on_its_discovery_target(self):
         rows = synthetic_rows(43)
         with tempfile.TemporaryDirectory() as temp:
