@@ -1955,7 +1955,7 @@ class AutonomousResearchMemoryIntegrationTests(unittest.TestCase):
             original = json.dumps(legacy, ensure_ascii=False, indent=2) + "\n"
             path.write_text(original, encoding="utf-8")
             loaded = memory.load_memory(path)
-            self.assertEqual(loaded["schema_version"], 4)
+            self.assertEqual(loaded["schema_version"], 5)
             self.assertEqual(loaded["offline_research"]["entries"], [])
             self.assertEqual(loaded["forward_formula_tracking"]["entries"], [])
             self.assertEqual(path.read_text(encoding="utf-8"), original)
@@ -1966,12 +1966,13 @@ class AutonomousResearchMemoryIntegrationTests(unittest.TestCase):
             legacy = memory.empty_memory()
             legacy.pop("target_independent_research")
             legacy["schema_version"] = 4
-            original = json.dumps(legacy, ensure_ascii=False, indent=2) + "\\n"
+            original = json.dumps(legacy, ensure_ascii=False, indent=2) + "\n"
             path.write_text(original, encoding="utf-8")
             loaded = memory.load_memory(path)
             self.assertEqual(loaded["schema_version"], 5)
             self.assertEqual(loaded["target_independent_research"]["next_candidate_index"], 0)
             self.assertEqual(path.read_text(encoding="utf-8"), original)
+
     def test_combined_research_memory_rejects_duplicate_root_keys(self):
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp) / "research-memory.json"
