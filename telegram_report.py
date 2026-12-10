@@ -805,6 +805,8 @@ def format_target_independent_research_messages(
         "predictive_evidence",
         "independent_confirmation",
         "future_draw_validation_performed",
+        "active_target_numbers_used_for_scoring",
+        "active_target_numbers_exposed_to_candidate_generation",
     )
     if (
         not isinstance(report, dict)
@@ -819,6 +821,19 @@ def format_target_independent_research_messages(
     for key in required_false:
         if report.get(key) is not False:
             raise ValueError("Target-independent report failed the " + key + " safety check.")
+    try:
+        isolated_target = date.fromisoformat(report["isolated_target_date"])
+        test_end = date.fromisoformat(report["test_end_date"])
+    except (KeyError, TypeError, ValueError):
+        raise ValueError("Target-independent report has invalid isolated-target chronology.") from None
+    if (
+        report.get("active_target_excluded_from_scoring") is not True
+        or isolated_target.isoformat() != report["isolated_target_date"]
+        or test_end.isoformat() != report["test_end_date"]
+        or test_end >= isolated_target
+        or report.get("history_end_date") >= report["isolated_target_date"]
+    ):
+        raise ValueError("Target-independent report did not exclude the isolated target from scoring.")
     if (
         type(report.get("candidate_index_start")) is not int
         or type(report.get("candidate_index_end_exclusive")) is not int
@@ -837,7 +852,7 @@ def format_target_independent_research_messages(
         "✅ GENERAL — HEDEF BAĞIMSIZ FORMÜL ARAŞTIRMASI",
         f"Durum: Sembolik araştırma turu tamamlandı | {len(checked)} yeni aday test edildi.",
         f"Katalog ilerlemesi: {report['candidate_index_end_exclusive']:,} / {report.get('total_catalogue_candidates', 0):,}",
-        f"Tarihsel değerlendirme: {report.get('test_draw_count')} kronolojik çekiliş | Rastgele 6/60: 0.600/6.",
+        f"Tarihsel değerlendirme: {report.get('test_draw_count')} kronolojik çekiliş, son test {report.get('test_end_date')} | İzole gün {report.get('isolated_target_date')} puanlamaya alınmadı | Rastgele 6/60: 0.600/6.",
         "Formül üretimi arşiv sayılarından bağımsızdır; her formül sabit katalog tanımından türetilmiştir.",
         "Geçmiş walk-forward sonuçları keşif amaçlı karşılaştırmadır. Aynı tarihsel aralık formüller arasında yeniden kullanılmıştır; bağımsız holdout değildir.",
         "Gelecek çekiliş doğrulaması yapılmadı. Başarı, tahmin üstünlüğü veya 6/6 kanıtı iddia edilmiyor.",
