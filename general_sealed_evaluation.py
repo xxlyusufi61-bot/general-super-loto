@@ -1363,6 +1363,23 @@ def _pending_claim_with_split(
     return entry, split
 
 
+def ledger_has_pending_claim(ledger: dict[str, Any]) -> bool:
+    """Fail closed if any sealed claim remains CLAIMED, regardless of active archive."""
+    if not isinstance(ledger, dict) or not isinstance(ledger.get("entries"), list):
+        raise SealedEvaluationError("Evaluation ledger is unavailable for pending-claim inspection.")
+    pending_indices = [
+        index for index, entry in enumerate(ledger["entries"])
+        if isinstance(entry, dict) and entry.get("state") == "CLAIMED"
+    ]
+    if not pending_indices:
+        return False
+    if len(pending_indices) != 1 or pending_indices[0] != len(ledger["entries"]) - 1:
+        raise SealedEvaluationError(
+            "A sealed claim remains pending outside the unique final ledger entry; manual recovery is required."
+        )
+    return True
+
+
 def pending_claim_for_archive(
     archive_path: str | Path,
     ledger_path: str | Path,
@@ -2983,6 +3000,12 @@ def main(argv: list[str] | None = None) -> int:
     pending.add_argument("--archive", type=Path, required=True)
     pending.add_argument("--ledger", type=Path, default=Path("general_evaluation_ledger.json"))
     pending.add_argument("--github-output", type=str, default=None)
+    pending_state = sub.add_parser(
+        "pending-claim-state",
+        help="Check for any unresolved CLAIMED ledger entry, independent of the active archive.",
+    )
+    pending_state.add_argument("--ledger", type=Path, default=Path("general_evaluation_ledger.json"))
+    pending_state.add_argument("--github-output", type=str, default=None)
     run = sub.add_parser("evaluate", help="Run only a previously persisted one-shot claim.")
     run.add_argument("--claim-id", required=True)
     run.add_argument("--ledger", type=Path, default=Path("general_evaluation_ledger.json"))
@@ -3005,9 +3028,19 @@ def main(argv: list[str] | None = None) -> int:
             }
             if args.github_output:
                 with Path(args.github_output).open("a", encoding="utf-8") as stream:
-                    stream.write("pending_claim=" + ("true" if pending_entry is not None else "false") + "\n")
+                    stream.write("pending_claim=" + ("true" if pending_entry is not None else "false") + "\\n")
                     if pending_entry is not None:
-                        stream.write("pending_claim_id=" + pending_entry["claim_id"] + "\n")
+                        stream.write("pending_claim_id=" + pending_entry["claim_id"] + "\\n")
+        elif args.command == "pending-claim-state":
+            pending_claim = ledger_has_pending_claim(load_ledger(args.ledger))
+            result = {
+                "status": "PENDING_CLAIM" if pending_claim else "NO_PENDING_CLAIM",
+                "pending_claim": pending_claim,
+                "numbers_stored": False,
+            }
+            if args.github_output:
+                with Path(args.github_output).open("a", encoding="utf-8") as stream:
+                    stream.write("pending_claim=" + ("true" if pending_claim else "false") + "\\n")
         elif args.command == "claim":
             result = create_claim(
                 args.archive, args.ledger, args.proposals, args.specs,
