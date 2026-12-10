@@ -1,10 +1,11 @@
 """Prospective, append-only forward tracking for GENERAL-discovered formulas.
 
-A formula becomes eligible only on draws strictly later than the target date
-for the GENERAL cycle that discovered it. Historical rows are never backfilled
-for a newly registered formula. Each later draw is scored locally with only
-its strictly earlier canonical prefix; the frozen formula is never tuned from
-these outcomes. Reverse proposals are never registered.
+Forward proposals from the sealed model lane and frozen symbolic candidates
+from the target-independent lane become eligible only on draws strictly later
+than their recorded discovery target. Historical rows are never backfilled.
+Each later draw is scored locally with its strictly earlier canonical prefix;
+the frozen formula is never tuned from these outcomes. Reverse proposals are
+never registered.
 """
 from __future__ import annotations
 
@@ -467,6 +468,7 @@ def _formula_summary(
     mean_hits = round(statistics.fmean(hits), 6) if hits else None
     return {
         "formula_id": formula["formula_id"],
+        "source": formula["source"],
         "source_entry_id": formula["source_entry_id"],
         "discovery_target_date": formula["discovery_target_date"],
         "evaluation_count": len(evaluations),
