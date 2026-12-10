@@ -26,10 +26,12 @@ candidate rankings, or per-draw hit details. It is separate from the sealed
 directional entries, offline development ledger, and prospective forward-formula
 tracker.
 
-Catalogue v3 interleaves six fixed symbolic formula families across
-100,000,000,000,000 distinct high-resolution values for each of two bounded
-parameters (both remain within the DSL literal range 1..100,000), and 59
-modular values, for 1,800,000,000,000,000,000,000,000,000,000 definitions.
+Catalogue v4 interleaves three fixed non-modular symbolic formula
+families across 100,000,000,000,000 distinct high-resolution values for each
+of two bounded parameters (both remain within the DSL literal range 1..100,000),
+for 30,000,000,000,000,000,000,000,000,000 definitions. Modular projections
+are intentionally excluded: no residue convention, position order, aggregation,
+or MOD5→T definition is selected by this catalogue.
 Candidate definitions are generated from the catalogue index alone; archive
 rows are used only after candidate generation for historical scoring. The
 candidate's `discovery_archive_sha256` binds only the complete pre-target
