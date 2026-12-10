@@ -703,6 +703,9 @@ class TargetIndependentWorkflowIntegrationTests(unittest.TestCase):
         provider_gate = self.step_block(
             "Verify no NVIDIA request failed or had uncertain delivery before offline research"
         )
+        pending_claim = self.step_block(
+            "Detect pending sealed claim before any offline research"
+        )
         guard = self.step_block(
             "Recheck global NVIDIA safety lock before target-independent offline research"
         )
@@ -711,12 +714,15 @@ class TargetIndependentWorkflowIntegrationTests(unittest.TestCase):
         self.assertIn("/tmp/general_nvidia_api_attempted_", provider_gate)
         self.assertIn("/tmp/general_nvidia_api_succeeded_", provider_gate)
         self.assertIn("provider_research_allowed=false", provider_gate)
+        self.assertIn("needs.archive-refresh.result == 'success'", pending_claim)
+        self.assertNotIn("steps.active_ready.outputs.active_available", pending_claim)
         self.assertIn("steps.status.outputs.authorized == 'true'", guard)
         self.assertIn("steps.status.outputs.lock_clear == 'true'", guard)
         self.assertIn("env.GENERAL_NVIDIA_GUARD_PASSED == '1'", guard)
         self.assertIn("steps.target_independent_provider_gate.outputs.provider_research_allowed == 'true'", runner)
         self.assertIn("steps.target_independent_guard.outcome == 'success'", runner)
         self.assertIn("steps.finish_failed.outcome == 'skipped'", runner)
+        self.assertIn("steps.pending_claim_check.outcome == 'success'", runner)
         self.assertIn("steps.pending_claim_check.outputs.pending_claim != 'true'", runner)
         self.assertNotIn("NVIDIA_API_KEY", runner)
         self.assertNotIn("GENERAL_ALLOW_NVIDIA_CALL", runner)
@@ -729,6 +735,7 @@ class TargetIndependentWorkflowIntegrationTests(unittest.TestCase):
         continuation = self.step_block("Decide whether another research turn is safe")
         positions = [
             self.workflow.index("      - name: Verify no NVIDIA request failed or had uncertain delivery before offline research"),
+            self.workflow.index("      - name: Detect pending sealed claim before any offline research"),
             self.workflow.index("      - name: Recheck global NVIDIA safety lock before target-independent offline research"),
             self.workflow.index("      - name: Run target-independent continuous symbolic exploration"),
             self.workflow.index("      - name: Persist target-independent research learning"),
