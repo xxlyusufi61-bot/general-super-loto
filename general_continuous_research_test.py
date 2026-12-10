@@ -685,3 +685,62 @@ class ContinuousBudgetPreflightTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
+
+class TargetIndependentWorkflowIntegrationTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        workflow_path = Path(__file__).resolve().parent / ".github" / "workflows" / "general-autonomous-research.yml"
+        cls.workflow = workflow_path.read_text(encoding="utf-8")
+
+    @classmethod
+    def step_block(cls, title):
+        marker = "      - name: " + title + "\n"
+        start = cls.workflow.index(marker)
+        next_step = cls.workflow.find("\n      - name: ", start + len(marker))
+        return cls.workflow[start:] if next_step < 0 else cls.workflow[start:next_step]
+
+    def test_offline_lane_is_gated_by_provider_failure_global_lock_and_recovery_state(self):
+        provider_gate = self.step_block(
+            "Verify no NVIDIA request failed or had uncertain delivery before offline research"
+        )
+        guard = self.step_block(
+            "Recheck global NVIDIA safety lock before target-independent offline research"
+        )
+        runner = self.step_block("Run target-independent continuous symbolic exploration")
+
+        self.assertIn("/tmp/general_nvidia_api_attempted_", provider_gate)
+        self.assertIn("/tmp/general_nvidia_api_succeeded_", provider_gate)
+        self.assertIn("provider_research_allowed=false", provider_gate)
+        self.assertIn("steps.status.outputs.authorized == 'true'", guard)
+        self.assertIn("steps.status.outputs.lock_clear == 'true'", guard)
+        self.assertIn("env.GENERAL_NVIDIA_GUARD_PASSED == '1'", guard)
+        self.assertIn("steps.target_independent_provider_gate.outputs.provider_research_allowed == 'true'", runner)
+        self.assertIn("steps.target_independent_guard.outcome == 'success'", runner)
+        self.assertIn("steps.finish_failed.outcome == 'skipped'", runner)
+        self.assertIn("steps.pending_claim_check.outputs.pending_claim != 'true'", runner)
+        self.assertNotIn("NVIDIA_API_KEY", runner)
+        self.assertNotIn("GENERAL_ALLOW_NVIDIA_CALL", runner)
+        self.assertIn("general_target_independent_research.py run", runner)
+
+    def test_symbolic_memory_is_persisted_before_telegram_and_before_continuation(self):
+        runner = self.step_block("Run target-independent continuous symbolic exploration")
+        persist = self.step_block("Persist target-independent research learning")
+        telegram = self.step_block("Send target-independent formula and test summary to Telegram")
+        continuation = self.step_block("Decide whether another research turn is safe")
+        positions = [
+            self.workflow.index("      - name: Verify no NVIDIA request failed or had uncertain delivery before offline research"),
+            self.workflow.index("      - name: Recheck global NVIDIA safety lock before target-independent offline research"),
+            self.workflow.index("      - name: Run target-independent continuous symbolic exploration"),
+            self.workflow.index("      - name: Persist target-independent research learning"),
+            self.workflow.index("      - name: Send target-independent formula and test summary to Telegram"),
+            self.workflow.index("      - name: Decide whether another research turn is safe"),
+        ]
+        self.assertEqual(positions, sorted(positions))
+        self.assertIn("steps.target_independent_research.outcome == 'success'", persist)
+        self.assertIn("steps.target_independent_research.outputs.target_independent_candidate_count != '0'", persist)
+        self.assertIn("steps.persist_target_independent_memory.outcome == 'success'", telegram)
+        self.assertIn("--kind target-independent", telegram)
+        self.assertIn("TARGET_INDEPENDENT_RUN_OUTCOME", continuation)
+        self.assertIn("TARGET_INDEPENDENT_REPORT_OUTCOME", continuation)
+        self.assertIn('if [ "$TARGET_INDEPENDENT_REPORT_OUTCOME" != "success" ]; then', continuation)
+
