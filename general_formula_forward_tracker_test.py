@@ -322,6 +322,10 @@ class ForwardFormulaTrackingTests(unittest.TestCase):
 
                 self.assertEqual(first["registered_formula_count"], 1)
                 self.assertEqual(first["new_forward_draw_evaluations"], 0)
+                self.assertEqual(
+                    saved["tracking"]["entries"][0]["registered_target_date"],
+                    "2026-12-01",
+                )
                 self.assertEqual(saved["tracking"]["entries"][0]["evaluations"], [])
 
                 future_target = {
@@ -347,6 +351,15 @@ class ForwardFormulaTrackingTests(unittest.TestCase):
                 "GENERAL/target-independent-symbolic-discovery",
             )
             self.assertEqual(formula["discovery_target_date"], discovery_target)
+            self.assertEqual(formula["registered_target_date"], "2026-12-01")
+            self.assertEqual(
+                second["formula_summaries"][0]["registration_date"],
+                "2026-12-02",
+            )
+            self.assertEqual(
+                second["formula_summaries"][0]["pre_registration_evaluation_count"],
+                0,
+            )
             self.assertEqual(
                 [item["target_date"] for item in formula["evaluations"]],
                 ["2026-12-05"],
