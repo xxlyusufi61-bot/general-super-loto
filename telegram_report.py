@@ -1189,7 +1189,7 @@ def main():
         args.kind in {"offline", "chronological", "forward-tracking", "target-independent"} and args.status.lower() == "success"
     ):
         parser.error(
-            "--non-blocking-delivery is only valid for successful offline, chronological, or forward-tracking reports."
+            "--non-blocking-delivery is only valid for successful offline, chronological, forward-tracking, or target-independent reports."
         )
     report = read_report(args.report_log)
     if args.status.lower() == "success" and args.kind in ("candidates", "walkforward", "research", "offline", "chronological", "forward-tracking", "target-independent") and report is None:
