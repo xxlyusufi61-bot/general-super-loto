@@ -706,9 +706,23 @@ jobs:
           fi
           echo "Research memory is staged for the dedicated state-store commit."
 
+      - name: Verify no NVIDIA request failed or had uncertain delivery before offline research
+        id: target_independent_provider_gate
+        if: ${{ always() }}
+        run: |
+          provider_research_allowed=true
+          for request_label in forward reverse forward_critique between_draws unlabelled; do
+            if [ -f "/tmp/general_nvidia_api_attempted_${request_label}" ] && [ ! -f "/tmp/general_nvidia_api_succeeded_${request_label}" ]; then
+              provider_research_allowed=false
+            fi
+          done
+          echo "provider_research_allowed=$provider_research_allowed" >> "$GITHUB_OUTPUT"
+          if [ "$provider_research_allowed" != "true" ]; then
+            echo "Target-independent autonomous research is paused because at least one NVIDIA request did not complete successfully."
+          fi
       - name: Evaluate prior GENERAL formulas on later chronological draws and register this cycle's formula
         id: forward_formula_tracking
-        if: ${{ always() && steps.active_ready.outputs.active_available == 'true' && steps.research_memory.outcome == 'success' }}
+        if: ${{ always() && needs.archive-refresh.result == 'success' && steps.status.outputs.authorized == 'true' && steps.status.outputs.lock_clear == 'true' && env.GENERAL_NVIDIA_GUARD_PASSED == '1' && steps.target_independent_provider_gate.outputs.provider_research_allowed == 'true' && steps.pending_claim_check.outcome == 'success' && steps.pending_claim_check.outputs.pending_claim != 'true' && steps.persist_target_admission.outcome != 'failure' && steps.persist_offline_memory.outcome != 'failure' && steps.persist_attempt.outcome != 'failure' && steps.persist_claim_snapshot.outcome != 'failure' && steps.sealed_claim.outcome != 'failure' && steps.persist_claim.outcome != 'failure' && steps.evaluation.outcome != 'failure' && steps.persist_eval.outcome != 'failure' && steps.target_evaluation.outcome != 'failure' && steps.research.outcome != 'failure' && steps.research_memory.outcome != 'failure' && ((steps.active_ready.outputs.active_available == 'true' && steps.research_memory.outcome == 'success') || (steps.active_ready.outputs.active_available != 'true' && steps.attempt_reservation.outputs.attempt_id == '')) }}
         run: |
           python3 general_formula_forward_tracker.py process \
             --archive super_loto_archive.json \
@@ -721,7 +735,7 @@ jobs:
 
       - name: Persist forward formula tracking when no research attempt was reserved
         id: persist_forward_tracking
-        if: ${{ always() && steps.active_ready.outputs.active_available == 'true' && steps.attempt_reservation.outputs.attempt_id == '' && steps.forward_formula_tracking.outcome == 'success' && steps.forward_formula_tracking.outputs.forward_tracking_updated == 'true' }}
+        if: ${{ always() && steps.attempt_reservation.outputs.attempt_id == '' && steps.forward_formula_tracking.outcome == 'success' && steps.forward_formula_tracking.outputs.forward_tracking_updated == 'true' }}
         uses: ./.github/actions/publish-automation-state
         with:
           app_client_id: ${{ vars.GENERAL_AUTOMATION_STATE_WRITER_APP_CLIENT_ID }}
@@ -844,20 +858,6 @@ jobs:
           objects: ${{ steps.forward_formula_tracking.outcome == 'success' && 'autonomous_research_state research_memory evaluation_ledger' || 'autonomous_research_state evaluation_ledger' }}
           message: "Persist V4 full-history research outcome and sanitized memory"
 
-      - name: Verify no NVIDIA request failed or had uncertain delivery before offline research
-        id: target_independent_provider_gate
-        if: ${{ always() }}
-        run: |
-          provider_research_allowed=true
-          for request_label in forward reverse forward_critique between_draws unlabelled; do
-            if [ -f "/tmp/general_nvidia_api_attempted_${request_label}" ] && [ ! -f "/tmp/general_nvidia_api_succeeded_${request_label}" ]; then
-              provider_research_allowed=false
-            fi
-          done
-          echo "provider_research_allowed=$provider_research_allowed" >> "$GITHUB_OUTPUT"
-          if [ "$provider_research_allowed" != "true" ]; then
-            echo "Target-independent autonomous research is paused because at least one NVIDIA request did not complete successfully."
-          fi
       - name: Recheck global NVIDIA safety lock before target-independent offline research
         id: target_independent_guard
         if: ${{ always() && steps.target_independent_provider_gate.outputs.provider_research_allowed == 'true' && steps.status.outputs.authorized == 'true' && steps.status.outputs.lock_clear == 'true' && env.GENERAL_NVIDIA_GUARD_PASSED == '1' && steps.research.outcome != 'failure' }}
@@ -1006,7 +1006,7 @@ jobs:
           retention-days: 30
 
       - name: Notify Telegram after forward formula tracking failure without a reserved research attempt
-        if: ${{ always() && steps.active_ready.outputs.active_available == 'true' && steps.attempt_reservation.outputs.attempt_id == '' && steps.forward_formula_tracking.outcome == 'failure' }}
+        if: ${{ always() && steps.attempt_reservation.outputs.attempt_id == '' && steps.forward_formula_tracking.outcome == 'failure' }}
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
