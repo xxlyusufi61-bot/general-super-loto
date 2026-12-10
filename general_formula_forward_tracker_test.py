@@ -451,7 +451,10 @@ class ForwardFormulaTrackingTests(unittest.TestCase):
         self.assertEqual(tracked[0]["discovery_target_date"], rows[-1]["date"])
 
     def test_two_prior_draws_are_enough_for_first_prospective_formula_score(self):
-        rows = synthetic_rows(4)
+        rows = synthetic_rows(3) + [{
+            "date": "2026-12-08",
+            "numbers": [2, 12, 22, 32, 42, 52],
+        }]
         spec = execution_dispatch.validate_execution_spec({
             "schema_version": 2,
             "direction": "forward",
