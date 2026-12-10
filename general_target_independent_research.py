@@ -688,6 +688,7 @@ def run_cycle(
         "total_candidates_tested": end_index,
         "total_catalogue_candidates": TOTAL_CANDIDATES,
         "archive_sha256": archive["archive_sha256"],
+        "history_draw_count": len(research_rows),
         "history_start_date": research_rows[0]["date"],
         "history_end_date": research_rows[-1]["date"],
         "test_start_date": research_rows[test_start]["date"],
