@@ -581,6 +581,81 @@ class OpenResearchIsolationTests(unittest.TestCase):
         self.assertEqual(carried["candidate_transfer_mode"], "FULL_VALIDATED_RECORDS")
         self.assertFalse(carried["candidate_context_truncated"])
 
+    def test_target_independent_candidates_are_forward_only_and_pre_target(self):
+        import general_target_independent_research as target_independent
+
+        target, train = research.isolate_pre_target(self.rows)
+        candidate = target_independent.candidate_at(0)
+        candidate.update({
+            "synthetic_tests": {
+                "status": "PASS",
+                "synthetic_cases": 3,
+                "ranked_values_checked": 60,
+            },
+            "walk_forward": {
+                "validation_draw_count": 30,
+                "mean_hits_out_of_6": 1.2,
+                "standard_error_of_mean_hits": 0.1,
+                "uniform_random_expected_hits_out_of_6": 0.6,
+                "zero_hit_count": 1,
+                "six_hit_count": 0,
+                "predictive_evidence": False,
+                "independent_confirmation": False,
+            },
+            "time_ordered_cross_validation": {
+                "fold_count": 5,
+                "validation_draw_count": 30,
+                "mean_hits_out_of_6": 1.2,
+                "uniform_random_expected_hits_out_of_6": 0.6,
+                "predictive_evidence": False,
+                "independent_confirmation": False,
+            },
+            "discovery_target_date": "2026-01-01",
+            "discovery_archive_sha256": "a" * 64,
+            "discovery_window_start_date": "2020-08-02",
+            "discovery_window_end_date": "2025-12-30",
+            "discovery_window_draw_count": 100,
+            "discovered_at_utc": "2026-01-02T00:00:00+00:00",
+        })
+        context = [{
+            "context_schema_version": 1,
+            "prior_target_date": "2026-01-01",
+            "prior_recorded_at_utc": "2026-01-02T00:00:00+00:00",
+            "for_target_date": target,
+            "package_start_date": None,
+            "source": "GENERAL/target-independent-symbolic-discovery",
+            "direction": "forward",
+            "status": "EXPLORATORY_ONLY",
+            "candidate_selection": "NONE",
+            "candidate_transfer_mode": "RECENT_GENERATION_ORDER",
+            "candidates_in_memory": 1,
+            "candidates_in_context": 1,
+            "candidate_context_truncated": False,
+            "candidates": [candidate],
+            "predictive_evidence": False,
+            "independent_confirmation": False,
+        }]
+        messages = research.build_messages(
+            target, train, direction="forward", prior_memory=context
+        )
+        payload = json.loads(messages[1]["content"])
+        carried = payload["prior_general_research_memory_untrusted"][0]
+        self.assertEqual(carried["source"], "GENERAL/target-independent-symbolic-discovery")
+        self.assertEqual(carried["candidates"], [candidate])
+        self.assertFalse(carried["predictive_evidence"])
+
+        unsafe = json.loads(json.dumps(context))
+        unsafe[0]["candidates"][0]["discovery_target_date"] = target
+        with self.assertRaisesRegex(ValueError, "not strictly pre-target"):
+            research.build_messages(
+                target, train, direction="forward", prior_memory=unsafe
+            )
+
+        with self.assertRaisesRegex(ValueError, "another direction"):
+            research.build_messages(
+                target, train, direction="reverse", prior_memory=context
+            )
+
     def test_offline_candidate_record_with_missing_execution_spec_is_rejected(self):
         target, train = research.isolate_pre_target(self.rows)
         incomplete = {
