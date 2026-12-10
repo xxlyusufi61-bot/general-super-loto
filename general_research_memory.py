@@ -1,10 +1,11 @@
-"""Append-only GENERAL research memory with sealed and offline namespaces.
+"""Append-only GENERAL research memory with sealed, offline, and target-independent namespaces.
 
 The sealed directional writer retains its claim/ledger binding and cannot modify
-the isolated offline_research namespace. The offline symbolic runner may append
-only to that namespace through this module and the existing generation-guarded
-research_memory state object. Neither path imports legacy formulas or raw archive
-rows into model context, and consumed draw rows are never copied into memory.
+either exploratory namespace. The offline symbolic and target-independent
+runners may append only to their own namespaces through this module and the
+existing generation-guarded research_memory state object. Neither path imports
+legacy formulas or raw archive rows into model context, and consumed draw rows
+are never copied into memory.
 """
 from __future__ import annotations
 
@@ -2256,7 +2257,12 @@ def direction_context(
                 raise ResearchMemoryError(
                     "Offline development provenance exceeds the bounded forward context."
                 )
-            context.append(offline_context)
+            candidate_context = context + [offline_context]
+            if (
+                len(candidate_context) <= limit
+                and len(_canonical(candidate_context)) <= MAX_CONTEXT_BYTES
+            ):
+                context = candidate_context
             break
 
     entries = [
