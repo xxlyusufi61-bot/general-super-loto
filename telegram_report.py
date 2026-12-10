@@ -803,16 +803,12 @@ def _target_independent_formula_description(candidate):
     parameters = candidate["parameters"]
     scale = _format_symbolic_parameter(parameters["scale"])
     weight = _format_symbolic_parameter(parameters["distance_weight"])
-    if family in {"distance_kernel", "recency_distance_kernel", "age_additive_distance_kernel"}:
-        distance = "abs(v-c)"
-    else:
-        modulus = parameters["modulus"]
-        distance = f"abs((v mod {modulus})-(c mod {modulus}))"
-    if family in {"distance_kernel", "modular_distance_kernel"}:
+    distance = "abs(v-c)"
+    if family == "distance_kernel":
         return f"SUM 1/({weight}*{distance}+{scale})"
-    if family in {"recency_distance_kernel", "modular_recency_distance_kernel"}:
+    if family == "recency_distance_kernel":
         return f"SUM 1/(({distance}+1)*({weight}*age+{scale}))"
-    if family in {"age_additive_distance_kernel", "modular_age_additive_distance_kernel"}:
+    if family == "age_additive_distance_kernel":
         return f"SUM 1/({distance}+{weight}*age+{scale})"
     raise ValueError("Unknown target-independent symbolic formula family.")
 
