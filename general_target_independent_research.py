@@ -20,7 +20,7 @@ from typing import Any
 import general_hypothesis_execution as engine
 import general_sealed_evaluation as sealed
 
-VERSION = "0.2.0"
+VERSION = "0.3.0"
 SCHEMA_VERSION = 1
 BATCH_SIZE = 16
 MIN_TRAIN_DRAWS = 40
@@ -587,7 +587,7 @@ def run_cycle(
         "schema_version": 1,
         "runner_version": VERSION,
         "status": "COMPLETED_TARGET_INDEPENDENT_EXPLORATION",
-        "catalogue_version": 2,
+        "catalogue_version": 3,
         "candidate_index_start": start_index,
         "candidate_index_end_exclusive": end_index,
         "candidate_count": len(results),
