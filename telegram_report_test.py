@@ -60,6 +60,7 @@ class TelegramReportTests(unittest.TestCase):
         return {
             "schema_version": 1,
             "runner_version": target_independent.VERSION,
+            "catalogue_version": target_independent.CATALOGUE_VERSION,
             "status": "COMPLETED_TARGET_INDEPENDENT_EXPLORATION",
             "candidate_index_start": 0,
             "candidate_index_end_exclusive": 1,
@@ -67,6 +68,7 @@ class TelegramReportTests(unittest.TestCase):
             "total_candidates_tested": 1,
             "total_catalogue_candidates": target_independent.TOTAL_CANDIDATES,
             "archive_sha256": "a" * 64,
+            "history_draw_count": 1000,
             "history_start_date": "2020-08-02",
             "history_end_date": "2026-11-28",
             "test_start_date": "2026-10-01",
@@ -89,6 +91,7 @@ class TelegramReportTests(unittest.TestCase):
             "future_draw_validation_performed": False,
             "promising_candidate_count": 0,
             "candidates": [candidate],
+            "interpretation": "Historical metrics are exploratory only; future validation remains required.",
         }
 
     def test_target_independent_report_is_number_safe_and_exploratory(self):
