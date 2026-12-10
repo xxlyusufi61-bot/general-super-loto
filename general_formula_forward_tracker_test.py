@@ -87,12 +87,18 @@ class ForwardFormulaTrackingTests(unittest.TestCase):
                 "draw_count": 40,
             }
             old_entry["cycle_id"] = hashlib.sha256(b"previous-cycle").hexdigest()
+            registration_day = date.fromisoformat(rows[39]["date"]) + timedelta(days=1)
+            registered_at = datetime.combine(
+                registration_day,
+                datetime.min.time(),
+                tzinfo=timezone.utc,
+            ).replace(hour=10).isoformat()
             formula = tracker._new_formula_entry(
                 old_entry,
-                registered_at_utc="2026-12-04T10:00:00+00:00",
+                registered_at_utc=registered_at,
             )
             tracking_doc = tracker.empty_tracking_document()
-            tracking_doc["activated_at_utc"] = "2026-12-04T10:00:00+00:00"
+            tracking_doc["activated_at_utc"] = registered_at
             tracking_doc["activation_target_date"] = rows[40]["date"]
             tracking_doc["entries"] = [formula]
             memory_doc = research_memory.empty_memory()
@@ -105,7 +111,11 @@ class ForwardFormulaTrackingTests(unittest.TestCase):
                               side_effect=lambda value, path: saved.setdefault("tracking", copy.deepcopy(value))):
                 result = tracker.process_tracking(
                     archive_path, root / "unused-memory.json", run_id="new-run",
-                    now=datetime(2026, 12, 4, 10, 5, tzinfo=timezone.utc),
+                    now=datetime.combine(
+                        date.fromisoformat(rows[-1]["date"]) + timedelta(days=1),
+                        datetime.min.time(),
+                        tzinfo=timezone.utc,
+                    ).replace(hour=10, minute=5),
                 )
 
             updated = saved["tracking"]
@@ -165,126 +175,160 @@ class ForwardFormulaTrackingTests(unittest.TestCase):
             self.assertEqual(result["formula_summaries"][0]["evaluation_count"], 0)
             self.assertIsNone(result["formula_summaries"][0]["mean_hits_out_of_6"])
 
-    def test_target_independent_candidate_is_frozen_and_scored_only_on_later_draws(self):
+    def test_target_independent_candidate_is_frozen_and_scored_only_after_registration(self):
         import general_target_independent_research as target_independent
 
-        rows = synthetic_rows(80)
+        discovery_rows = synthetic_rows(80)
+        discovery_target = discovery_rows[-1]["date"]
+        history_end = discovery_rows[-2]["date"]
+        discovered_at = datetime.combine(
+            date.fromisoformat(discovery_target),
+            datetime.min.time(),
+            tzinfo=timezone.utc,
+        ).isoformat()
+        candidate = target_independent.candidate_at(0)
+        candidate.update({
+            "synthetic_tests": {
+                "status": "PASS",
+                "synthetic_cases": 3,
+                "ranked_values_checked": 60,
+            },
+            "walk_forward": {
+                "validation_draw_count": 30,
+                "mean_hits_out_of_6": 1.2,
+                "standard_error_of_mean_hits": 0.1,
+                "uniform_random_expected_hits_out_of_6": 0.6,
+                "zero_hit_count": 1,
+                "six_hit_count": 0,
+                "predictive_evidence": False,
+                "independent_confirmation": False,
+            },
+            "time_ordered_cross_validation": {
+                "fold_count": 5,
+                "validation_draw_count": 30,
+                "mean_hits_out_of_6": 1.2,
+                "uniform_random_expected_hits_out_of_6": 0.6,
+                "predictive_evidence": False,
+                "independent_confirmation": False,
+            },
+            "discovery_target_date": discovery_target,
+            "discovery_archive_sha256": tracker._prefix_hash(discovery_rows[:-1]),
+            "discovery_window_start_date": discovery_rows[0]["date"],
+            "discovery_window_end_date": history_end,
+            "discovery_window_draw_count": len(discovery_rows) - 1,
+            "discovered_at_utc": discovered_at,
+        })
+        target_independent._validate_candidate_record(candidate)
+
+        memory_doc = research_memory.empty_memory()
+        namespace = memory_doc["target_independent_research"]
+        namespace["next_candidate_index"] = 1
+        namespace["total_candidates_tested"] = 1
+        namespace["total_batches"] = 1
+        namespace["family_test_counts"][candidate["family"]] = 1
+        namespace["promising_candidates"] = [candidate]
+        namespace["last_batch"] = {
+            "start_index": 0,
+            "end_index": 1,
+            "candidate_count": 1,
+            "archive_sha256": "a" * 64,
+            "discovery_archive_sha256": candidate["discovery_archive_sha256"],
+            "discovery_window_draw_count": len(discovery_rows) - 1,
+            "family_test_counts": {
+                family: 1 if family == candidate["family"] else 0
+                for family in target_independent.FAMILIES
+            },
+            "history_start_date": discovery_rows[0]["date"],
+            "history_end_date": history_end,
+            "test_start_date": discovery_rows[-31]["date"],
+            "test_end_date": history_end,
+            "isolated_target_date": discovery_target,
+            "test_draw_count": 30,
+            "mean_hits_out_of_6": 1.2,
+            "random_baseline": 0.6,
+            "created_at_utc": discovered_at,
+            "candidate_generation_used_archive_values": False,
+            "active_target_excluded_from_scoring": True,
+            "active_target_numbers_used_for_scoring": False,
+            "candidate_selection": "NONE",
+            "predictive_evidence": False,
+        }
+
+        # A newer draw is already in the archive when GENERAL first registers
+        # this older frozen candidate. That draw must not be backfilled.
+        registration_visible_target = {
+            "date": "2026-12-01",
+            "numbers": [2, 10, 18, 26, 34, 42],
+        }
+        rows_at_registration = discovery_rows + [registration_visible_target]
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             archive_path = root / "archive.json"
-            archive = self._archive(archive_path, rows)
-            discovery_target = rows[-2]["date"]
-            history_end = rows[-3]["date"]
-            discovered_at = datetime.combine(
-                date.fromisoformat(discovery_target),
-                datetime.min.time(),
-                tzinfo=timezone.utc,
-            ).isoformat()
-            candidate = target_independent.candidate_at(0)
-            candidate.update({
-                "synthetic_tests": {
-                    "status": "PASS",
-                    "synthetic_cases": 3,
-                    "ranked_values_checked": 60,
-                },
-                "walk_forward": {
-                    "validation_draw_count": 30,
-                    "mean_hits_out_of_6": 1.2,
-                    "standard_error_of_mean_hits": 0.1,
-                    "uniform_random_expected_hits_out_of_6": 0.6,
-                    "zero_hit_count": 1,
-                    "six_hit_count": 0,
-                    "predictive_evidence": False,
-                    "independent_confirmation": False,
-                },
-                "time_ordered_cross_validation": {
-                    "fold_count": 5,
-                    "validation_draw_count": 30,
-                    "mean_hits_out_of_6": 1.2,
-                    "uniform_random_expected_hits_out_of_6": 0.6,
-                    "predictive_evidence": False,
-                    "independent_confirmation": False,
-                },
-                "discovery_target_date": discovery_target,
-                "discovery_archive_sha256": tracker._prefix_hash(rows[:-2]),
-                "discovery_window_start_date": rows[0]["date"],
-                "discovery_window_end_date": history_end,
-                "discovery_window_draw_count": len(rows) - 2,
-                "discovered_at_utc": discovered_at,
-            })
-            target_independent._validate_candidate_record(candidate)
-
-            memory_doc = research_memory.empty_memory()
-            namespace = memory_doc["target_independent_research"]
-            namespace["next_candidate_index"] = 1
-            namespace["total_candidates_tested"] = 1
-            namespace["total_batches"] = 1
-            namespace["family_test_counts"][candidate["family"]] = 1
-            namespace["promising_candidates"] = [candidate]
-            namespace["last_batch"] = {
-                "start_index": 0,
-                "end_index": 1,
-                "candidate_count": 1,
-                "archive_sha256": "a" * 64,
-                "discovery_archive_sha256": candidate["discovery_archive_sha256"],
-                "discovery_window_draw_count": len(rows) - 2,
-                "family_test_counts": {
-                    family: 1 if family == candidate["family"] else 0
-                    for family in target_independent.FAMILIES
-                },
-                "history_start_date": rows[0]["date"],
-                "history_end_date": history_end,
-                "test_start_date": rows[-32]["date"],
-                "test_end_date": history_end,
-                "isolated_target_date": discovery_target,
-                "test_draw_count": 30,
-                "mean_hits_out_of_6": 1.2,
-                "random_baseline": 0.6,
-                "created_at_utc": discovered_at,
-                "candidate_generation_used_archive_values": False,
-                "active_target_excluded_from_scoring": True,
-                "active_target_numbers_used_for_scoring": False,
-                "candidate_selection": "NONE",
-                "predictive_evidence": False,
-            }
+            self._archive(archive_path, rows_at_registration)
             saved = {}
 
-            with patch.object(research_memory, "load_memory", return_value=memory_doc), patch.object(
+            def persist_tracking(value, path):
+                memory_doc["forward_formula_tracking"] = copy.deepcopy(value)
+                saved["tracking"] = copy.deepcopy(value)
+                return {"status": "UPDATED"}
+
+            with patch.object(
+                research_memory,
+                "load_memory",
+                side_effect=lambda path: memory_doc,
+            ), patch.object(
                 research_memory,
                 "update_forward_formula_tracking",
-                side_effect=lambda value, path: saved.setdefault("tracking", copy.deepcopy(value)),
+                side_effect=persist_tracking,
             ):
-                result = tracker.process_tracking(
+                first = tracker.process_tracking(
                     archive_path,
                     root / "unused-memory.json",
-                    run_id="target-independent-run",
-                    now=datetime(2026, 12, 4, 10, 5, tzinfo=timezone.utc),
+                    run_id="target-independent-register",
+                    now=datetime(2026, 12, 2, 10, 5, tzinfo=timezone.utc),
                 )
 
-        updated = saved["tracking"]
-        self.assertEqual(result["registered_formula_count"], 1)
-        self.assertEqual(result["new_forward_draw_evaluations"], 1)
-        self.assertEqual(len(updated["entries"]), 1)
-        formula = updated["entries"][0]
-        self.assertEqual(
-            formula["source"],
-            "GENERAL/target-independent-symbolic-discovery",
-        )
-        self.assertEqual(formula["discovery_target_date"], discovery_target)
-        self.assertEqual(
-            [item["target_date"] for item in formula["evaluations"]],
-            [rows[-1]["date"]],
-        )
-        self.assertEqual(result["formula_summaries"][0]["source"], formula["source"])
-        serialized = json.dumps(updated)
-        self.assertNotIn('"numbers"', serialized)
-        self.assertNotIn('"predicted_numbers"', serialized)
-        tracker.validate_tracking_sources(
-            updated,
-            [],
-            memory_doc["target_independent_research"],
-        )
-        tracker.validate_tracking_archive_bindings(updated, rows)
+                self.assertEqual(first["registered_formula_count"], 1)
+                self.assertEqual(first["new_forward_draw_evaluations"], 0)
+                self.assertEqual(saved["tracking"]["entries"][0]["evaluations"], [])
+
+                future_target = {
+                    "date": "2026-12-05",
+                    "numbers": [3, 11, 19, 27, 35, 43],
+                }
+                rows_after_future_draw = rows_at_registration + [future_target]
+                self._archive(archive_path, rows_after_future_draw)
+                second = tracker.process_tracking(
+                    archive_path,
+                    root / "unused-memory.json",
+                    run_id="target-independent-future",
+                    now=datetime(2026, 12, 6, 10, 5, tzinfo=timezone.utc),
+                )
+
+            updated = saved["tracking"]
+            self.assertEqual(second["registered_formula_count"], 0)
+            self.assertEqual(second["new_forward_draw_evaluations"], 1)
+            self.assertEqual(len(updated["entries"]), 1)
+            formula = updated["entries"][0]
+            self.assertEqual(
+                formula["source"],
+                "GENERAL/target-independent-symbolic-discovery",
+            )
+            self.assertEqual(formula["discovery_target_date"], discovery_target)
+            self.assertEqual(
+                [item["target_date"] for item in formula["evaluations"]],
+                ["2026-12-05"],
+            )
+            self.assertEqual(second["formula_summaries"][0]["source"], formula["source"])
+            serialized = json.dumps(updated)
+            self.assertNotIn('"numbers"', serialized)
+            self.assertNotIn('"predicted_numbers"', serialized)
+            tracker.validate_tracking_sources(
+                updated,
+                [],
+                memory_doc["target_independent_research"],
+            )
+            tracker.validate_tracking_archive_bindings(updated, rows_after_future_draw)
 
     def test_two_draw_discovery_registers_formula_without_backfill(self):
         rows = synthetic_rows(3)
