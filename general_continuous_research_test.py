@@ -683,8 +683,6 @@ class ContinuousBudgetPreflightTests(unittest.TestCase):
         self.assertEqual(legacy["daily_max_requests"], 200)
 
 
-if __name__ == "__main__":
-    unittest.main(verbosity=2)
 
 class TargetIndependentWorkflowIntegrationTests(unittest.TestCase):
     @classmethod
@@ -764,8 +762,8 @@ class TargetIndependentWorkflowIntegrationTests(unittest.TestCase):
         telegram = self.step_block("Send target-independent formula and test summary to Telegram")
         continuation = self.step_block("Decide whether another research turn is safe")
         positions = [
-            self.workflow.index("      - name: Verify no NVIDIA request failed or had uncertain delivery before offline research"),
             self.workflow.index("      - name: Detect pending sealed claim before any offline research"),
+            self.workflow.index("      - name: Verify no NVIDIA request failed or had uncertain delivery before offline research"),
             self.workflow.index("      - name: Recheck global NVIDIA safety lock before target-independent offline research"),
             self.workflow.index("      - name: Run target-independent continuous symbolic exploration"),
             self.workflow.index("      - name: Persist target-independent research learning"),
@@ -781,3 +779,5 @@ class TargetIndependentWorkflowIntegrationTests(unittest.TestCase):
         self.assertIn("TARGET_INDEPENDENT_REPORT_OUTCOME", continuation)
         self.assertIn('if [ "$TARGET_INDEPENDENT_REPORT_OUTCOME" != "success" ]; then', continuation)
 
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
