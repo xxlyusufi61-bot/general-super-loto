@@ -30,7 +30,7 @@ from general_execution_spec_dispatch import (
 )
 
 VERSION = "0.3.0"
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 PROJECT = "GENERAL Super Loto"
 RESEARCH_EPOCH = "general-open-research-memory-v2"
 RESEARCH_SCOPE_START = date(2020, 8, 2)
@@ -638,6 +638,7 @@ def empty_memory() -> dict[str, Any]:
     # existing research_memory state object. It is not a fifth state-store object.
     from general_offline_hypothesis_discovery import empty_memory as empty_offline_memory
     from general_formula_forward_tracker import empty_tracking_document
+    from general_target_independent_research import empty_memory as empty_target_independent_memory
     return {
         "schema_version": SCHEMA_VERSION,
         "project": PROJECT,
@@ -651,6 +652,7 @@ def empty_memory() -> dict[str, Any]:
         "entries": [],
         "offline_research": empty_offline_memory(),
         "forward_formula_tracking": empty_tracking_document(),
+        "target_independent_research": empty_target_independent_memory(),
     }
 
 
@@ -988,23 +990,33 @@ def load_memory(path: str | Path = MEMORY_PATH) -> dict[str, Any]:
         raise ResearchMemoryError("Research-memory file could not be read as valid UTF-8 JSON.") from None
     legacy_keys = {"schema_version", "project", "research_epoch", "purpose", "entries"}
     schema3_keys = legacy_keys | {"offline_research"}
-    current_keys = schema3_keys | {"forward_formula_tracking"}
+    schema4_keys = schema3_keys | {"forward_formula_tracking"}
+    current_keys = schema4_keys | {"target_independent_research"}
     if not isinstance(payload, dict):
         raise ResearchMemoryError("Research-memory file has an invalid schema; failing closed.")
-    # Older schema-v2/v3 state is upgraded in memory only. The next legitimate
-    # generation-guarded research_memory write persists schema v4.
+    # Schema-v2/v3/v4 state is upgraded in memory only. The next legitimate
+    # generation-guarded research_memory write persists schema v5.
     if payload.get("schema_version") == 2 and set(payload) == legacy_keys:
         payload = dict(payload)
         payload["schema_version"] = SCHEMA_VERSION
         from general_offline_hypothesis_discovery import empty_memory as empty_offline_memory
         from general_formula_forward_tracker import empty_tracking_document
+        from general_target_independent_research import empty_memory as empty_target_independent_memory
         payload["offline_research"] = empty_offline_memory()
         payload["forward_formula_tracking"] = empty_tracking_document()
+        payload["target_independent_research"] = empty_target_independent_memory()
     elif payload.get("schema_version") == 3 and set(payload) == schema3_keys:
         payload = dict(payload)
         payload["schema_version"] = SCHEMA_VERSION
         from general_formula_forward_tracker import empty_tracking_document
+        from general_target_independent_research import empty_memory as empty_target_independent_memory
         payload["forward_formula_tracking"] = empty_tracking_document()
+        payload["target_independent_research"] = empty_target_independent_memory()
+    elif payload.get("schema_version") == 4 and set(payload) == schema4_keys:
+        payload = dict(payload)
+        payload["schema_version"] = SCHEMA_VERSION
+        from general_target_independent_research import empty_memory as empty_target_independent_memory
+        payload["target_independent_research"] = empty_target_independent_memory()
     if (
         set(payload) != current_keys
         or type(payload.get("schema_version")) is not int
@@ -1018,9 +1030,11 @@ def load_memory(path: str | Path = MEMORY_PATH) -> dict[str, Any]:
         raise ResearchMemoryError("Research-memory file has an invalid schema; failing closed.")
     from general_offline_hypothesis_discovery import validate_memory_document
     from general_formula_forward_tracker import validate_tracking_document
+    from general_target_independent_research import validate_memory_document as validate_target_independent_memory
     try:
         validate_memory_document(payload["offline_research"])
         validate_tracking_document(payload["forward_formula_tracking"])
+        validate_target_independent_memory(payload["target_independent_research"])
     except Exception as exc:
         raise ResearchMemoryError(
             "A GENERAL research-memory namespace failed its independent validator: "
@@ -1084,6 +1098,61 @@ def append_offline_research_memory(
         "status": "APPENDED",
         "offline_entries": len(checked_offline["entries"]),
         "sealed_entries_unchanged": True,
+    }
+
+
+def append_target_independent_research_memory(
+    updated_research: dict[str, Any],
+    *,
+    path: str | Path = MEMORY_PATH,
+) -> dict[str, Any]:
+    """Append exactly one target-independent catalogue batch to the existing state object."""
+    from general_target_independent_research import validate_memory_document
+    current = load_memory(path)
+    previous = current["target_independent_research"]
+    checked = validate_memory_document(updated_research)
+    last = checked.get("last_batch")
+    old_last = previous.get("last_batch")
+    if (
+        last is None
+        or last["start_index"] != previous["next_candidate_index"]
+        or last["end_index"] != checked["next_candidate_index"]
+        or checked["next_candidate_index"] <= previous["next_candidate_index"]
+        or checked["total_candidates_tested"] - previous["total_candidates_tested"] != last["candidate_count"]
+        or checked["total_batches"] != previous["total_batches"] + 1
+        or checked["promising_candidates"][:len(previous["promising_candidates"])]
+            != previous["promising_candidates"]
+        or any(
+            checked["family_test_counts"][family] < previous["family_test_counts"][family]
+            for family in checked["family_test_counts"]
+        )
+    ):
+        raise ResearchMemoryError(
+            "Target-independent learning must advance exactly one append-only catalogue batch."
+        )
+    if old_last is not None and last["start_index"] != old_last["end_index"]:
+        raise ResearchMemoryError("Target-independent catalogue batches must be contiguous.")
+    updated = dict(current)
+    updated["target_independent_research"] = checked
+    target = Path(path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    temporary = target.with_name(target.name + ".tmp")
+    temporary.write_text(
+        json.dumps(updated, ensure_ascii=False, indent=2, allow_nan=False) + "\n",
+        encoding="utf-8",
+    )
+    verified = load_memory(temporary)
+    if verified != updated:
+        raise ResearchMemoryError("Target-independent research append failed read-back validation.")
+    temporary.replace(target)
+    return {
+        "status": "APPENDED",
+        "total_candidates_tested": checked["total_candidates_tested"],
+        "total_batches": checked["total_batches"],
+        "promising_candidates": len(checked["promising_candidates"]),
+        "sealed_entries_unchanged": True,
+        "offline_entries_unchanged": True,
+        "forward_tracking_unchanged": True,
     }
 
 
