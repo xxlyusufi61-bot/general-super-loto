@@ -760,6 +760,7 @@ class TargetIndependentWorkflowIntegrationTests(unittest.TestCase):
         runner = self.step_block("Run target-independent continuous symbolic exploration")
         persist = self.step_block("Persist target-independent research learning")
         telegram = self.step_block("Send target-independent formula and test summary to Telegram")
+        failure_notice = self.step_block("Notify Telegram after target-independent research failure")
         continuation = self.step_block("Decide whether another research turn is safe")
         positions = [
             self.workflow.index("      - name: Detect pending sealed claim before any offline research"),
@@ -775,6 +776,9 @@ class TargetIndependentWorkflowIntegrationTests(unittest.TestCase):
         self.assertIn("steps.target_independent_research.outputs.target_independent_candidate_count != '0'", persist)
         self.assertIn("steps.persist_target_independent_memory.outcome == 'success'", telegram)
         self.assertIn("--kind target-independent", telegram)
+        self.assertIn("always()", failure_notice)
+        self.assertIn("steps.persist_target_independent_memory.outcome == 'failure'", failure_notice)
+        self.assertIn("steps.telegram_target_independent.outcome == 'failure'", failure_notice)
         self.assertIn("TARGET_INDEPENDENT_RUN_OUTCOME", continuation)
         self.assertIn("TARGET_INDEPENDENT_REPORT_OUTCOME", continuation)
         self.assertIn('if [ "$TARGET_INDEPENDENT_REPORT_OUTCOME" != "success" ]; then', continuation)
