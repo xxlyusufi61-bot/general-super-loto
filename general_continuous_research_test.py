@@ -730,6 +730,34 @@ class TargetIndependentWorkflowIntegrationTests(unittest.TestCase):
         self.assertNotIn("GENERAL_ALLOW_NVIDIA_CALL", runner)
         self.assertIn("general_target_independent_research.py run", runner)
 
+    def test_continuation_preflight_blocks_any_pending_sealed_recovery(self):
+        with (
+            patch.object(
+                continuous.research_memory,
+                "load_memory",
+                return_value={"target_independent_research": {}},
+            ),
+            patch(
+                "general_sealed_evaluation.load_ledger",
+                return_value={"entries": [{"state": "CLAIMED"}]},
+            ),
+            patch(
+                "general_sealed_evaluation.ledger_has_pending_claim",
+                return_value=True,
+            ),
+            patch.object(
+                continuous.target_independent_research,
+                "catalogue_available",
+            ) as catalogue_available,
+        ):
+            result = continuous._target_independent_catalogue_available(
+                "unused-memory.json",
+                "unused-archive.json",
+                "unused-ledger.json",
+            )
+        self.assertFalse(result)
+        catalogue_available.assert_not_called()
+
     def test_symbolic_memory_is_persisted_before_telegram_and_before_continuation(self):
         runner = self.step_block("Run target-independent continuous symbolic exploration")
         persist = self.step_block("Persist target-independent research learning")
