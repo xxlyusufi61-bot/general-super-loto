@@ -168,7 +168,7 @@ class ForwardFormulaTrackingTests(unittest.TestCase):
     def test_target_independent_candidate_is_frozen_and_scored_only_on_later_draws(self):
         import general_target_independent_research as target_independent
 
-        rows = synthetic_rows(43)
+        rows = synthetic_rows(80)
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             archive_path = root / "archive.json"
