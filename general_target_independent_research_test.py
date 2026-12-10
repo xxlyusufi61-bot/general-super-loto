@@ -54,10 +54,9 @@ class TargetIndependentResearchTests(unittest.TestCase):
 
     def test_candidate_specs_pass_execution_and_synthetic_contract_validation(self):
         indices = (
-            0, 99999, 100000, 199999, 200000, 299999,
-            300000, 300001, 300000 + research.MAX_SCALE - 1,
-            300000 + research.MODULAR_BLOCK,
-            300000 + 2 * research.MODULAR_BLOCK,
+            0, 1, 2, 3, 61, 62, 120, 121, 179,
+            180, research.CATALOGUE_PER_SCALE * 99999,
+            research.TOTAL_CANDIDATES - 1,
         )
         for index in indices:
             candidate = research.candidate_at(index)
