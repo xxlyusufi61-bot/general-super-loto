@@ -267,6 +267,7 @@ class ContinuousSessionContextTests(unittest.TestCase):
 
         with (
             patch.object(continuous.state_writer, "GitHubStateStoreWriter", ReadOnlyStore),
+            patch.object(continuous, "_target_independent_catalogue_available", return_value=False),
             patch.object(continuous.autonomous, "read_state", return_value=state),
             patch.object(
                 continuous.autonomous, "authorization_status",
@@ -334,6 +335,7 @@ class ContinuousSessionContextTests(unittest.TestCase):
 
         with (
             patch.object(continuous.state_writer, "GitHubStateStoreWriter", ReadOnlyStore),
+            patch.object(continuous, "_target_independent_catalogue_available", return_value=True),
             patch.object(continuous.autonomous, "read_state", return_value=state),
             patch.object(
                 continuous.autonomous, "authorization_status",
@@ -387,6 +389,7 @@ class ContinuousSessionContextTests(unittest.TestCase):
 
         with (
             patch.object(continuous.state_writer, "GitHubStateStoreWriter", ReadOnlyStore),
+            patch.object(continuous, "_target_independent_catalogue_available", return_value=True),
             patch.object(continuous.autonomous, "read_state", return_value=state),
             patch.object(continuous.autonomous, "authorization_status", return_value={"authorized": True}),
             patch.object(continuous.nvidia, "read_remote_lock", return_value=({"locked": False}, "lock-sha")),
