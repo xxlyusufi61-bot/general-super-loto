@@ -321,9 +321,11 @@ def validate_memory_document(payload: Any) -> dict[str, Any]:
     if last is not None:
         last_keys = {
             "start_index", "end_index", "candidate_count", "archive_sha256",
-            "history_start_date", "history_end_date", "test_start_date",
-            "test_end_date", "isolated_target_date", "test_draw_count", "mean_hits_out_of_6",
-            "random_baseline", "created_at_utc", "candidate_generation_used_archive_values",
+            "discovery_archive_sha256", "discovery_window_draw_count",
+            "family_test_counts", "history_start_date", "history_end_date",
+            "test_start_date", "test_end_date", "isolated_target_date",
+            "test_draw_count", "mean_hits_out_of_6", "random_baseline",
+            "created_at_utc", "candidate_generation_used_archive_values",
             "active_target_excluded_from_scoring", "active_target_numbers_used_for_scoring",
             "candidate_selection", "predictive_evidence",
         }
@@ -335,6 +337,18 @@ def validate_memory_document(payload: Any) -> dict[str, Any]:
             or last["end_index"] != cursor
             or last["candidate_count"] != last["end_index"] - last["start_index"]
             or not isinstance(last["archive_sha256"], str) or not SHA_RE.fullmatch(last["archive_sha256"])
+            or not isinstance(last["discovery_archive_sha256"], str)
+            or not SHA_RE.fullmatch(last["discovery_archive_sha256"])
+            or type(last["discovery_window_draw_count"]) is not int
+            or last["discovery_window_draw_count"] < MIN_TRAIN_DRAWS + 5
+            or not isinstance(last["family_test_counts"], dict)
+            or set(last["family_test_counts"]) != set(FAMILIES)
+            or any(
+                type(last["family_test_counts"][family]) is not int
+                or last["family_test_counts"][family] < 0
+                for family in FAMILIES
+            )
+            or sum(last["family_test_counts"].values()) != last["candidate_count"]
             or type(last["test_draw_count"]) is not int or not 1 <= last["test_draw_count"] <= MAX_WALK_FORWARD_DRAWS
             or type(last["mean_hits_out_of_6"]) not in {int, float}
             or not math.isfinite(float(last["mean_hits_out_of_6"]))
@@ -604,6 +618,12 @@ def run_cycle(
         "end_index": end_index,
         "candidate_count": len(results),
         "archive_sha256": archive["archive_sha256"],
+        "discovery_archive_sha256": discovery_archive_sha256,
+        "discovery_window_draw_count": len(research_rows),
+        "family_test_counts": {
+            family: sum(item["family"] == family for item in results)
+            for family in FAMILIES
+        },
         "history_start_date": research_rows[0]["date"],
         "history_end_date": research_rows[-1]["date"],
         "test_start_date": research_rows[test_start]["date"],
