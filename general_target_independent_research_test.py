@@ -49,6 +49,30 @@ class TargetIndependentResearchTests(unittest.TestCase):
             8,
         )
 
+    def test_catalogue_does_not_define_any_modular_or_mod5_projection(self):
+        self.assertEqual(
+            research.FAMILIES,
+            (
+                "distance_kernel",
+                "recency_distance_kernel",
+                "age_additive_distance_kernel",
+            ),
+        )
+
+        def walk(node):
+            if isinstance(node, dict):
+                self.assertNotEqual(node.get("op"), "mod")
+                for value in node.values():
+                    walk(value)
+            elif isinstance(node, list):
+                for value in node:
+                    walk(value)
+
+        for index in (0, 1, 2, 3, 62, 121, research.TOTAL_CANDIDATES - 1):
+            candidate = research.candidate_at(index)
+            self.assertNotIn("modulus", candidate["parameters"])
+            walk(candidate["execution_spec"])
+
     def test_candidate_specs_pass_execution_and_synthetic_contract_validation(self):
         indices = (
             0, 1, 2, 3, 61, 62, 120, 121, 179,
