@@ -998,7 +998,7 @@ class DirectionalMemoryContextTests(unittest.TestCase):
             "discovery_window_start_date": "2020-08-02",
             "discovery_window_end_date": "2026-12-01",
             "discovery_window_draw_count": 1000,
-            "discovered_at_utc": datetime.now(timezone.utc).isoformat(),
+            "discovered_at_utc": "2026-12-04T00:00:00+00:00",
         })
         target_independent._validate_candidate_record(candidate)
 
