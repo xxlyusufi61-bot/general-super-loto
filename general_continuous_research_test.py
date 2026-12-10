@@ -1,4 +1,6 @@
 import copy
+import json
+import tempfile
 import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -514,7 +516,7 @@ class TargetIndependentContinuationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             path = Path(temporary) / "research-memory.json"
             path.write_text(
-                __import__("json").dumps(continuous.research_memory.empty_memory()),
+                json.dumps(continuous.research_memory.empty_memory()),
                 encoding="utf-8",
             )
             self.assertTrue(continuous._target_independent_catalogue_available(path))
