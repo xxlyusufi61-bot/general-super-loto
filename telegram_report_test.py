@@ -64,7 +64,11 @@ class TelegramReportTests(unittest.TestCase):
             "history_start_date": "2020-08-02",
             "history_end_date": "2026-12-01",
             "test_start_date": "2026-10-01",
-            "test_end_date": "2026-12-01",
+            "test_end_date": "2026-11-28",
+            "isolated_target_date": "2026-12-01",
+            "active_target_excluded_from_scoring": True,
+            "active_target_numbers_used_for_scoring": False,
+            "active_target_numbers_exposed_to_candidate_generation": False,
             "test_draw_count": 30,
             "random_baseline": 0.6,
             "candidate_generation_used_archive_values": False,
@@ -93,10 +97,20 @@ class TelegramReportTests(unittest.TestCase):
         self.assertIn("5-kat CV 0.650/6", messages[0])
         self.assertIn("bağımsız holdout değildir", messages[0])
         self.assertIn("Gelecek çekiliş doğrulaması yapılmadı", messages[0])
+        self.assertIn("İzole gün 2026-12-01 puanlamaya alınmadı", messages[0])
         self.assertNotIn('"numbers"', messages[0])
         self.assertNotIn('"predicted_numbers"', messages[0])
         self.assertNotIn('"execution_spec"', messages[0])
 
+    def test_target_independent_report_rejects_scoring_of_the_isolated_target(self):
+        report = self._target_independent_report_fixture()
+        report["test_end_date"] = report["isolated_target_date"]
+        with self.assertRaisesRegex(ValueError, "exclude the isolated target"):
+            format_target_independent_research_messages(report)
+        report = self._target_independent_report_fixture()
+        report["active_target_excluded_from_scoring"] = False
+        with self.assertRaisesRegex(ValueError, "exclude the isolated target"):
+            format_target_independent_research_messages(report)
     def test_target_independent_report_rejects_any_predictive_claim_or_exposure(self):
         report = self._target_independent_report_fixture()
         report["predictive_evidence"] = True
