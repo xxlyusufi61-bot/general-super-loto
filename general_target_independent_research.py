@@ -423,9 +423,27 @@ def run_cycle(
     if rows[-1]["date"] != archive["last_date"]:
         raise TargetIndependentResearchError("Canonical latest draw does not match the validated archive watermark.")
     isolated_target_date = rows[-1]["date"]
-    # The newest canonical draw is the current isolated target. It is not
-    # passed to candidate generation, walk-forward scoring, or CV.
-    research_rows = rows[:-1]
+    isolation = sealed.guard.isolate_target(rows, isolated_target_date)
+    if (
+        not isinstance(isolation, dict)
+        or isolation.get("isolation_pass") is not True
+        or isolation.get("target_present_in_archive") is not True
+        or isolation.get("target_date") != isolated_target_date
+        or isolation.get("target_numbers_exposed") is not False
+    ):
+        raise TargetIndependentResearchError("Data Guard did not verify complete isolation of the newest target.")
+    research_rows = isolation.get("train")
+    expected_pre_target_dates = [
+        row["date"] for row in rows if row["date"] < isolated_target_date
+    ]
+    if (
+        not isinstance(research_rows, list)
+        or [row["date"] for row in research_rows] != expected_pre_target_dates
+        or any(row["date"] >= isolated_target_date for row in research_rows)
+    ):
+        raise TargetIndependentResearchError("Data Guard pre-target history does not exactly match canonical chronology.")
+    # The isolated target values are never passed to candidate generation,
+    # walk-forward scoring, or CV.
     if len(research_rows) < MIN_TRAIN_DRAWS + 5:
         result = {
             "schema_version": 1,
