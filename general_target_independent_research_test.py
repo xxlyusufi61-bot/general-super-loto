@@ -33,7 +33,7 @@ class TargetIndependentResearchTests(unittest.TestCase):
         self.assertEqual(research.candidate_at(0)["parameters"]["distance_weight"], 1)
         self.assertEqual(research.candidate_at(research.CATALOGUE_PER_PARAMETER_PAIR - 1)["parameters"]["distance_weight"], 1)
         self.assertEqual(research.candidate_at(research.CATALOGUE_PER_PARAMETER_PAIR)["parameters"]["distance_weight"], research._parameter_value(1))
-        self.assertEqual(research.candidate_at(research.CATALOGUE_PER_PARAMETER_PAIR * research.MAX_SCALE)["parameters"]["scale"], 2)
+        self.assertEqual(research.candidate_at(research.CATALOGUE_PER_PARAMETER_PAIR * research.MAX_SCALE)["parameters"]["scale"], research._parameter_value(1))
         self.assertEqual(research.candidate_at(2)["family"], "age_additive_distance_kernel")
         self.assertEqual(research.candidate_at(3)["family"], "modular_distance_kernel")
         self.assertEqual(
@@ -46,7 +46,7 @@ class TargetIndependentResearchTests(unittest.TestCase):
         )
         self.assertEqual(
             research.candidate_at(research.CATALOGUE_PER_PARAMETER_PAIR * research.MAX_SCALE)["parameters"]["scale"],
-            2,
+            research._parameter_value(1),
         )
         self.assertEqual(
             len({
