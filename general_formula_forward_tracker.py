@@ -568,6 +568,46 @@ def _formula_summary(
     }
 
 
+def _register_pending_formulas_in_discovery_order(
+    tracking: dict[str, Any],
+    pending_formulas: list[dict[str, Any]],
+) -> tuple[int, int, set[str]]:
+    """Append new formula sources in nondecreasing discovery chronology."""
+    known_ids = {item["formula_id"] for item in tracking["entries"]}
+    watermark = max(
+        (item["discovery_target_date"] for item in tracking["entries"]),
+        default="0000-00-00",
+    )
+    ordered = sorted(
+        pending_formulas,
+        key=lambda item: (
+            item["discovery_target_date"],
+            0 if item["source"] == "GENERAL/open-research" else 1,
+            item["source_entry_id"],
+            item["formula_id"],
+        ),
+    )
+    registrations = 0
+    skipped_out_of_order = 0
+    newly_registered: set[str] = set()
+    for formula in ordered:
+        if formula["formula_id"] in known_ids:
+            continue
+        if formula["discovery_target_date"] < watermark:
+            skipped_out_of_order += 1
+            continue
+        if len(tracking["entries"]) >= MAX_FORMULAS:
+            raise ForwardFormulaTrackingError(
+                "Forward formula tracker reached its explicit storage safety limit."
+            )
+        tracking["entries"].append(formula)
+        known_ids.add(formula["formula_id"])
+        newly_registered.add(formula["formula_id"])
+        registrations += 1
+        watermark = formula["discovery_target_date"]
+    return registrations, skipped_out_of_order, newly_registered
+
+
 def _write_report(path: str | Path, report: dict[str, Any]) -> None:
     target = Path(path)
     target.parent.mkdir(parents=True, exist_ok=True)
@@ -633,40 +673,51 @@ def process_tracking(
         tracking["activation_target_date"] = current_target
         changed = True
 
-    registrations = 0
-    skipped_out_of_order_candidate_count = 0
-    newly_registered_ids: set[str] = set()
-    known_ids = {item["formula_id"] for item in tracking["entries"]}
-    tracking_watermark = max(
-        (item["discovery_target_date"] for item in tracking["entries"]),
-        default="0000-00-00",
-    )
-    # Promising target-independent candidates are frozen and registered before
-    # scoring the current archive target. Their discovery target is strictly
-    # earlier than any eligible prospective evaluation, so no historical row
-    # is backfilled.
+    pending_formulas: list[dict[str, Any]] = []
+    # Promising target-independent candidates and the current pinned-target
+    # forward proposal can have different discovery dates when the FIFO queue
+    # is backlogged. Collect both before appending so the append-only tracker
+    # never receives a newer symbolic source ahead of an older current-cycle
+    # source.
     for candidate in memory["target_independent_research"]["promising_candidates"]:
-        formula = _new_formula_entry_from_target_independent(
-            candidate,
-            registered_at_utc=timestamp,
-            registered_target_date=current_target,
+        pending_formulas.append(
+            _new_formula_entry_from_target_independent(
+                candidate,
+                registered_at_utc=timestamp,
+                registered_target_date=current_target,
+            )
         )
-        if formula["formula_id"] in known_ids:
+
+    # Register only forward entries created by this exact run, binding them
+    # to the exact pinned source archive while prospective scoring uses the
+    # latest canonical archive.
+    cycle_id = hashlib.sha256(
+        (run_id + "|" + run_attempt + "|" + source_target + "|" + source_archive["archive_sha256"] + "|forward").encode("utf-8")
+    ).hexdigest()
+    for memory_entry in memory["entries"]:
+        if memory_entry["cycle_id"] != cycle_id:
             continue
-        if formula["discovery_target_date"] < tracking_watermark:
-            # A late recovery must never insert an older source behind an
-            # already-advanced append-only tracker. Such a candidate remains
-            # available to the forward research memory context, but it is not
-            # backfilled or presented as prospectively tracked.
-            skipped_out_of_order_candidate_count += 1
+        if (
+            memory_entry["direction"] != "forward"
+            or memory_entry["target_date"] != source_target
+            or memory_entry["archive_sha256"] != source_archive["archive_sha256"]
+            or memory_entry["execution_spec_status"] != "VALIDATED_SPECS"
+            or memory_entry["proposal_status"] != "VALID_PROPOSALS"
+            or not isinstance(memory_entry["execution_spec"], dict)
+        ):
             continue
-        if len(tracking["entries"]) >= MAX_FORMULAS:
-            raise ForwardFormulaTrackingError("Forward formula tracker reached its explicit storage safety limit.")
-        tracking["entries"].append(formula)
-        known_ids.add(formula["formula_id"])
-        newly_registered_ids.add(formula["formula_id"])
-        registrations += 1
-        changed = True
+        pending_formulas.append(
+            _new_formula_entry(
+                memory_entry,
+                registered_at_utc=timestamp,
+                registered_target_date=current_target,
+            )
+        )
+
+    registrations, skipped_out_of_order_candidate_count, newly_registered_ids = (
+        _register_pending_formulas_in_discovery_order(tracking, pending_formulas)
+    )
+    changed = changed or registrations > 0
 
     validate_tracking_document(tracking)
     validate_tracking_sources(
@@ -803,7 +854,9 @@ def process_tracking(
             )
             for formula in tracking["entries"]
         ],
-        "notification_recommended": bool(registrations or evaluated_count),
+        "notification_recommended": bool(
+            registrations or evaluated_count or skipped_out_of_order_candidate_count
+        ),
         "target_numbers_stored": False,
         "predicted_numbers_stored": False,
         "target_values_sent_to_model": False,
