@@ -794,20 +794,21 @@ def _target_independent_formula_description(candidate):
     family = candidate["family"]
     parameters = candidate["parameters"]
     scale = parameters["scale"]
+    weight = parameters["distance_weight"]
     if family == "distance_kernel":
-        return f"SUM 1/(abs(v-c)+{scale})"
+        return f"SUM 1/({weight}*abs(v-c)+{scale})"
     if family == "recency_distance_kernel":
-        return f"SUM 1/((abs(v-c)+1)*(age+{scale}))"
+        return f"SUM 1/(({weight}*abs(v-c)+1)*(age+{scale}))"
     if family == "age_additive_distance_kernel":
-        return f"SUM 1/(abs(v-c)+age+{scale})"
+        return f"SUM 1/({weight}*abs(v-c)+age+{scale})"
     modulus = parameters["modulus"]
     distance = f"abs((v mod {modulus})-(c mod {modulus}))"
     if family == "modular_distance_kernel":
-        return f"SUM 1/({distance}+{scale})"
+        return f"SUM 1/({weight}*{distance}+{scale})"
     if family == "modular_recency_distance_kernel":
-        return f"SUM 1/(({distance}+1)*(age+{scale}))"
+        return f"SUM 1/(({weight}*{distance}+1)*(age+{scale}))"
     if family == "modular_age_additive_distance_kernel":
-        return f"SUM 1/({distance}+age+{scale})"
+        return f"SUM 1/({weight}*{distance}+age+{scale})"
     raise ValueError("Unknown target-independent symbolic formula family.")
 
 
