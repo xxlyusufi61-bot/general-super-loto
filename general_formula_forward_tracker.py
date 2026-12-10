@@ -491,19 +491,28 @@ def _formula_summary(
     newly_registered_this_run: bool,
     new_evaluations_this_run: int,
 ) -> dict[str, Any]:
-    evaluations = formula["evaluations"]
-    hits = [item["hit_count"] for item in evaluations]
+    registration_date = date.fromisoformat(formula["registered_at_utc"][:10])
+    pre_registration_evaluations = [
+        item for item in formula["evaluations"]
+        if item["target_date"] <= registration_date.isoformat()
+    ]
+    prospective_evaluations = [
+        item for item in formula["evaluations"]
+        if item["target_date"] > registration_date.isoformat()
+    ]
+    hits = [item["hit_count"] for item in prospective_evaluations]
     mean_hits = round(statistics.fmean(hits), 6) if hits else None
     return {
         "formula_id": formula["formula_id"],
         "source": formula["source"],
         "source_entry_id": formula["source_entry_id"],
         "discovery_target_date": formula["discovery_target_date"],
-        "evaluation_count": len(evaluations),
+        "pre_registration_evaluation_count": len(pre_registration_evaluations),
+        "evaluation_count": len(prospective_evaluations),
         "newly_registered_this_run": newly_registered_this_run,
         "new_evaluations_this_run": new_evaluations_this_run,
-        "first_evaluated_date": evaluations[0]["target_date"] if evaluations else None,
-        "last_evaluated_date": evaluations[-1]["target_date"] if evaluations else None,
+        "first_evaluated_date": prospective_evaluations[0]["target_date"] if prospective_evaluations else None,
+        "last_evaluated_date": prospective_evaluations[-1]["target_date"] if prospective_evaluations else None,
         "mean_hits_out_of_6": mean_hits,
         "uniform_random_expected_hits_out_of_6": 0.6,
         "mean_minus_random_baseline": (
