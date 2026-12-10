@@ -9,6 +9,11 @@ name: GENERAL Offline Discovery CI
       - ".github/workflows/general-autonomous-research.yml"
       - "general_offline_hypothesis_discovery.py"
       - "general_offline_hypothesis_discovery_test.py"
+      - "general_target_independent_research.py"
+      - "general_target_independent_research_test.py"
+      - "general_research_memory_test.py"
+      - "telegram_report.py"
+      - "telegram_report_test.py"
       - "general_chronological_walkforward.py"
       - "general_chronological_walkforward_trigger.py"
       - "general_chronological_walkforward_trigger_test.py"
@@ -30,6 +35,11 @@ name: GENERAL Offline Discovery CI
       - "general_autonomous_research_test.py"
       - "general_continuous_research.py"
       - "general_continuous_research_test.py"
+      - "general_target_independent_research.py"
+      - "general_target_independent_research_test.py"
+      - "general_research_memory_test.py"
+      - "telegram_report.py"
+      - "telegram_report_test.py"
       - "general_research_windows.py"
       - "general_research_windows_test.py"
       - "general_sealed_evaluation_test.py"
@@ -56,6 +66,11 @@ name: GENERAL Offline Discovery CI
       - ".github/workflows/general-autonomous-research.yml"
       - "general_offline_hypothesis_discovery.py"
       - "general_offline_hypothesis_discovery_test.py"
+      - "general_target_independent_research.py"
+      - "general_target_independent_research_test.py"
+      - "general_research_memory_test.py"
+      - "telegram_report.py"
+      - "telegram_report_test.py"
       - "general_chronological_walkforward.py"
       - "general_chronological_walkforward_trigger.py"
       - "general_chronological_walkforward_trigger_test.py"
@@ -77,6 +92,11 @@ name: GENERAL Offline Discovery CI
       - "general_autonomous_research_test.py"
       - "general_continuous_research.py"
       - "general_continuous_research_test.py"
+      - "general_target_independent_research.py"
+      - "general_target_independent_research_test.py"
+      - "general_research_memory_test.py"
+      - "telegram_report.py"
+      - "telegram_report_test.py"
       - "general_research_windows.py"
       - "general_research_windows_test.py"
       - "general_sealed_evaluation_test.py"
@@ -118,6 +138,8 @@ jobs:
             general_archive_refresh_diagnostics_test.py \
             general_offline_hypothesis_discovery.py \
             general_offline_hypothesis_discovery_test.py \
+            general_target_independent_research.py \
+            general_target_independent_research_test.py \
             general_chronological_walkforward.py \
             general_chronological_walkforward_test.py \
             general_chronological_walkforward_trigger.py \
@@ -149,6 +171,9 @@ jobs:
             general_target_evaluator_test.py \
             general_target_evaluation_ledger.py \
             general_target_queue.py \
+            general_target_independent_research.py \
+            general_target_independent_research_test.py \
+            telegram_report_test.py \
             general_nvidia_guard.py \
             general_automation_state_writer.py
 
@@ -157,6 +182,8 @@ jobs:
           python3 -m unittest -v \
             general_archive_refresh_diagnostics_test \
             general_offline_hypothesis_discovery_test \
+            general_target_independent_research_test \
+            telegram_report_test \
             general_chronological_walkforward_test \
             general_chronological_walkforward_trigger_test \
             general_method_registry_test \
