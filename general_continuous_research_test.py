@@ -509,6 +509,38 @@ class ContinuousSessionContextTests(unittest.TestCase):
                 )
 
 
+class TargetIndependentContinuationTests(unittest.TestCase):
+    def test_offline_catalogue_keeps_continuation_available_without_a_draw_target(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "research-memory.json"
+            path.write_text(
+                __import__("json").dumps(continuous.research_memory.empty_memory()),
+                encoding="utf-8",
+            )
+            self.assertTrue(continuous._target_independent_catalogue_available(path))
+
+    def test_exhausted_catalogue_does_not_authorize_an_offline_successor(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "research-memory.json"
+            path.write_text(
+                __import__("json").dumps(continuous.research_memory.empty_memory()),
+                encoding="utf-8",
+            )
+            with patch.object(
+                continuous.target_independent_research,
+                "catalogue_available",
+                return_value=False,
+            ):
+                self.assertFalse(continuous._target_independent_catalogue_available(path))
+
+    def test_corrupt_target_independent_memory_fails_closed(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "research-memory.json"
+            path.write_text('{"schema_version":5,"duplicate":1,"duplicate":2}', encoding="utf-8")
+            with self.assertRaises(continuous.ContinuousResearchError):
+                continuous._target_independent_catalogue_available(path)
+
+
 class ContinuousBudgetPreflightTests(unittest.TestCase):
     def test_two_directional_slots_are_required(self):
         state = rate_state_with(forward=749, reverse=149)
