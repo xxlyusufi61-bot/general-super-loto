@@ -750,6 +750,37 @@ class TargetIndependentWorkflowIntegrationTests(unittest.TestCase):
         self.assertNotIn("GENERAL_ALLOW_NVIDIA_CALL", runner)
         self.assertIn("general_target_independent_research.py run", runner)
 
+    def test_independent_research_uses_latest_canonical_archive_not_pinned_fifo_snapshot(self):
+        canonical = self.step_block(
+            "Preserve the refreshed canonical archive for independent research and tracking"
+        )
+        materialize = self.step_block(
+            "Materialize the pinned active-target snapshot for offline mathematical research"
+        )
+        tracker = self.step_block(
+            "Evaluate prior GENERAL formulas on later chronological draws and register this cycle's formula"
+        )
+        symbolic = self.step_block(
+            "Run target-independent continuous symbolic exploration"
+        )
+
+        self.assertIn('cp -- super_loto_archive.json "$RUNNER_TEMP/general-canonical-super-loto-archive.json"', canonical)
+        self.assertIn('--archive "$RUNNER_TEMP/general-canonical-super-loto-archive.json"', tracker)
+        self.assertIn("--source-archive super_loto_archive.json", tracker)
+        self.assertIn('--archive "$RUNNER_TEMP/general-canonical-super-loto-archive.json"', symbolic)
+        self.assertLess(
+            self.workflow.index("      - name: Preserve the refreshed canonical archive for independent research and tracking"),
+            self.workflow.index("      - name: Materialize the pinned active-target snapshot for offline mathematical research"),
+        )
+        self.assertLess(
+            self.workflow.index("      - name: Materialize the pinned active-target snapshot for offline mathematical research"),
+            self.workflow.index("      - name: Evaluate prior GENERAL formulas on later chronological draws and register this cycle's formula"),
+        )
+        self.assertLess(
+            self.workflow.index("      - name: Evaluate prior GENERAL formulas on later chronological draws and register this cycle's formula"),
+            self.workflow.index("      - name: Run target-independent continuous symbolic exploration"),
+        )
+
     def test_continuation_preflight_blocks_any_pending_sealed_recovery(self):
         with (
             patch.object(
