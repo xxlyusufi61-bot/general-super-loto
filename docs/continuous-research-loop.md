@@ -2,15 +2,55 @@
 
 ## Purpose
 
-The autonomous research workflow runs one complete, serial research cycle for
-the latest eligible FIFO target. A six-hour scheduled trigger starts a session.
-After a terminal outcome and its matching Telegram report, a read-only
-controller decides whether another full workflow run is eligible.
+The autonomous research workflow runs a target-bound V4 cycle when an eligible FIFO
+target exists and a separate target-independent symbolic research batch on each
+eligible session turn. A six-hour scheduled trigger starts a session. After the
+applicable research outcomes and Telegram reports, a read-only controller
+decides whether another full workflow run is eligible.
 
-Each successor repeats archive refresh, one-active-target queue admission,
-offline discovery, authorization and global-lock checks, directional research,
-applicable evaluation, state publication, and Telegram reporting. The system
-does not loop only a model-prompt step or create parallel research attempts.
+Each successor repeats archive refresh, queue admission, target-independent
+exploration, any eligible target-bound directional research, state publication,
+and Telegram reporting. The target-independent lane can continue when no new
+draw has been admitted; it does not repeat target-specific V4 discovery for a
+terminal immutable target.
+
+## Target-independent symbolic research
+
+Every scheduled or bot-dispatched research turn also runs a separate
+target-independent symbolic search when the free-only authorization and global
+NVIDIA safety lock are valid. This lane does not require an active FIFO target
+or a newly admitted draw. It runs locally and makes no NVIDIA/provider request.
+
+The candidate generator receives only a monotonically advancing catalogue
+index. It does not receive archive rows, drawn values, target values, or
+model-generated target context. The current version interleaves six bounded
+formula families across 100,000 scale values and 59 modular values, for
+18,000,000 deterministic candidate definitions. Each turn tests a bounded
+batch of 16 candidates by default. The safe declarative DSL and synthetic
+contract tests validate each definition before scoring.
+
+Historical evaluation uses chronological walk-forward prefixes over the
+canonical 6-of-60 archive. At most the latest 30 historical draws are scored,
+and each draw is scored using only earlier rows. The same historical interval
+is reused to compare separate fixed candidates, so these aggregates are
+exploratory feedback, not fresh sealed HOLDOUTs, independent confirmation, or
+proof of predictive advantage. A reported 6/6 historical hit is not a future
+6/6 validation.
+
+Catalogue progress and selected aggregate receipts are appended to a separate
+target_independent_research namespace within the existing generation-guarded
+research_memory state object. Existing sealed-directional, V4 offline
+development, and prospective forward-tracking namespaces remain separate and
+append-only. No automatic Method Registry promotion, winner selection, or
+prospective formula registration occurs in this lane. Only strictly later
+canonical draws can provide prospective evidence.
+
+The continuous controller accepts another turn when either the ordinary
+target-bound scheduler is eligible or this target-independent catalogue still
+has work. Free-only authorization and the remote global safety lock remain
+hard gates for both lanes. If the catalogue is exhausted, a later versioned
+catalogue extension is required; this version does not silently repeat
+previous definitions.
 
 ## Session behavior
 
@@ -30,22 +70,23 @@ does not loop only a model-prompt step or create parallel research attempts.
 
 The controller proceeds only when all conditions pass:
 
-1. The current attempt has a terminal outcome and its matching Telegram
-   success, no-candidate, discovery-only, or failure report is confirmed.
+1. Any target-bound attempt and any target-independent batch that ran have
+   their matching Telegram research reports confirmed.
 2. The expiring free-only authorization remains active.
 3. The remote global NVIDIA lock is verified clear.
-4. The shared rate-limit ledger is readable and has capacity for the next
-   directional request pair, using ordinary categories or the retry reserve
-   selected by the existing scheduler.
-5. The ordinary prepare_cycle preflight confirms the immutable active target,
-   archive identity, retry provenance, any pending legacy sealed claim, and
-   the applicable research partition.
+4. For a target-bound successor, the shared rate-limit ledger is readable and
+   has capacity for the next directional request pair, using ordinary
+   categories or the retry reserve selected by the existing scheduler.
+5. Either the ordinary prepare_cycle preflight confirms the immutable active
+   target, archive identity, retry provenance, pending legacy claim, and
+   applicable partition, or the target-independent catalogue has untested
+   definitions remaining.
 
-The controller reads state through the verified state-store hydration path and
-checks the NVIDIA lock and rate-limit ledger read-only. It runs prepare_cycle
-against a temporary hydrated copy. It does not publish runtime state, migrate
-the remote budget ledger, reserve NVIDIA requests, activate or pause
-authorization, clear a lock, or update the target queue.
+The controller reads state through verified state-store hydration and checks
+the NVIDIA lock and any required rate-limit ledger read-only. It runs
+prepare_cycle against a temporary hydrated copy. It does not publish runtime
+state, migrate the remote budget ledger, reserve NVIDIA requests, activate or
+pause authorization, clear a lock, or update the target queue.
 
 ## V4 full-history target lifecycle
 
@@ -139,10 +180,8 @@ initial directional requests so it does not begin a partial forward/reverse
 pair.
 
 A successor is dispatched only after the iteration's state/report stages and
-Telegram outcome step complete successfully. A confirmed discovery-only
-Telegram message counts as the terminal research report. If delivery of an
-actual research report is uncertain, the chain stops to avoid duplicate
-reporting. The controller sends one workflow-dispatch request and never retries
+every applicable Telegram outcome step complete successfully. If delivery of
+any research report is uncertain, the chain stops to avoid duplicate reporting. The controller sends one workflow-dispatch request and never retries
 an ambiguous dispatch.
 
 A separate stop-status message reports budget exhaustion, authorization or
