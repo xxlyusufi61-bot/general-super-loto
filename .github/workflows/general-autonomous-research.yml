@@ -347,7 +347,7 @@ jobs:
         id: pending_claim_check
         if: ${{ always() && needs.archive-refresh.result == 'success' }}
         run: |
-          python3 general_sealed_evaluation.py pending-claim --archive super_loto_archive.json --ledger general_evaluation_ledger.json --github-output "$GITHUB_OUTPUT"
+          python3 general_sealed_evaluation.py pending-claim-state --ledger general_evaluation_ledger.json --github-output "$GITHUB_OUTPUT"
           cat "$GITHUB_OUTPUT"
       - name: Run bounded offline hypothesis discovery and evaluation
         id: offline_discovery
