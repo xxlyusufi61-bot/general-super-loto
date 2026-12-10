@@ -464,6 +464,60 @@ def build_messages(
                     "Offline candidate context is incomplete or contains a partial/duplicate record; "
                     "no candidate set was sent."
                 )
+        elif item.get("source") == "GENERAL/target-independent-symbolic-discovery":
+            import general_target_independent_research as target_independent
+            candidates = item.get("candidates")
+            candidate_ids = []
+            valid_records = isinstance(candidates, list) and bool(candidates)
+            if valid_records:
+                for candidate in candidates:
+                    try:
+                        target_independent._validate_candidate_record(candidate)
+                    except Exception:
+                        valid_records = False
+                        break
+                    candidate_id = candidate.get("candidate_id")
+                    if not isinstance(candidate_id, str) or not candidate_id:
+                        valid_records = False
+                        break
+                    candidate_ids.append(candidate_id)
+            try:
+                context_target = date.fromisoformat(item["for_target_date"])
+                package_start = (
+                    date.fromisoformat(item["package_start_date"])
+                    if item.get("package_start_date") is not None else None
+                )
+            except (KeyError, TypeError, ValueError):
+                raise ValueError("Target-independent context has invalid forward target chronology.") from None
+            if (
+                direction != "forward"
+                or item.get("candidate_transfer_mode") != "RECENT_GENERATION_ORDER"
+                or not valid_records
+                or len(candidate_ids) != len(set(candidate_ids))
+                or type(item.get("candidates_in_memory")) is not int
+                or type(item.get("candidates_in_context")) is not int
+                or item["candidates_in_memory"] < item["candidates_in_context"]
+                or item["candidates_in_context"] != len(candidates)
+                or not 1 <= len(candidates) <= target_independent.MAX_TARGET_INDEPENDENT_CONTEXT_CANDIDATES
+                or type(item.get("candidate_context_truncated")) is not bool
+                or item["candidate_context_truncated"] != (
+                    item["candidates_in_memory"] > item["candidates_in_context"]
+                )
+                or item.get("candidate_selection") != "NONE"
+                or item.get("predictive_evidence") is not False
+                or item.get("independent_confirmation") is not False
+                or any(
+                    date.fromisoformat(candidate["discovery_target_date"]) >= context_target
+                    or (
+                        package_start is not None
+                        and date.fromisoformat(candidate["discovery_target_date"]) >= package_start
+                    )
+                    for candidate in candidates
+                )
+            ):
+                raise ValueError(
+                    "Target-independent candidate context is incomplete, duplicated, or not strictly pre-target."
+                )
     if prior_memory:
         system += (
             "\nPRIOR GENERAL-INTERNAL RESEARCH MEMORY POLICY (SAME DIRECTION ONLY):\n"
