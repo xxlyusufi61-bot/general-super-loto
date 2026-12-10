@@ -107,7 +107,7 @@ class OfflineHypothesisDiscoveryTests(unittest.TestCase):
                 self.assertFalse(candidate["reverse_retrospective_only"]["predictive_evidence"])
             combined = combined_memory.load_memory(memory_path)
             self.assertEqual(combined["entries"], [])
-            self.assertEqual(combined["schema_version"], 4)
+            self.assertEqual(combined["schema_version"], 5)
             self.assertIn("offline_research", combined)
             memory = offline.load_memory(memory_path)
             self.assertEqual(len(memory["entries"]), 1)
