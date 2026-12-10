@@ -177,6 +177,7 @@ class TelegramReportTests(unittest.TestCase):
             "formula_summaries": [
                 {
                     "formula_id": "a" * 64,
+                    "source": "GENERAL/target-independent-symbolic-discovery",
                     "source_entry_id": 7,
                     "discovery_target_date": "2026-12-05",
                     "evaluation_count": 0,
@@ -194,6 +195,7 @@ class TelegramReportTests(unittest.TestCase):
                 },
                 {
                     "formula_id": "b" * 64,
+                    "source": "GENERAL/open-research",
                     "source_entry_id": 8,
                     "discovery_target_date": "2026-12-01",
                     "evaluation_count": 2,
@@ -232,12 +234,19 @@ class TelegramReportTests(unittest.TestCase):
         self.assertIn("Ortalama isabet: 2.000/6", message)
         self.assertIn("Rastgele referans: 0.600/6", message)
         self.assertIn("Yeni ileriye dönük test: 2", message)
+        self.assertIn("Kaynak: GENERAL/target-independent-symbolic-discovery", message)
         self.assertIn("Ters yön formülleri", message)
         self.assertIn("tahmin üstünlüğü", message)
         self.assertNotIn('"numbers"', message)
         self.assertNotIn('"predicted_numbers"', message)
         self.assertNotIn('"execution_spec"', message)
         self.assertNotIn("a" * 64, message)
+
+    def test_forward_formula_tracking_message_rejects_unknown_source(self):
+        report = self._forward_tracking_fixture()
+        report["formula_summaries"][0]["source"] = "user/manual-formula"
+        with self.assertRaisesRegex(ValueError, "source provenance"):
+            format_forward_formula_tracking_messages(report)
 
     def test_forward_formula_tracking_message_fails_closed_on_target_exposure(self):
         report = self._forward_tracking_fixture()
