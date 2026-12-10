@@ -454,9 +454,6 @@ def build_messages(
                 item.get("candidate_transfer_mode") != "FULL_VALIDATED_RECORDS"
                 or not candidate_records_valid
                 or len(candidate_ids) != len(set(candidate_ids))
-                or candidate_indices != sorted(set(candidate_indices))
-                or item.get("prior_target_date") != candidates[-1].get("discovery_target_date")
-                or item.get("prior_recorded_at_utc") != candidates[-1].get("discovered_at_utc")
                 or type(item.get("candidates_in_memory")) is not int
                 or type(item.get("candidates_in_context")) is not int
                 or item["candidates_in_memory"] != len(candidates)
@@ -517,6 +514,9 @@ def build_messages(
                 or item.get("candidate_transfer_mode") != "RECENT_GENERATION_ORDER"
                 or not valid_records
                 or len(candidate_ids) != len(set(candidate_ids))
+                or candidate_indices != sorted(set(candidate_indices))
+                or item.get("prior_target_date") != candidates[-1].get("discovery_target_date")
+                or item.get("prior_recorded_at_utc") != candidates[-1].get("discovered_at_utc")
                 or type(item.get("candidates_in_memory")) is not int
                 or type(item.get("candidates_in_context")) is not int
                 or item["candidates_in_memory"] < item["candidates_in_context"]
