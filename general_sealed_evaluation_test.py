@@ -87,6 +87,51 @@ class PendingClaimStateTests(unittest.TestCase):
         }
         self.assertTrue(sealed.ledger_has_pending_claim(claimed))
 
+    def test_exposed_v3_package_also_blocks_target_independent_offline_research(self):
+        reserved = {
+            "entries": [],
+            "discovery_exposures": [{
+                "kind": "RESEARCH_PACKAGE",
+                "exposure_id": "b" * 64,
+            }],
+        }
+        self.assertFalse(sealed.ledger_has_pending_claim(reserved))
+        exposed = {
+            "entries": [],
+            "discovery_exposures": [
+                {
+                    "kind": "RESEARCH_PACKAGE",
+                    "exposure_id": "b" * 64,
+                },
+                {
+                    "kind": "RESEARCH_PACKAGE_STATUS",
+                    "exposure_id": "b" * 64,
+                    "state": "EXPOSED",
+                },
+            ],
+        }
+        self.assertTrue(sealed.ledger_has_pending_claim(exposed))
+        evaluated = {
+            "entries": [],
+            "discovery_exposures": [
+                {
+                    "kind": "RESEARCH_PACKAGE",
+                    "exposure_id": "b" * 64,
+                },
+                {
+                    "kind": "RESEARCH_PACKAGE_STATUS",
+                    "exposure_id": "b" * 64,
+                    "state": "EXPOSED",
+                },
+                {
+                    "kind": "RESEARCH_PACKAGE_STATUS",
+                    "exposure_id": "b" * 64,
+                    "state": "EVALUATED",
+                },
+            ],
+        }
+        self.assertFalse(sealed.ledger_has_pending_claim(evaluated))
+
     def test_nonterminal_or_multiple_claimed_entries_fail_closed(self):
         invalid_ledgers = (
             {
