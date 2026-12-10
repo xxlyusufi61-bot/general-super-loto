@@ -291,7 +291,7 @@ class ContinuousSessionContextTests(unittest.TestCase):
 
         self.assertEqual(result, (True, "NEXT_CYCLE_ELIGIBLE"))
 
-    def test_v4_discovery_only_outcome_is_terminal_for_the_completed_target(self):
+    def test_v4_discovery_only_outcome_allows_target_independent_continuation(self):
         attempt_id = "c" * 64
         target_date = "2026-12-06"
         state = {
@@ -344,7 +344,7 @@ class ContinuousSessionContextTests(unittest.TestCase):
                 token="offline-test-token",
             )
 
-        self.assertEqual(result, (False, "TARGET_ALREADY_COMPLETED"))
+        self.assertEqual(result, (True, "TARGET_INDEPENDENT_RESEARCH_AVAILABLE"))
         prepare.assert_called_once()
         read_rate.assert_not_called()
 
