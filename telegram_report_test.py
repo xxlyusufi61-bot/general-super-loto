@@ -184,6 +184,8 @@ class TelegramReportTests(unittest.TestCase):
                     "source": "GENERAL/target-independent-symbolic-discovery",
                     "source_entry_id": 7,
                     "discovery_target_date": "2026-12-05",
+                    "registration_date": "2026-12-05",
+                    "pre_registration_evaluation_count": 0,
                     "evaluation_count": 0,
                     "newly_registered_this_run": True,
                     "new_evaluations_this_run": 0,
@@ -202,6 +204,8 @@ class TelegramReportTests(unittest.TestCase):
                     "source": "GENERAL/open-research",
                     "source_entry_id": 8,
                     "discovery_target_date": "2026-12-01",
+                    "registration_date": "2026-12-02",
+                    "pre_registration_evaluation_count": 1,
                     "evaluation_count": 2,
                     "newly_registered_this_run": False,
                     "new_evaluations_this_run": 2,
@@ -239,6 +243,7 @@ class TelegramReportTests(unittest.TestCase):
         self.assertIn("Rastgele referans: 0.600/6", message)
         self.assertIn("Yeni ileriye dönük test: 2", message)
         self.assertIn("Kaynak: GENERAL/target-independent-symbolic-discovery", message)
+        self.assertIn("Kayıt öncesi arşiv tekrarı (prospektif kanıt sayılmadı): 1", message)
         self.assertIn("Ters yön formülleri", message)
         self.assertIn("tahmin üstünlüğü", message)
         self.assertNotIn('"numbers"', message)
@@ -250,6 +255,12 @@ class TelegramReportTests(unittest.TestCase):
         report = self._forward_tracking_fixture()
         report["skipped_out_of_order_candidate_count"] = -1
         with self.assertRaisesRegex(ValueError, "skipped_out_of_order_candidate_count"):
+            format_forward_formula_tracking_messages(report)
+
+    def test_forward_formula_tracking_message_rejects_pre_registration_scoring(self):
+        report = self._forward_tracking_fixture()
+        report["formula_summaries"][1]["registration_date"] = "2026-12-04"
+        with self.assertRaisesRegex(ValueError, "registration chronology"):
             format_forward_formula_tracking_messages(report)
 
     def test_forward_formula_tracking_message_rejects_unknown_source(self):
