@@ -278,6 +278,7 @@ def validate_memory_document(payload: Any) -> dict[str, Any]:
             "history_start_date", "history_end_date", "test_start_date",
             "test_end_date", "isolated_target_date", "test_draw_count", "mean_hits_out_of_6",
             "random_baseline", "created_at_utc", "candidate_generation_used_archive_values",
+            "active_target_excluded_from_scoring", "active_target_numbers_used_for_scoring",
             "candidate_selection", "predictive_evidence",
         }
         if not isinstance(last, dict) or set(last) != last_keys:
