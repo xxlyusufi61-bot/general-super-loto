@@ -802,7 +802,8 @@ def _target_independent_formula_description(candidate):
     family = candidate["family"]
     parameters = candidate["parameters"]
     scale = _format_symbolic_parameter(parameters["scale"])
-    weight = _format_symbolic_parameter(parameters["distance_weight"])
+    weight_key = "distance_weight" if family == "distance_kernel" else "age_weight"
+    weight = _format_symbolic_parameter(parameters[weight_key])
     distance = "abs(v-c)"
     if family == "distance_kernel":
         return f"SUM 1/({weight}*{distance}+{scale})"
