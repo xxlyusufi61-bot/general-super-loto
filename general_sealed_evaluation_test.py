@@ -77,6 +77,40 @@ def assert_no_draw_number_sets(test_case, value):
             assert_no_draw_number_sets(test_case, nested)
 
 
+class PendingClaimStateTests(unittest.TestCase):
+    def test_any_claimed_ledger_entry_blocks_offline_research_even_without_active_archive_match(self):
+        self.assertFalse(sealed.ledger_has_pending_claim({"entries": []}))
+        claimed = {
+            "entries": [
+                {"claim_id": "a" * 64, "state": "CLAIMED"},
+            ]
+        }
+        self.assertTrue(sealed.ledger_has_pending_claim(claimed))
+
+    def test_nonterminal_or_multiple_claimed_entries_fail_closed(self):
+        invalid_ledgers = (
+            {
+                "entries": [
+                    {"claim_id": "a" * 64, "state": "CLAIMED"},
+                    {"claim_id": "b" * 64, "state": "EVALUATED"},
+                ]
+            },
+            {
+                "entries": [
+                    {"claim_id": "a" * 64, "state": "CLAIMED"},
+                    {"claim_id": "b" * 64, "state": "CLAIMED"},
+                ]
+            },
+        )
+        for ledger in invalid_ledgers:
+            with self.subTest(ledger=ledger):
+                with self.assertRaisesRegex(
+                    sealed.SealedEvaluationError,
+                    "manual recovery is required",
+                ):
+                    sealed.ledger_has_pending_claim(ledger)
+
+
 class SealedEvaluationTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
