@@ -32,9 +32,11 @@ contract tests validate each definition before scoring.
 Historical evaluation uses chronological walk-forward prefixes over the
 canonical 6-of-60 archive. At most the latest 30 historical draws are scored,
 and each draw is scored using only earlier rows. The same historical interval
-is reused to compare separate fixed candidates, so these aggregates are
+is reused to compare separate fixed candidates with both expanding walk-forward
+and five-fold blocked chronological cross-validation, so these aggregates are
 exploratory feedback, not fresh sealed HOLDOUTs, independent confirmation, or
-proof of predictive advantage. A reported 6/6 historical hit is not a future
+proof of predictive advantage. The CV folds overlap the same underlying
+historical period and are not a second independent dataset. A reported 6/6 historical hit is not a future
 6/6 validation.
 
 Catalogue progress and selected aggregate receipts are appended to a separate
