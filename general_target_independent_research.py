@@ -213,8 +213,12 @@ def _validate_candidate_record(record: Any) -> dict[str, Any]:
         discovered_at = datetime.fromisoformat(record["discovered_at_utc"].replace("Z", "+00:00"))
     except (TypeError, ValueError, AttributeError):
         raise TargetIndependentResearchError("Stored candidate discovery timestamp is invalid.") from None
-    if discovered_at.tzinfo is None or discovered_at.utcoffset() is None:
-        raise TargetIndependentResearchError("Stored candidate discovery timestamp must be timezone-aware.")
+    if (
+        discovered_at.tzinfo is None
+        or discovered_at.utcoffset() is None
+        or discovered_at.utcoffset().total_seconds() != 0
+    ):
+        raise TargetIndependentResearchError("Stored candidate discovery timestamp must be UTC.")
     synthetic = record["synthetic_tests"]
     if (
         not isinstance(synthetic, dict)
