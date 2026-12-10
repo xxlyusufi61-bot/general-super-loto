@@ -965,6 +965,110 @@ class DirectionalMemoryContextTests(unittest.TestCase):
             with self.assertRaisesRegex(memory.ResearchMemoryError, "byte budget"):
                 memory.direction_context("forward", "2026-11-11")
 
+    def test_target_independent_candidates_are_forward_only_and_strictly_pre_target(self):
+        import general_target_independent_research as target_independent
+
+        candidate = target_independent.candidate_at(0)
+        candidate.update({
+            "synthetic_tests": {
+                "status": "PASS",
+                "synthetic_cases": 3,
+                "ranked_values_checked": 60,
+            },
+            "walk_forward": {
+                "validation_draw_count": 30,
+                "mean_hits_out_of_6": 1.2,
+                "standard_error_of_mean_hits": 0.1,
+                "uniform_random_expected_hits_out_of_6": 0.6,
+                "zero_hit_count": 1,
+                "six_hit_count": 0,
+                "predictive_evidence": False,
+                "independent_confirmation": False,
+            },
+            "time_ordered_cross_validation": {
+                "fold_count": 5,
+                "validation_draw_count": 30,
+                "mean_hits_out_of_6": 1.2,
+                "uniform_random_expected_hits_out_of_6": 0.6,
+                "predictive_evidence": False,
+                "independent_confirmation": False,
+            },
+            "discovery_target_date": "2026-12-03",
+            "discovery_archive_sha256": "a" * 64,
+            "discovery_window_start_date": "2020-08-02",
+            "discovery_window_end_date": "2026-12-01",
+            "discovery_window_draw_count": 1000,
+            "discovered_at_utc": datetime.now(timezone.utc).isoformat(),
+        })
+        target_independent._validate_candidate_record(candidate)
+
+        payload = memory.empty_memory()
+        namespace = payload["target_independent_research"]
+        namespace["next_candidate_index"] = 1
+        namespace["total_candidates_tested"] = 1
+        namespace["total_batches"] = 1
+        namespace["family_test_counts"][candidate["family"]] = 1
+        namespace["promising_candidates"] = [candidate]
+        namespace["last_batch"] = {
+            "start_index": 0,
+            "end_index": 1,
+            "candidate_count": 1,
+            "archive_sha256": "a" * 64,
+            "history_start_date": "2020-08-02",
+            "history_end_date": "2026-12-01",
+            "test_start_date": "2026-10-01",
+            "test_end_date": "2026-12-01",
+            "isolated_target_date": "2026-12-03",
+            "test_draw_count": 30,
+            "mean_hits_out_of_6": 1.2,
+            "random_baseline": 0.6,
+            "created_at_utc": datetime.now(timezone.utc).isoformat(),
+            "candidate_generation_used_archive_values": False,
+            "active_target_excluded_from_scoring": True,
+            "active_target_numbers_used_for_scoring": False,
+            "candidate_selection": "NONE",
+            "predictive_evidence": False,
+        }
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "memory.json"
+            write_json(path, payload)
+            forward = memory.direction_context(
+                "forward",
+                "2026-12-10",
+                memory_path=path,
+                package_start_date="2026-12-08",
+            )
+            reverse = memory.direction_context(
+                "reverse",
+                "2026-12-10",
+                memory_path=path,
+                package_start_date="2026-12-08",
+            )
+            same_target = memory.direction_context(
+                "forward",
+                "2026-12-03",
+                memory_path=path,
+            )
+            overlapping_package = memory.direction_context(
+                "forward",
+                "2026-12-10",
+                memory_path=path,
+                package_start_date="2026-12-03",
+            )
+
+        self.assertEqual(len(forward), 1)
+        self.assertEqual(
+            forward[0]["source"],
+            "GENERAL/target-independent-symbolic-discovery",
+        )
+        self.assertEqual(forward[0]["candidates_in_context"], 1)
+        self.assertEqual(forward[0]["candidates"][0]["candidate_id"], candidate["candidate_id"])
+        self.assertFalse(forward[0]["predictive_evidence"])
+        self.assertEqual(reverse, [])
+        self.assertEqual(same_target, [])
+        self.assertEqual(overlapping_package, [])
+
     def test_direction_context_refuses_invalid_direction(self):
         with self.assertRaisesRegex(memory.ResearchMemoryError, "Direction"):
             memory.direction_context("both", "2026-11-04")
