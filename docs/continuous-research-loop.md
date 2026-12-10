@@ -20,6 +20,12 @@ Every scheduled or bot-dispatched research turn also runs a separate
 target-independent symbolic search when the free-only authorization and global
 NVIDIA safety lock are valid. This lane does not require an active FIFO target
 or a newly admitted draw. It runs locally and makes no NVIDIA/provider request.
+Before the target-bound lane materializes a pinned FIFO snapshot, the workflow
+preserves the refreshed canonical archive separately. Symbolic history scoring
+and forward-tracker evaluation use that latest canonical archive; target-bound
+GENERAL source records are still validated against the exact pinned source
+snapshot from the current run. This prevents a backlogged FIFO target from
+silently freezing the independent research lane on an older archive prefix.
 
 The candidate generator receives only a monotonically advancing catalogue
 index. It does not receive archive rows, drawn values, target values, or
