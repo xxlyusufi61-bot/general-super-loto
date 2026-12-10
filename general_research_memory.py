@@ -2179,8 +2179,17 @@ def direction_context(
     # forward research. Their own discovery target and every package start
     # boundary must be strictly earlier than the current forward target.
     if direction == "forward":
+        # Some isolated unit fixtures intentionally model only the older
+        # directional/offline namespaces. A missing optional symbolic namespace
+        # is equivalent to an empty catalogue; persisted production memory is
+        # still schema-validated by load_memory before this point.
+        if "target_independent_research" in memory:
+            target_independent_state = memory["target_independent_research"]
+        else:
+            from general_target_independent_research import empty_memory as empty_target_independent_memory
+            target_independent_state = empty_target_independent_memory()
         target_independent_context = _target_independent_context_item(
-            memory["target_independent_research"],
+            target_independent_state,
             current_target,
             package_start_date,
             now,
