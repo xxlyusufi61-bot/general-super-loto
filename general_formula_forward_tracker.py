@@ -353,6 +353,19 @@ def validate_tracking_archive_bindings(
             or formula["discovery_window_end_date"] not in date_to_index
         ):
             raise ForwardFormulaTrackingError("Tracked formula discovery window is absent from the canonical archive.")
+        if formula["source"] == "GENERAL/target-independent-symbolic-discovery":
+            discovery_index = date_to_index[discovery_date]
+            pre_target_rows = archive_rows[:discovery_index]
+            if (
+                len(pre_target_rows) != formula["discovery_window_draw_count"]
+                or not pre_target_rows
+                or pre_target_rows[0]["date"] != formula["discovery_window_start_date"]
+                or pre_target_rows[-1]["date"] != formula["discovery_window_end_date"]
+                or _prefix_hash(pre_target_rows) != formula["discovery_archive_sha256"]
+            ):
+                raise ForwardFormulaTrackingError(
+                    "Target-independent formula discovery digest does not match its exact pre-target archive prefix."
+                )
         for evaluation in formula["evaluations"]:
             index = date_to_index.get(evaluation["target_date"])
             if index is None:
