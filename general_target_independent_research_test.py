@@ -30,6 +30,10 @@ class TargetIndependentResearchTests(unittest.TestCase):
         self.assertEqual(first, changed)
         self.assertEqual(first["family"], "distance_kernel")
         self.assertEqual(research.candidate_at(1)["family"], "recency_distance_kernel")
+        self.assertEqual(research.candidate_at(0)["parameters"]["distance_weight"], 1)
+        self.assertEqual(research.candidate_at(research.CATALOGUE_PER_PARAMETER_PAIR - 1)["parameters"]["distance_weight"], 1)
+        self.assertEqual(research.candidate_at(research.CATALOGUE_PER_PARAMETER_PAIR)["parameters"]["distance_weight"], 1)
+        self.assertEqual(research.candidate_at(research.CATALOGUE_PER_PARAMETER_PAIR + 1)["parameters"]["scale"], 2)
         self.assertEqual(research.candidate_at(2)["family"], "age_additive_distance_kernel")
         self.assertEqual(research.candidate_at(3)["family"], "modular_distance_kernel")
         self.assertEqual(
@@ -41,7 +45,7 @@ class TargetIndependentResearchTests(unittest.TestCase):
             "modular_age_additive_distance_kernel",
         )
         self.assertEqual(
-            research.candidate_at(research.CATALOGUE_PER_SCALE)["parameters"]["scale"],
+            research.candidate_at(research.CATALOGUE_PER_PARAMETER_PAIR)["parameters"]["scale"],
             2,
         )
         self.assertEqual(
@@ -55,7 +59,7 @@ class TargetIndependentResearchTests(unittest.TestCase):
     def test_candidate_specs_pass_execution_and_synthetic_contract_validation(self):
         indices = (
             0, 1, 2, 3, 61, 62, 120, 121, 179,
-            180, research.CATALOGUE_PER_SCALE * 99999,
+            180, research.CATALOGUE_PER_PARAMETER_PAIR * 99999,
             research.TOTAL_CANDIDATES - 1,
         )
         for index in indices:
