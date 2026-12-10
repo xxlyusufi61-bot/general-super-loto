@@ -1,18 +1,43 @@
-# GENERAL internal research memory v0.4
+# GENERAL internal research memory v0.5
 
 ## Purpose
 
 This file documents the dedicated, persistent memory used only by GENERAL's blank-slate Super Loto formula-research runner. Later cycles may use the safe text-only narrative portions of GENERAL's own earlier reports, validated hypotheses and definitions, failed approaches, structured learning notes, safe aggregate evaluation feedback, and failure metadata. Narrative retention is intentionally conservative: free-form narrative containing any Arabic digit is omitted. Structured text is separately screened for numeric and written-out candidate values, partial rankings, and holdout dates written with English or Turkish month names.
 
-The memory begins empty. Its schema-v4 root contains the original sealed directional entries, the separate offline_research namespace, and a separate forward_formula_tracking namespace. Schema-v2 and schema-v3 documents are upgraded in memory with empty newer namespaces and are persisted only through the existing generation-guarded state writer. The new tracking namespace is not backfilled from existing Actions artifacts, generic agent memory, old reports, or earlier manual formula experiments.
+The memory begins empty. Its schema-v5 root contains the original sealed directional entries, the separate offline_research namespace, the separate forward_formula_tracking namespace, and the separate target_independent_research namespace. Schema-v2, v3, and v4 documents are upgraded in memory with empty newer namespaces and are persisted only through the existing generation-guarded state writer. New namespaces are not backfilled from existing Actions artifacts, generic agent memory, old reports, or earlier manual formula experiments.
 
 ## Hard provenance boundary
 
-The memory writer accepts only entries with the exact source `GENERAL/open-research` and research epoch `general-open-research-memory-v2`. Every entry includes a direction, target-date metadata, archive hash, runner version, the source report hash, sanitized narrative and its content hash when safe, hypothesis/specification hashes, a cycle identifier, and an entry content hash. Schema v2 upgraded the empty v1 store; schema v3 added the separate `offline_research` namespace; schema v4 adds only the separate `forward_formula_tracking` namespace. Existing schema-v2 and schema-v3 documents are upgraded in memory with empty newer namespaces and are persisted only by a later legitimate generation-guarded write. The sealed directional entry format and provenance remain unchanged.
+The memory writer accepts only entries with the exact source `GENERAL/open-research` and research epoch `general-open-research-memory-v2`. Every entry includes a direction, target-date metadata, archive hash, runner version, the source report hash, sanitized narrative and its content hash when safe, hypothesis/specification hashes, a cycle identifier, and an entry content hash. Schema v2 upgraded the empty v1 store; schema v3 added the separate `offline_research` namespace; schema v4 added the separate `forward_formula_tracking` namespace; schema v5 adds only the separate `target_independent_research` namespace. Existing schema-v2, v3, and v4 documents are upgraded in memory with empty newer namespaces and are persisted only by a later legitimate generation-guarded write. The sealed directional entry format and provenance remain unchanged.
 
 The system never imports or reads the user's pre-GENERAL Pydroid/manual formula work, its code, definitions, parameter choices, tests, scores, rankings, or reports. The new research runner does not read `general_memory.json`; that separate shared-agent memory is not a source for formula discovery. Existing Actions artifacts are not automatically imported.
 
 The checksums detect accidental or unauthorized content changes relative to the stored values. They are integrity checks, not digital signatures proving who authored a record. The trusted write path is the repository-controlled research workflow.
+
+## Target-independent symbolic research
+
+The `target_independent_research` namespace stores only the deterministic
+catalogue cursor, per-family test counts, safe aggregate walk-forward and
+chronological-CV metrics, and the current batch provenance receipt. It is
+separate from the sealed directional entries, offline development ledger, and
+prospective forward-formula tracker. It stores no archive rows, draw-number
+sets, predicted-number sets, candidate rankings, or per-draw hit details.
+
+Catalogue v2 interleaves six fixed symbolic formula families across 100,000
+scale values, 100,000 distance-weight values, and 59 modular values
+(1,800,000,000,000 definitions). Candidate definitions are generated from the
+catalogue index alone; archive rows are used only after candidate generation
+for historical scoring. The newest canonical draw is isolated and excluded
+from both walk-forward and CV scoring.
+
+Historical aggregates are exploratory and are reused across candidates; they
+are not fresh sealed HOLDOUTs, independent confirmation, or predictive proof.
+Every stored candidate explicitly carries `predictive_evidence=false` and
+`independent_confirmation=false`. No automatic selection, Method Registry
+promotion, or future-formula registration occurs in this namespace. Its
+finite catalogue does not imply that a successful formula will be found; if
+exhausted, it stops rather than repeating candidates and needs a reviewed,
+versioned extension.
 
 ## Direction separation
 
