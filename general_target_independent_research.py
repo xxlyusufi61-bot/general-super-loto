@@ -180,6 +180,7 @@ def _validate_candidate_record(record: Any) -> dict[str, Any]:
         discovery_target.isoformat() != record["discovery_target_date"]
         or window_start.isoformat() != record["discovery_window_start_date"]
         or window_end.isoformat() != record["discovery_window_end_date"]
+        or window_start != engine.RESEARCH_SCOPE_START
         or window_start > window_end
         or window_end >= discovery_target
         or not isinstance(record["discovery_archive_sha256"], str)
@@ -196,8 +197,11 @@ def _validate_candidate_record(record: Any) -> dict[str, Any]:
         discovered_at.tzinfo is None
         or discovered_at.utcoffset() is None
         or discovered_at.utcoffset().total_seconds() != 0
+        or discovered_at.date() < discovery_target
     ):
-        raise TargetIndependentResearchError("Stored candidate discovery timestamp must be UTC.")
+        raise TargetIndependentResearchError(
+            "Stored candidate discovery timestamp must be UTC and not predate its isolated target."
+        )
     synthetic = record["synthetic_tests"]
     if (
         not isinstance(synthetic, dict)
@@ -219,8 +223,14 @@ def _validate_candidate_record(record: Any) -> dict[str, Any]:
     if not isinstance(metrics, dict) or set(metrics) != metric_keys:
         raise TargetIndependentResearchError("Stored walk-forward metric schema is invalid.")
     n = metrics["validation_draw_count"]
-    if type(n) is not int or n < 1 or n > MAX_WALK_FORWARD_DRAWS:
-        raise TargetIndependentResearchError("Stored walk-forward draw count is invalid.")
+    expected_validation_count = min(
+        MAX_WALK_FORWARD_DRAWS,
+        record["discovery_window_draw_count"] - MIN_TRAIN_DRAWS,
+    )
+    if type(n) is not int or n != expected_validation_count:
+        raise TargetIndependentResearchError(
+            "Stored walk-forward draw count does not match its exact discovery window."
+        )
     for field in ("mean_hits_out_of_6", "standard_error_of_mean_hits", "uniform_random_expected_hits_out_of_6"):
         value = metrics[field]
         if type(value) not in {int, float} or not math.isfinite(float(value)):
@@ -347,6 +357,11 @@ def validate_memory_document(payload: Any) -> dict[str, Any]:
             or not SHA_RE.fullmatch(last["discovery_archive_sha256"])
             or type(last["discovery_window_draw_count"]) is not int
             or last["discovery_window_draw_count"] < MIN_TRAIN_DRAWS + 5
+            or last["history_start_date"] != engine.RESEARCH_SCOPE_START.isoformat()
+            or last["test_draw_count"] != min(
+                MAX_WALK_FORWARD_DRAWS,
+                last["discovery_window_draw_count"] - MIN_TRAIN_DRAWS,
+            )
             or not isinstance(last["family_test_counts"], dict)
             or set(last["family_test_counts"]) != set(FAMILIES)
             or any(
