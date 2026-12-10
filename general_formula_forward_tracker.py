@@ -417,6 +417,45 @@ def _new_formula_entry(memory_entry: dict[str, Any], *, registered_at_utc: str) 
     return _validate_formula_entry(entry)
 
 
+def _new_formula_entry_from_target_independent(
+    candidate: dict[str, Any],
+    *,
+    registered_at_utc: str,
+) -> dict[str, Any]:
+    """Freeze one complete symbolic candidate for strictly later forward evaluation."""
+    import general_target_independent_research as target_independent
+
+    target_independent._validate_candidate_record(candidate)
+    spec = execution_dispatch.validate_execution_spec(candidate["execution_spec"])
+    if execution_dispatch.execution_spec_version(spec) != 1:
+        raise ForwardFormulaTrackingError("Target-independent symbolic candidates must retain their exact DSL v1 spec.")
+    synthetic = execution_dispatch.run_synthetic_contract_tests(spec)
+    if synthetic.get("status") != "PASS":
+        raise ForwardFormulaTrackingError("A target-independent candidate failed synthetic-only tracking validation.")
+    spec_hash = _sha(_canonical(spec))
+    if spec_hash != candidate["specification_sha256"]:
+        raise ForwardFormulaTrackingError("Target-independent candidate specification hash changed.")
+    entry = {
+        "formula_id": spec_hash,
+        "source": "GENERAL/target-independent-symbolic-discovery",
+        "direction": "forward",
+        "source_entry_id": candidate["catalogue_index"] + 1,
+        "source_cycle_id": _target_independent_source_cycle_id(candidate),
+        "discovery_archive_sha256": candidate["discovery_archive_sha256"],
+        "discovery_target_date": candidate["discovery_target_date"],
+        "discovery_window_start_date": candidate["discovery_window_start_date"],
+        "discovery_window_end_date": candidate["discovery_window_end_date"],
+        "discovery_window_draw_count": candidate["discovery_window_draw_count"],
+        "execution_spec_dsl_version": 1,
+        "execution_spec": spec,
+        "execution_spec_sha256": spec_hash,
+        "registered_at_utc": registered_at_utc,
+        "evaluations": [],
+    }
+    entry["content_sha256"] = _formula_hash(entry)
+    return _validate_formula_entry(entry)
+
+
 def _formula_summary(
     formula: dict[str, Any],
     *,
@@ -482,13 +521,47 @@ def process_tracking(
     timestamp = (now or datetime.now(timezone.utc)).astimezone(timezone.utc).isoformat()
     memory = research_memory.load_memory(memory_path)
     tracking = copy.deepcopy(validate_tracking_document(memory["forward_formula_tracking"]))
-    validate_tracking_sources(tracking, memory["entries"])
+    validate_tracking_sources(
+        tracking,
+        memory["entries"],
+        memory["target_independent_research"],
+    )
     validate_tracking_archive_bindings(tracking, rows)
     changed = False
     if tracking["activated_at_utc"] is None:
         tracking["activated_at_utc"] = timestamp
         tracking["activation_target_date"] = current_target
         changed = True
+
+    registrations = 0
+    newly_registered_ids: set[str] = set()
+    known_ids = {item["formula_id"] for item in tracking["entries"]}
+    # Promising target-independent candidates are frozen and registered before
+    # scoring the current archive target. Their discovery target is strictly
+    # earlier than any eligible prospective evaluation, so no historical row
+    # is backfilled.
+    for candidate in memory["target_independent_research"]["promising_candidates"]:
+        formula = _new_formula_entry_from_target_independent(
+            candidate,
+            registered_at_utc=timestamp,
+        )
+        if formula["formula_id"] in known_ids:
+            continue
+        if len(tracking["entries"]) >= MAX_FORMULAS:
+            raise ForwardFormulaTrackingError("Forward formula tracker reached its explicit storage safety limit.")
+        tracking["entries"].append(formula)
+        known_ids.add(formula["formula_id"])
+        newly_registered_ids.add(formula["formula_id"])
+        registrations += 1
+        changed = True
+
+    validate_tracking_document(tracking)
+    validate_tracking_sources(
+        tracking,
+        memory["entries"],
+        memory["target_independent_research"],
+    )
+    validate_tracking_archive_bindings(tracking, rows)
 
     evaluated_count = 0
     new_evaluations_by_formula: dict[str, int] = {}
@@ -547,14 +620,11 @@ def process_tracking(
         formula["content_sha256"] = _formula_hash(formula)
 
     # Register only a forward entry created by this exact run. Existing memory
-    # is not backfilled: old formulas start tracking only when explicitly
-    # rediscovered as a new current-cycle entry, and then only on later draws.
+    # is not backfilled: old target-bound formulas start tracking only when
+    # explicitly rediscovered as a new current-cycle entry.
     cycle_id = hashlib.sha256(
         (run_id + "|" + run_attempt + "|" + current_target + "|" + archive["archive_sha256"] + "|forward").encode("utf-8")
     ).hexdigest()
-    known_ids = {item["formula_id"] for item in tracking["entries"]}
-    registrations = 0
-    newly_registered_ids: set[str] = set()
     for memory_entry in memory["entries"]:
         if memory_entry["cycle_id"] != cycle_id:
             continue
@@ -577,7 +647,8 @@ def process_tracking(
         changed = True
 
     validate_tracking_document(tracking)
-    validate_tracking_sources(tracking, memory["entries"])
+    validate_tracking_sources(tracking, memory["entries"], memory["target_independent_research"])
+    validate_tracking_archive_bindings(tracking, rows)
     if changed:
         research_memory.update_forward_formula_tracking(tracking, path=memory_path)
     result = {
