@@ -365,12 +365,17 @@ def _safe_status_code(value: Any, fallback: str) -> str:
     return rendered[:80] or fallback
 
 
-def _target_independent_catalogue_available(memory_path: str | Path) -> bool:
+def _target_independent_catalogue_available(
+    memory_path: str | Path, archive_path: str | Path
+) -> bool:
     """Fail closed when the target-independent catalogue state cannot be validated."""
     try:
         memory = research_memory.load_memory(memory_path)
         namespace = memory.get("target_independent_research")
-        return target_independent_research.catalogue_available(namespace)
+        return (
+            target_independent_research.catalogue_available(namespace)
+            and target_independent_research.sufficient_pre_target_history(archive_path)
+        )
     except Exception as exc:
         raise ContinuousResearchError(
             "Target-independent research memory could not be validated: "
@@ -430,7 +435,8 @@ def _read_only_next_cycle_probe(
         # budget is exhausted. Authorization and the global safety lock remain
         # hard gates for all autonomous research.
         independent_available = _target_independent_catalogue_available(
-            root / "general_research_memory.json"
+            root / "general_research_memory.json",
+            archive_path,
         )
         if not independent_available:
             independent_reason = "TARGET_INDEPENDENT_CATALOGUE_EXHAUSTED"
