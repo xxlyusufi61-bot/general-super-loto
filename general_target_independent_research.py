@@ -27,7 +27,7 @@ MIN_TRAIN_DRAWS = 40
 MAX_WALK_FORWARD_DRAWS = 30
 MAX_SCALE = 100_000
 MODULI = tuple(range(2, 61))
-CATALOGUE_PER_SCALE = 3 + 3 * len(MODULI)
+CATALOGUE_PER_PARAMETER_PAIR = 3 + 3 * len(MODULI)
 FAMILIES = (
     "distance_kernel",
     "recency_distance_kernel",
@@ -36,7 +36,7 @@ FAMILIES = (
     "modular_recency_distance_kernel",
     "modular_age_additive_distance_kernel",
 )
-TOTAL_CANDIDATES = MAX_SCALE * CATALOGUE_PER_SCALE
+TOTAL_CANDIDATES = MAX_SCALE * MAX_SCALE * CATALOGUE_PER_PARAMETER_PAIR
 PROMISING_MEAN_FLOOR = 1.20
 SHA_RE = __import__("re").compile(r"^[0-9a-f]{64}$")
 
