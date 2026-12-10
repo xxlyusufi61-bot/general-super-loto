@@ -795,7 +795,7 @@ def _format_symbolic_parameter(value):
         raise ValueError("Target-independent formula parameter is not finite.")
     if float(value).is_integer():
         return str(int(value))
-    return format(float(value), ".12g")
+    return format(float(value), ".17g")
 
 
 def _target_independent_formula_description(candidate):
