@@ -93,7 +93,7 @@ class TelegramReportTests(unittest.TestCase):
         )
         self.assertEqual(len(messages), 1)
         self.assertIn("HEDEF BAĞIMSIZ", messages[0])
-        self.assertIn("Skor(c)=SUM 1/(abs(v-c)+1)", messages[0])
+        self.assertIn("Skor(c)=SUM 1/(1*abs(v-c)+1)", messages[0])
         self.assertIn("walk-forward 0.700/6", messages[0])
         self.assertIn("5-kat CV 0.650/6", messages[0])
         self.assertIn("bağımsız holdout değildir", messages[0])
