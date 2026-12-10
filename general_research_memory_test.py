@@ -1904,17 +1904,19 @@ class AutonomousResearchMemoryIntegrationTests(unittest.TestCase):
 
 
 
-    def test_schema_v3_memory_reads_as_schema_v4_without_mutating_the_file(self):
+    def test_schema_v3_memory_reads_as_schema_v5_without_mutating_the_file(self):
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp) / "research-memory.json"
             legacy = memory.empty_memory()
             legacy.pop("forward_formula_tracking")
+            legacy.pop("target_independent_research")
             legacy["schema_version"] = 3
             original = json.dumps(legacy, ensure_ascii=False, indent=2) + "\n"
             path.write_text(original, encoding="utf-8")
             loaded = memory.load_memory(path)
-            self.assertEqual(loaded["schema_version"], 4)
+            self.assertEqual(loaded["schema_version"], 5)
             self.assertEqual(loaded["forward_formula_tracking"]["entries"], [])
+            self.assertEqual(loaded["target_independent_research"]["next_candidate_index"], 0)
             self.assertEqual(path.read_text(encoding="utf-8"), original)
 
     def test_forward_formula_tracking_updates_are_generation_store_append_only(self):
@@ -1942,12 +1944,13 @@ class AutonomousResearchMemoryIntegrationTests(unittest.TestCase):
             ):
                 memory.update_forward_formula_tracking(tampered, path=path)
 
-    def test_schema_v2_memory_reads_as_schema_v4_without_mutating_the_file(self):
+    def test_schema_v2_memory_reads_as_schema_v5_without_mutating_the_file(self):
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp) / "research-memory.json"
             legacy = memory.empty_memory()
             legacy.pop("offline_research")
             legacy.pop("forward_formula_tracking")
+            legacy.pop("target_independent_research")
             legacy["schema_version"] = 2
             original = json.dumps(legacy, ensure_ascii=False, indent=2) + "\n"
             path.write_text(original, encoding="utf-8")
@@ -1957,6 +1960,18 @@ class AutonomousResearchMemoryIntegrationTests(unittest.TestCase):
             self.assertEqual(loaded["forward_formula_tracking"]["entries"], [])
             self.assertEqual(path.read_text(encoding="utf-8"), original)
 
+    def test_schema_v4_memory_reads_as_schema_v5_without_mutating_the_file(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "research-memory.json"
+            legacy = memory.empty_memory()
+            legacy.pop("target_independent_research")
+            legacy["schema_version"] = 4
+            original = json.dumps(legacy, ensure_ascii=False, indent=2) + "\\n"
+            path.write_text(original, encoding="utf-8")
+            loaded = memory.load_memory(path)
+            self.assertEqual(loaded["schema_version"], 5)
+            self.assertEqual(loaded["target_independent_research"]["next_candidate_index"], 0)
+            self.assertEqual(path.read_text(encoding="utf-8"), original)
     def test_combined_research_memory_rejects_duplicate_root_keys(self):
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp) / "research-memory.json"
