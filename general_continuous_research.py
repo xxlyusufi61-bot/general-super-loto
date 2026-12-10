@@ -489,6 +489,7 @@ def _read_only_next_cycle_probe(
             offline_safe_terminal_statuses = {
                 "TARGET_ALREADY_COMPLETED",
                 "WAITING_FOR_FRESH_SEALED_WINDOWS",
+                "WAITING_FOR_NEW_LATEST_DRAW",
             }
             if independent_available and status in offline_safe_terminal_statuses:
                 return True, independent_reason
