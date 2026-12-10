@@ -62,7 +62,7 @@ class TelegramReportTests(unittest.TestCase):
             "total_catalogue_candidates": target_independent.TOTAL_CANDIDATES,
             "archive_sha256": "a" * 64,
             "history_start_date": "2020-08-02",
-            "history_end_date": "2026-12-01",
+            "history_end_date": "2026-11-28",
             "test_start_date": "2026-10-01",
             "test_end_date": "2026-11-28",
             "isolated_target_date": "2026-12-01",
