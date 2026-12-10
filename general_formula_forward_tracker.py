@@ -170,8 +170,13 @@ def _validate_formula_entry(value: Any, expected_index: int | None = None) -> di
         _day(value["registered_target_date"], "Formula registration target date")
         if "registered_target_date" in value else None
     )
-    if registered_target is not None and registered_target < discovery_date:
-        raise ForwardFormulaTrackingError("Formula registration target predates discovery.")
+    if registered_target is not None and (
+        registered_target < discovery_date
+        or registered_target > registration_day.isoformat()
+    ):
+        raise ForwardFormulaTrackingError(
+            "Formula registration target falls outside its discovery/registration chronology."
+        )
     evaluations = value["evaluations"]
     if not isinstance(evaluations, list) or len(evaluations) > MAX_EVALUATIONS_PER_FORMULA:
         raise ForwardFormulaTrackingError("Tracked formula evaluation list is invalid.")
@@ -384,6 +389,11 @@ def validate_tracking_archive_bindings(
             or formula["discovery_window_end_date"] not in date_to_index
         ):
             raise ForwardFormulaTrackingError("Tracked formula discovery window is absent from the canonical archive.")
+        registered_target = formula.get("registered_target_date")
+        if registered_target is not None and registered_target not in date_to_index:
+            raise ForwardFormulaTrackingError(
+                "Tracked formula registration target is absent from the canonical archive."
+            )
         if formula["source"] == "GENERAL/target-independent-symbolic-discovery":
             discovery_index = date_to_index[discovery_date]
             pre_target_rows = archive_rows[:discovery_index]
