@@ -372,12 +372,19 @@ class ForwardFormulaTrackingTests(unittest.TestCase):
                 }
                 rows_after_future_draw = rows_at_registration + [future_target]
                 self._archive(archive_path, rows_after_future_draw)
-                second = tracker.process_tracking(
-                    archive_path,
-                    root / "unused-memory.json",
-                    run_id="target-independent-future",
-                    now=datetime(2026, 12, 6, 10, 5, tzinfo=timezone.utc),
-                )
+                with patch.object(
+                    tracker,
+                    "_new_formula_entry_from_target_independent",
+                    side_effect=AssertionError(
+                        "An already-registered symbolic candidate must not be revalidated for registration."
+                    ),
+                ):
+                    second = tracker.process_tracking(
+                        archive_path,
+                        root / "unused-memory.json",
+                        run_id="target-independent-future",
+                        now=datetime(2026, 12, 6, 10, 5, tzinfo=timezone.utc),
+                    )
 
             updated = saved["tracking"]
             self.assertEqual(second["registered_formula_count"], 0)
@@ -406,10 +413,20 @@ class ForwardFormulaTrackingTests(unittest.TestCase):
             serialized = json.dumps(updated)
             self.assertNotIn('"numbers"', serialized)
             self.assertNotIn('"predicted_numbers"', serialized)
-            tracker.validate_tracking_sources(
-                updated,
-                [],
-                memory_doc["target_independent_research"],
+            with patch.object(
+                tracker,
+                "_target_independent_source_cycle_id",
+                wraps=tracker._target_independent_source_cycle_id,
+            ) as source_key_builder:
+                tracker.validate_tracking_sources(
+                    updated,
+                    [],
+                    memory_doc["target_independent_research"],
+                )
+            self.assertEqual(
+                source_key_builder.call_count,
+                len(memory_doc["target_independent_research"]["promising_candidates"]),
+                "Symbolic source provenance should be indexed once, not linearly rescanned per formula.",
             )
             tracker.validate_tracking_archive_bindings(updated, rows_after_future_draw)
 
