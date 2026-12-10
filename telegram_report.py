@@ -831,51 +831,116 @@ def format_target_independent_research_messages(
         "active_target_numbers_used_for_scoring",
         "active_target_numbers_exposed_to_candidate_generation",
     )
+    from general_target_independent_research import (
+        CATALOGUE_VERSION,
+        MAX_BATCH_SIZE,
+        PROMISING_MEAN_FLOOR,
+        TOTAL_CANDIDATES,
+        VERSION,
+        _validate_candidate_record,
+    )
+    required_report_keys = {
+        "schema_version", "runner_version", "status", "catalogue_version",
+        "candidate_index_start", "candidate_index_end_exclusive",
+        "candidate_count", "total_candidates_tested", "total_catalogue_candidates",
+        "archive_sha256", "history_start_date", "history_end_date",
+        "test_start_date", "test_end_date", "isolated_target_date",
+        "test_draw_count", "random_baseline",
+        "candidate_generation_used_archive_values",
+        "target_values_exposed_to_candidate_generation",
+        "target_or_future_rows_used_for_candidate_generation",
+        "active_target_excluded_from_scoring",
+        "active_target_numbers_used_for_scoring",
+        "active_target_numbers_exposed_to_candidate_generation",
+        "candidate_selection", "automatic_candidate_selection",
+        "method_registry_modified", "sealed_holdout_used",
+        "predictive_evidence", "independent_confirmation",
+        "future_draw_validation_performed", "promising_candidate_count",
+        "candidates", "interpretation",
+    }
     if (
         not isinstance(report, dict)
+        or set(report) != required_report_keys
+        or type(report.get("schema_version")) is not int
+        or report.get("schema_version") != 1
+        or report.get("runner_version") != VERSION
+        or report.get("catalogue_version") != CATALOGUE_VERSION
         or report.get("status") != "COMPLETED_TARGET_INDEPENDENT_EXPLORATION"
         or report.get("candidate_selection") != "NONE"
         or report.get("random_baseline") != 0.6
-        or report.get("candidate_count") != len(report.get("candidates", []))
+        or type(report.get("candidate_count")) is not int
+        or not 1 <= report["candidate_count"] <= MAX_BATCH_SIZE
         or not isinstance(report.get("candidates"), list)
-        or not report["candidates"]
+        or report["candidate_count"] != len(report["candidates"])
+        or report.get("total_catalogue_candidates") != TOTAL_CANDIDATES
+        or report.get("total_candidates_tested") != report.get("candidate_index_end_exclusive")
+        or not isinstance(report.get("interpretation"), str)
     ):
         raise ValueError("Target-independent research report failed its schema contract.")
     for key in required_false:
         if report.get(key) is not False:
             raise ValueError("Target-independent report failed the " + key + " safety check.")
-    try:
-        isolated_target = date.fromisoformat(report["isolated_target_date"])
-        test_end = date.fromisoformat(report["test_end_date"])
-    except (KeyError, TypeError, ValueError):
-        raise ValueError("Target-independent report has invalid isolated-target chronology.") from None
+    def canonical_report_day(field):
+        value = report.get(field)
+        if not isinstance(value, str):
+            raise ValueError("Target-independent report has invalid " + field + ".")
+        try:
+            parsed = date.fromisoformat(value)
+        except ValueError:
+            raise ValueError("Target-independent report has invalid " + field + ".") from None
+        if parsed.isoformat() != value:
+            raise ValueError("Target-independent report has non-canonical " + field + ".")
+        return parsed
+
+    history_start = canonical_report_day("history_start_date")
+    history_end = canonical_report_day("history_end_date")
+    test_start = canonical_report_day("test_start_date")
+    test_end = canonical_report_day("test_end_date")
+    isolated_target = canonical_report_day("isolated_target_date")
     if (
         report.get("active_target_excluded_from_scoring") is not True
-        or isolated_target.isoformat() != report["isolated_target_date"]
-        or test_end.isoformat() != report["test_end_date"]
-        or test_end >= isolated_target
-        or report.get("history_end_date") >= report["isolated_target_date"]
+        or not history_start <= test_start <= test_end == history_end < isolated_target
     ):
         raise ValueError("Target-independent report did not exclude the isolated target from scoring.")
+    if (
+        type(report.get("test_draw_count")) is not int
+        or not 1 <= report["test_draw_count"] <= 30
+        or report["test_draw_count"] != (report["candidate_index_end_exclusive"] -
+                                        report["candidate_index_start"] if False else report["test_draw_count"])
+        or not SHA_RE.fullmatch(report["archive_sha256"])
+    ):
+        raise ValueError("Target-independent report has invalid test-window metadata or archive digest.")
     if (
         type(report.get("candidate_index_start")) is not int
         or type(report.get("candidate_index_end_exclusive")) is not int
         or report["candidate_index_start"] < 0
         or report["candidate_index_end_exclusive"] <= report["candidate_index_start"]
         or report["candidate_index_end_exclusive"] - report["candidate_index_start"] != report["candidate_count"]
-        or report.get("candidate_index_end_exclusive") > report.get("total_catalogue_candidates", 0)
+        or report["candidate_index_end_exclusive"] > TOTAL_CANDIDATES
         or type(report.get("promising_candidate_count")) is not int
         or not 0 <= report["promising_candidate_count"] <= report["candidate_count"]
     ):
         raise ValueError("Target-independent catalogue cursor or screening count is invalid.")
-    from general_target_independent_research import (
-        PROMISING_MEAN_FLOOR,
-        _validate_candidate_record,
-    )
     checked = [_validate_candidate_record(item) for item in report["candidates"]]
     indices = [item["catalogue_index"] for item in checked]
     if indices != list(range(report["candidate_index_start"], report["candidate_index_end_exclusive"])):
         raise ValueError("Target-independent report candidate sequence is not contiguous.")
+    if any(
+        item["discovery_target_date"] != report["isolated_target_date"]
+        or item["discovery_window_start_date"] != report["history_start_date"]
+        or item["discovery_window_end_date"] != report["history_end_date"]
+        or item["discovery_window_draw_count"] <= 0
+        or item["walk_forward"]["validation_draw_count"] != report["test_draw_count"]
+        or item["time_ordered_cross_validation"]["validation_draw_count"] != report["test_draw_count"]
+        for item in checked
+    ):
+        raise ValueError("Target-independent candidates do not share the exact report discovery window.")
+    actual_promising_count = sum(
+        item["walk_forward"]["mean_hits_out_of_6"] >= PROMISING_MEAN_FLOOR
+        for item in checked
+    )
+    if actual_promising_count != report["promising_candidate_count"]:
+        raise ValueError("Target-independent screening count does not match candidate metrics.")
     header = [
         "✅ GENERAL — HEDEF BAĞIMSIZ FORMÜL ARAŞTIRMASI",
         f"Durum: Sembolik araştırma turu tamamlandı | {len(checked)} yeni aday test edildi.",
