@@ -847,14 +847,16 @@ def format_target_independent_research_messages(
     ]
     for item in checked:
         metrics = item["walk_forward"]
+        cv = item["time_ordered_cross_validation"]
         params = item["parameters"]
         parameter_text = "ölçek=" + str(params["scale"])
         if "modulus" in params:
             parameter_text += " | MOD=" + str(params["modulus"])
         lines.append(
             f"{item['candidate_id']} · {item['family']} · {parameter_text} · "
-            f"tarihsel ortalama {metrics['mean_hits_out_of_6']:.3f}/6 "
+            f"walk-forward {metrics['mean_hits_out_of_6']:.3f}/6 "
             f"(SE {metrics['standard_error_of_mean_hits']:.3f}) · "
+            f"5-kat CV {cv['mean_hits_out_of_6']:.3f}/6 · "
             f"6/6: {metrics['six_hit_count']} · test: {metrics['validation_draw_count']}"
         )
     if branch:
