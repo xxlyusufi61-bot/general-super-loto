@@ -55,8 +55,12 @@ development, and prospective forward-tracking namespaces remain separate and
 append-only. This lane does not automatically promote a method to the
 Method Registry or register a winner. The separate forward tracker registers
 screened candidates only after their frozen discovery record has been
-persisted, and evaluates them only on strictly later canonical draws. Only
-those later draws can provide prospective evidence.
+persisted. Each new tracker entry freezes the latest observed archive target
+and UTC registration date; evaluation begins only on a draw strictly later
+than both. No already-archived draw is backfilled. Any legacy evaluation at or
+before its registration date remains append-only history but is excluded from
+prospective aggregates and explicitly reported as a pre-registration replay.
+Only later canonical draws can provide prospective evidence.
 
 The continuous controller accepts another turn when either the ordinary
 target-bound scheduler is eligible or this target-independent catalogue still
