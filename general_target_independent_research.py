@@ -27,8 +27,7 @@ MIN_TRAIN_DRAWS = 40
 MAX_WALK_FORWARD_DRAWS = 30
 MAX_SCALE = 100_000
 MODULI = tuple(range(2, 61))
-FAMILY_BLOCK = MAX_SCALE
-MODULAR_BLOCK = len(MODULI) * MAX_SCALE
+CATALOGUE_PER_SCALE = 3 + 3 * len(MODULI)
 FAMILIES = (
     "distance_kernel",
     "recency_distance_kernel",
@@ -37,7 +36,7 @@ FAMILIES = (
     "modular_recency_distance_kernel",
     "modular_age_additive_distance_kernel",
 )
-TOTAL_CANDIDATES = 3 * FAMILY_BLOCK + 3 * MODULAR_BLOCK
+TOTAL_CANDIDATES = MAX_SCALE * CATALOGUE_PER_SCALE
 PROMISING_MEAN_FLOOR = 1.20
 SHA_RE = __import__("re").compile(r"^[0-9a-f]{64}$")
 
@@ -115,23 +114,18 @@ def _kernel_expression(family: str, parameter: int, modulus: int | None):
 
 
 def candidate_at(index: int) -> dict[str, Any]:
-    """Build a fixed-catalogue candidate without reading any archive data."""
+    """Build an interleaved fixed-catalogue candidate without archive data."""
     if type(index) is not int or not 0 <= index < TOTAL_CANDIDATES:
         raise TargetIndependentResearchError("Candidate catalogue index is outside its immutable range.")
-    if index < FAMILY_BLOCK:
-        family, parameter, modulus = FAMILIES[0], index + 1, None
-    elif index < 2 * FAMILY_BLOCK:
-        offset = index - FAMILY_BLOCK
-        family, parameter, modulus = FAMILIES[1], offset + 1, None
-    elif index < 3 * FAMILY_BLOCK:
-        offset = index - 2 * FAMILY_BLOCK
-        family, parameter, modulus = FAMILIES[2], offset + 1, None
+    scale_index, within_scale = divmod(index, CATALOGUE_PER_SCALE)
+    parameter = scale_index + 1
+    if within_scale < 3:
+        family = FAMILIES[within_scale]
+        modulus = None
     else:
-        offset = index - 3 * FAMILY_BLOCK
-        family_index, within_family = divmod(offset, MODULAR_BLOCK)
-        modulus_index, scale_index = divmod(within_family, MAX_SCALE)
-        family = FAMILIES[3 + family_index]
-        parameter = scale_index + 1
+        modular_offset = within_scale - 3
+        modular_family_index, modulus_index = divmod(modular_offset, len(MODULI))
+        family = FAMILIES[3 + modular_family_index]
         modulus = MODULI[modulus_index]
     spec = {
         "schema_version": 1,
@@ -146,7 +140,6 @@ def candidate_at(index: int) -> dict[str, Any]:
         "execution_spec": checked,
         "specification_sha256": _sha(_canonical(checked)),
     }
-
 
 def empty_memory() -> dict[str, Any]:
     return {
