@@ -858,7 +858,7 @@ jobs:
 
       - name: Run target-independent continuous symbolic exploration
         id: target_independent_research
-        if: ${{ always() && needs.archive-refresh.result == 'success' && steps.target_independent_guard.outcome == 'success' && steps.persist_target_admission.outcome != 'failure' && steps.persist_offline_memory.outcome != 'failure' && steps.persist_forward_tracking.outcome != 'failure' && steps.persist_final_state.outcome != 'failure' }}
+        if: ${{ always() && needs.archive-refresh.result == 'success' && steps.target_independent_guard.outcome == 'success' && steps.persist_target_admission.outcome != 'failure' && steps.persist_offline_memory.outcome != 'failure' && steps.persist_forward_tracking.outcome != 'failure' && steps.persist_final_state.outcome != 'failure' && steps.research_memory.outcome != 'failure' && steps.forward_formula_tracking.outcome != 'failure' }}
         continue-on-error: true
         run: |
           python3 general_target_independent_research.py run \
@@ -1040,13 +1040,14 @@ jobs:
           STARTED_AT_UTC: ${{ steps.continuous_context.outputs.started_at_utc }}
           ITERATION: ${{ steps.continuous_context.outputs.iteration }}
           PARENT_RUN_ID: ${{ steps.continuous_context.outputs.parent_run_id }}
-          RESEARCH_ATTEMPT_MADE: ${{ steps.attempt_reservation.outputs.attempt_id != '' && 'true' || 'false' }}
           SUCCESS_REPORT_OUTCOME: ${{ steps.telegram_success.outcome }}
           NO_CANDIDATE_REPORT_OUTCOME: ${{ steps.telegram_no_candidate.outcome }}
           FAILURE_REPORT_OUTCOME: ${{ steps.telegram_failure.outcome }}
           DISCOVERY_ONLY_REPORT_OUTCOME: ${{ steps.telegram_discovery_only.outcome }}
           TARGET_RESEARCH_ATTEMPT_MADE: ${{ steps.attempt_reservation.outputs.attempt_id != '' && 'true' || 'false' }}
           TARGET_INDEPENDENT_RUN_OUTCOME: ${{ steps.target_independent_research.outcome }}
+          TARGET_INDEPENDENT_STATUS: ${{ steps.target_independent_research.outputs.target_independent_status }}
+          TARGET_INDEPENDENT_CANDIDATE_COUNT: ${{ steps.target_independent_research.outputs.target_independent_candidate_count }}
           TARGET_INDEPENDENT_REPORT_OUTCOME: ${{ steps.telegram_target_independent.outcome }}
         run: |
           set -euo pipefail
@@ -1065,11 +1066,14 @@ jobs:
               report_delivered=false
             fi
           fi
-          if [ "$TARGET_INDEPENDENT_RUN_OUTCOME" = "success" ] \
-            || [ "$TARGET_INDEPENDENT_RUN_OUTCOME" = "failure" ]; then
+          if [ "$TARGET_INDEPENDENT_RUN_OUTCOME" = "failure" ]; then
             research_attempt_made=true
-            if [ "$TARGET_INDEPENDENT_RUN_OUTCOME" != "success" ] \
-              || [ "$TARGET_INDEPENDENT_REPORT_OUTCOME" != "success" ]; then
+            report_delivered=false
+          elif [ "$TARGET_INDEPENDENT_RUN_OUTCOME" = "success" ] \
+            && [ "$TARGET_INDEPENDENT_STATUS" = "COMPLETED_TARGET_INDEPENDENT_EXPLORATION" ] \
+            && [ "${TARGET_INDEPENDENT_CANDIDATE_COUNT:-0}" -gt 0 ]; then
+            research_attempt_made=true
+            if [ "$TARGET_INDEPENDENT_REPORT_OUTCOME" != "success" ]; then
               report_delivered=false
             fi
           fi
