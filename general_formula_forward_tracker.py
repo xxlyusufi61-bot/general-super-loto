@@ -530,8 +530,9 @@ def _formula_summary(
     newly_registered_this_run: bool,
     new_evaluations_this_run: int,
 ) -> dict[str, Any]:
-    registration_date = date.fromisoformat(
-        formula.get("registered_target_date", formula["registered_at_utc"][:10])
+    registration_date = max(
+        date.fromisoformat(formula.get("registered_target_date", formula["registered_at_utc"][:10])),
+        date.fromisoformat(formula["registered_at_utc"][:10]),
     )
     pre_registration_evaluations = [
         item for item in formula["evaluations"]
@@ -670,8 +671,8 @@ def process_tracking(
             raise ForwardFormulaTrackingError(
                 "Tracked formula registration date is not canonical."
             ) from None
-        registration_watermark = formula.get(
-            "registered_target_date",
+        registration_watermark = max(
+            formula.get("registered_target_date", registration_date.isoformat()),
             registration_date.isoformat(),
         )
         last_evaluated = max(
