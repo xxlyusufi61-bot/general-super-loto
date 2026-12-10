@@ -434,7 +434,12 @@ def _prefix_hash(rows: list[dict[str, Any]]) -> str:
     ]))
 
 
-def _new_formula_entry(memory_entry: dict[str, Any], *, registered_at_utc: str) -> dict[str, Any]:
+def _new_formula_entry(
+    memory_entry: dict[str, Any],
+    *,
+    registered_at_utc: str,
+    registered_target_date: str | None = None,
+) -> dict[str, Any]:
     spec = execution_dispatch.validate_execution_spec(memory_entry["execution_spec"])
     synthetic = execution_dispatch.run_synthetic_contract_tests(spec)
     if synthetic.get("status") != "PASS":
@@ -456,6 +461,10 @@ def _new_formula_entry(memory_entry: dict[str, Any], *, registered_at_utc: str) 
         "execution_spec": spec,
         "execution_spec_sha256": spec_hash,
         "registered_at_utc": registered_at_utc,
+        **(
+            {"registered_target_date": _day(registered_target_date, "Formula registration target date")}
+            if registered_target_date is not None else {}
+        ),
         "evaluations": [],
     }
     entry["content_sha256"] = _formula_hash(entry)
@@ -466,6 +475,7 @@ def _new_formula_entry_from_target_independent(
     candidate: dict[str, Any],
     *,
     registered_at_utc: str,
+    registered_target_date: str,
 ) -> dict[str, Any]:
     """Freeze one complete symbolic candidate for strictly later forward evaluation."""
     import general_target_independent_research as target_independent
@@ -495,6 +505,9 @@ def _new_formula_entry_from_target_independent(
         "execution_spec": spec,
         "execution_spec_sha256": spec_hash,
         "registered_at_utc": registered_at_utc,
+        "registered_target_date": _day(
+            registered_target_date, "Formula registration target date"
+        ),
         "evaluations": [],
     }
     entry["content_sha256"] = _formula_hash(entry)
@@ -507,7 +520,9 @@ def _formula_summary(
     newly_registered_this_run: bool,
     new_evaluations_this_run: int,
 ) -> dict[str, Any]:
-    registration_date = date.fromisoformat(formula["registered_at_utc"][:10])
+    registration_date = date.fromisoformat(
+        formula.get("registered_target_date", formula["registered_at_utc"][:10])
+    )
     pre_registration_evaluations = [
         item for item in formula["evaluations"]
         if item["target_date"] <= registration_date.isoformat()
@@ -605,6 +620,7 @@ def process_tracking(
         formula = _new_formula_entry_from_target_independent(
             candidate,
             registered_at_utc=timestamp,
+            registered_target_date=current_target,
         )
         if formula["formula_id"] in known_ids:
             continue
@@ -644,10 +660,14 @@ def process_tracking(
             raise ForwardFormulaTrackingError(
                 "Tracked formula registration date is not canonical."
             ) from None
+        registration_watermark = formula.get(
+            "registered_target_date",
+            registration_date.isoformat(),
+        )
         last_evaluated = max(
             formula["evaluations"][-1]["target_date"] if formula["evaluations"]
             else formula["discovery_target_date"],
-            registration_date.isoformat(),
+            registration_watermark,
         )
         for index, target in enumerate(rows):
             if target["date"] <= last_evaluated:
@@ -716,7 +736,11 @@ def process_tracking(
             or not isinstance(memory_entry["execution_spec"], dict)
         ):
             continue
-        candidate = _new_formula_entry(memory_entry, registered_at_utc=timestamp)
+        candidate = _new_formula_entry(
+            memory_entry,
+            registered_at_utc=timestamp,
+            registered_target_date=current_target,
+        )
         if candidate["formula_id"] in known_ids:
             continue
         tracking["entries"].append(candidate)
