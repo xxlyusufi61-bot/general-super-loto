@@ -789,6 +789,85 @@ def format_offline_research_messages(report, run_url="", branch="general-automat
 
 
 
+
+def format_target_independent_research_messages(
+    report, run_url="", branch="general-automation-state",
+    title="Hedef bağımsız sembolik araştırma",
+):
+    """Format number-safe target-independent symbolic research aggregates."""
+    required_false = (
+        "candidate_generation_used_archive_values",
+        "target_values_exposed_to_candidate_generation",
+        "target_or_future_rows_used_for_candidate_generation",
+        "automatic_candidate_selection",
+        "method_registry_modified",
+        "sealed_holdout_used",
+        "predictive_evidence",
+        "independent_confirmation",
+        "future_draw_validation_performed",
+    )
+    if (
+        not isinstance(report, dict)
+        or report.get("status") != "COMPLETED_TARGET_INDEPENDENT_EXPLORATION"
+        or report.get("candidate_selection") != "NONE"
+        or report.get("random_baseline") != 0.6
+        or report.get("candidate_count") != len(report.get("candidates", []))
+        or not isinstance(report.get("candidates"), list)
+        or not report["candidates"]
+    ):
+        raise ValueError("Target-independent research report failed its schema contract.")
+    for key in required_false:
+        if report.get(key) is not False:
+            raise ValueError("Target-independent report failed the " + key + " safety check.")
+    if (
+        type(report.get("candidate_index_start")) is not int
+        or type(report.get("candidate_index_end_exclusive")) is not int
+        or report["candidate_index_start"] < 0
+        or report["candidate_index_end_exclusive"] <= report["candidate_index_start"]
+        or report["candidate_index_end_exclusive"] - report["candidate_index_start"] != report["candidate_count"]
+        or report.get("candidate_index_end_exclusive") > report.get("total_catalogue_candidates", 0)
+    ):
+        raise ValueError("Target-independent catalogue cursor is invalid.")
+    from general_target_independent_research import _validate_candidate_record
+    checked = [_validate_candidate_record(item) for item in report["candidates"]]
+    indices = [item["catalogue_index"] for item in checked]
+    if indices != list(range(report["candidate_index_start"], report["candidate_index_end_exclusive"])):
+        raise ValueError("Target-independent report candidate sequence is not contiguous.")
+    lines = [
+        "✅ GENERAL — HEDEF BAĞIMSIZ FORMÜL ARAŞTIRMASI",
+        f"Durum: Sembolik araştırma turu tamamlandı | {len(checked)} yeni aday test edildi.",
+        f"Katalog ilerlemesi: {report['candidate_index_end_exclusive']:,} / {report.get('total_catalogue_candidates', 0):,}",
+        f"Tarihsel değerlendirme: {report.get('test_draw_count')} kronolojik çekiliş | Rastgele 6/60: 0.600/6.",
+        "Formül üretimi arşiv sayılarından bağımsızdır; her formül sabit katalog tanımından türetilmiştir.",
+        "Geçmiş walk-forward sonuçları keşif amaçlı karşılaştırmadır. Aynı tarihsel aralık formüller arasında yeniden kullanılmıştır; bağımsız holdout değildir.",
+        "Gelecek çekiliş doğrulaması yapılmadı. Başarı, tahmin üstünlüğü veya 6/6 kanıtı iddia edilmiyor.",
+        "Otomatik seçim/terfi: YOK | Method Registry değişikliği: YOK.",
+        "",
+        "Bu turda test edilen adaylar (sıralama değildir):",
+    ]
+    for item in checked:
+        metrics = item["walk_forward"]
+        params = item["parameters"]
+        parameter_text = "ölçek=" + str(params["scale"])
+        if "modulus" in params:
+            parameter_text += " | MOD=" + str(params["modulus"])
+        lines.append(
+            f"{item['candidate_id']} · {item['family']} · {parameter_text} · "
+            f"tarihsel ortalama {metrics['mean_hits_out_of_6']:.3f}/6 "
+            f"(SE {metrics['standard_error_of_mean_hits']:.3f}) · "
+            f"6/6: {metrics['six_hit_count']} · test: {metrics['validation_draw_count']}"
+        )
+    if branch:
+        lines.append("Dal: " + branch)
+    if run_url:
+        lines.append("GitHub Actions: " + run_url)
+    message = "\\n".join(lines)
+    if len(message) > 3800:
+        raise ValueError("Target-independent Telegram summary exceeds the safe message limit.")
+    return [message]
+
+
+
 def format_forward_formula_tracking_messages(
     report, run_url="", branch="general-automation-state",
     title="İleriye dönük formül ölçümü",
@@ -1095,7 +1174,7 @@ def main():
     parser.add_argument("--status", required=True)
     parser.add_argument("--run-url", default="")
     parser.add_argument("--branch", default="")
-    parser.add_argument("--kind", choices=["status", "candidates", "walkforward", "research", "offline", "chronological", "forward-tracking"], default="status")
+    parser.add_argument("--kind", choices=["status", "candidates", "walkforward", "research", "offline", "chronological", "forward-tracking", "target-independent"], default="status")
     parser.add_argument("--report-log")
     parser.add_argument(
         "--non-blocking-delivery",
@@ -1107,13 +1186,13 @@ def main():
     )
     args = parser.parse_args()
     if args.non_blocking_delivery and not (
-        args.kind in {"offline", "chronological", "forward-tracking"} and args.status.lower() == "success"
+        args.kind in {"offline", "chronological", "forward-tracking", "target-independent"} and args.status.lower() == "success"
     ):
         parser.error(
             "--non-blocking-delivery is only valid for successful offline, chronological, or forward-tracking reports."
         )
     report = read_report(args.report_log)
-    if args.status.lower() == "success" and args.kind in ("candidates", "walkforward", "research", "offline", "chronological", "forward-tracking") and report is None:
+    if args.status.lower() == "success" and args.kind in ("candidates", "walkforward", "research", "offline", "chronological", "forward-tracking", "target-independent") and report is None:
         raise SystemExit("Telegram raporu gönderilemedi: toplu değerlendirme raporu okunamadı.")
     if args.kind == "research" and args.status.lower() == "success":
         messages = format_research_messages(report, args.run_url, args.branch, args.title)
@@ -1123,6 +1202,8 @@ def main():
         messages = format_chronological_walkforward_messages(report, args.run_url, args.branch, args.title)
     elif args.kind == "forward-tracking" and args.status.lower() == "success":
         messages = format_forward_formula_tracking_messages(report, args.run_url, args.branch, args.title)
+    elif args.kind == "target-independent" and args.status.lower() == "success":
+        messages = format_target_independent_research_messages(report, args.run_url, args.branch, args.title)
     else:
         messages = [format_message(args.title, args.status, args.run_url, args.branch, args.kind, report)]
     token = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
