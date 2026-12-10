@@ -337,6 +337,13 @@ jobs:
         if: ${{ steps.target_admission.outputs.active_available == 'true' && (steps.target_admission.outputs.state_updated != 'true' || steps.persist_target_admission.outcome == 'success') }}
         run: echo "active_available=true" >> "$GITHUB_OUTPUT"
 
+      - name: Preserve the refreshed canonical archive for independent research and tracking
+        id: canonical_archive_snapshot
+        if: ${{ needs.archive-refresh.result == 'success' }}
+        run: |
+          test -s super_loto_archive.json
+          cp -- super_loto_archive.json "$RUNNER_TEMP/general-canonical-super-loto-archive.json"
+
       - name: Materialize the pinned active-target snapshot for offline mathematical research
         id: offline_materialize
         if: ${{ steps.active_ready.outputs.active_available == 'true' }}
@@ -737,7 +744,8 @@ jobs:
         if: ${{ always() && needs.archive-refresh.result == 'success' && steps.status.outputs.authorized == 'true' && steps.status.outputs.lock_clear == 'true' && env.GENERAL_NVIDIA_GUARD_PASSED == '1' && steps.target_independent_provider_gate.outputs.provider_research_allowed == 'true' && steps.target_independent_guard.outcome == 'success' && steps.pending_claim_check.outcome == 'success' && steps.pending_claim_check.outputs.pending_claim != 'true' && steps.persist_target_admission.outcome != 'failure' && steps.persist_offline_memory.outcome != 'failure' && steps.persist_attempt.outcome != 'failure' && steps.frozen_recovery.outcome != 'failure' && steps.frozen_recovery.outputs.recovery_required != 'true' && steps.offline_discovery.outcome != 'failure' && steps.persist_claim_snapshot.outcome != 'failure' && steps.sealed_claim.outcome != 'failure' && steps.persist_claim.outcome != 'failure' && steps.evaluation.outcome != 'failure' && steps.persist_eval.outcome != 'failure' && steps.target_evaluation.outcome != 'failure' && steps.research.outcome != 'failure' && steps.research_memory.outcome != 'failure' && ((steps.active_ready.outputs.active_available == 'true' && steps.research_memory.outcome == 'success') || (steps.active_ready.outputs.active_available != 'true' && steps.attempt_reservation.outputs.attempt_id == '')) }}
         run: |
           python3 general_formula_forward_tracker.py process \
-            --archive super_loto_archive.json \
+            --archive "$RUNNER_TEMP/general-canonical-super-loto-archive.json" \
+            --source-archive super_loto_archive.json \
             --memory general_research_memory.json \
             --run-id "$GITHUB_RUN_ID" \
             --run-attempt "$GITHUB_RUN_ATTEMPT" \
@@ -876,7 +884,7 @@ jobs:
         continue-on-error: true
         run: |
           python3 general_target_independent_research.py run \
-            --archive super_loto_archive.json \
+            --archive "$RUNNER_TEMP/general-canonical-super-loto-archive.json" \
             --memory general_research_memory.json \
             --report general_target_independent_research_report.json \
             --github-output "$GITHUB_OUTPUT"
