@@ -868,9 +868,14 @@ def format_target_independent_research_messages(
         or report["candidate_index_end_exclusive"] <= report["candidate_index_start"]
         or report["candidate_index_end_exclusive"] - report["candidate_index_start"] != report["candidate_count"]
         or report.get("candidate_index_end_exclusive") > report.get("total_catalogue_candidates", 0)
+        or type(report.get("promising_candidate_count")) is not int
+        or not 0 <= report["promising_candidate_count"] <= report["candidate_count"]
     ):
-        raise ValueError("Target-independent catalogue cursor is invalid.")
-    from general_target_independent_research import _validate_candidate_record
+        raise ValueError("Target-independent catalogue cursor or screening count is invalid.")
+    from general_target_independent_research import (
+        PROMISING_MEAN_FLOOR,
+        _validate_candidate_record,
+    )
     checked = [_validate_candidate_record(item) for item in report["candidates"]]
     indices = [item["catalogue_index"] for item in checked]
     if indices != list(range(report["candidate_index_start"], report["candidate_index_end_exclusive"])):
@@ -883,7 +888,8 @@ def format_target_independent_research_messages(
         "Formül üretimi arşiv sayılarından bağımsızdır; her formül sabit katalog tanımından türetilmiştir.",
         "Geçmiş walk-forward sonuçları keşif amaçlı karşılaştırmadır. Aynı tarihsel aralık formüller arasında yeniden kullanılmıştır; bağımsız holdout değildir.",
         "Gelecek çekiliş doğrulaması yapılmadı. Başarı, tahmin üstünlüğü veya 6/6 kanıtı iddia edilmiyor.",
-        "Otomatik seçim/terfi: YOK | Method Registry değişikliği: YOK.",
+        f"Ön kayıtlı ileri-takip taraması: walk-forward ortalaması ≥ {PROMISING_MEAN_FLOOR:.3f}/6 | Bu tur eşiği geçen: {report['promising_candidate_count']}.",
+        "Nihai kazanan seçimi/otomatik terfi: YOK | Method Registry değişikliği: YOK.",
         "",
         "Bu turda test edilen adaylar (sıralama değildir):",
     ]
