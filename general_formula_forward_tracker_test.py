@@ -519,6 +519,7 @@ class ForwardFormulaTrackingTests(unittest.TestCase):
             saved = {}
 
             def persist_tracking(value, path):
+                memory_doc["forward_formula_tracking"] = copy.deepcopy(value)
                 saved["tracking"] = copy.deepcopy(value)
                 return {"status": "UPDATED"}
 
