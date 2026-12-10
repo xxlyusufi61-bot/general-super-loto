@@ -55,12 +55,17 @@ development, and prospective forward-tracking namespaces remain separate and
 append-only. This lane does not automatically promote a method to the
 Method Registry or register a winner. The separate forward tracker registers
 screened candidates only after their frozen discovery record has been
-persisted. Each new tracker entry freezes the latest observed archive target
-and UTC registration date; evaluation begins only on a draw strictly later
-than both. No already-archived draw is backfilled. Any legacy evaluation at or
-before its registration date remains append-only history but is excluded from
-prospective aggregates and explicitly reported as a pre-registration replay.
-Only later canonical draws can provide prospective evidence.
+persisted. It also runs on safe authorized passes with no active FIFO target,
+so prospective tracking is not paused merely because target-bound discovery
+has no work. It is gated by the pending sealed-recovery check, provider failure
+markers, authorization, and the remote global safety lock. Candidates generated
+later in the same run are registered on the next safe pass. Each new tracker
+entry freezes the latest observed archive target and UTC registration date;
+evaluation begins only on a draw strictly later than both. No already-archived
+draw is backfilled. Any legacy evaluation at or before its registration date
+remains append-only history but is excluded from prospective aggregates and
+explicitly reported as a pre-registration replay. Only later canonical draws
+can provide prospective evidence.
 
 The continuous controller accepts another turn when either the ordinary
 target-bound scheduler is eligible or this target-independent catalogue still
