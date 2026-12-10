@@ -492,6 +492,7 @@ def build_messages(
             if (
                 direction != "forward"
                 or context_target.isoformat() != item.get("for_target_date")
+                or context_target.isoformat() != target
                 or (
                     package_start is not None
                     and package_start.isoformat() != item.get("package_start_date")
