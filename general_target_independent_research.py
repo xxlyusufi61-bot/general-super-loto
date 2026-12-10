@@ -133,8 +133,7 @@ def candidate_at(index: int) -> dict[str, Any]:
         "family": family,
         "parameters": {
             "scale": parameter,
-            "distance_weight": distance_weight,
-            **({"modulus": modulus} if modulus is not None else {}),
+            ("distance_weight" if family == "distance_kernel" else "age_weight"): distance_weight,
         },
         "execution_spec": checked,
         "specification_sha256": _sha(_canonical(checked)),
