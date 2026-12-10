@@ -171,6 +171,7 @@ class TelegramReportTests(unittest.TestCase):
             "active_target_date": "2026-12-05",
             "activation_target_date": "2026-12-01",
             "registered_formula_count": 1,
+            "skipped_out_of_order_candidate_count": 0,
             "tracked_formula_count": 2,
             "new_forward_draw_evaluations": 2,
             "reverse_formulas_tracked": 0,
@@ -241,6 +242,12 @@ class TelegramReportTests(unittest.TestCase):
         self.assertNotIn('"predicted_numbers"', message)
         self.assertNotIn('"execution_spec"', message)
         self.assertNotIn("a" * 64, message)
+
+    def test_forward_formula_tracking_message_rejects_invalid_skipped_candidate_count(self):
+        report = self._forward_tracking_fixture()
+        report["skipped_out_of_order_candidate_count"] = -1
+        with self.assertRaisesRegex(ValueError, "skipped_out_of_order_candidate_count"):
+            format_forward_formula_tracking_messages(report)
 
     def test_forward_formula_tracking_message_rejects_unknown_source(self):
         report = self._forward_tracking_fixture()
