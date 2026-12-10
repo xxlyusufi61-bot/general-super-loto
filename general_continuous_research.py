@@ -366,12 +366,24 @@ def _safe_status_code(value: Any, fallback: str) -> str:
 
 
 def _target_independent_catalogue_available(
-    memory_path: str | Path, archive_path: str | Path
+    memory_path: str | Path,
+    archive_path: str | Path,
+    ledger_path: str | Path | None = None,
 ) -> bool:
-    """Fail closed when the target-independent catalogue state cannot be validated."""
+    """Fail closed for pending sealed recovery, invalid memory, or an unusable archive."""
     try:
+        import general_sealed_evaluation as sealed_evaluation
+
         memory = research_memory.load_memory(memory_path)
         namespace = memory.get("target_independent_research")
+        effective_ledger_path = (
+            Path(ledger_path)
+            if ledger_path is not None
+            else Path(archive_path).with_name("general_evaluation_ledger.json")
+        )
+        ledger = sealed_evaluation.load_ledger(effective_ledger_path)
+        if sealed_evaluation.ledger_has_pending_claim(ledger):
+            return False
         return (
             target_independent_research.catalogue_available(namespace)
             and target_independent_research.sufficient_pre_target_history(archive_path)
@@ -437,6 +449,7 @@ def _read_only_next_cycle_probe(
         independent_available = _target_independent_catalogue_available(
             root / "general_research_memory.json",
             archive_path,
+            ledger_path,
         )
         if not independent_available:
             independent_reason = "TARGET_INDEPENDENT_CATALOGUE_EXHAUSTED"
