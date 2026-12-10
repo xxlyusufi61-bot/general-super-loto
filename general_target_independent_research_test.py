@@ -1,0 +1,173 @@
+import json
+import random
+import tempfile
+import unittest
+from datetime import date, timedelta
+from pathlib import Path
+
+import general_research_memory as research_memory
+import general_target_independent_research as research
+
+
+def synthetic_archive(count=80):
+    start = date(2020, 8, 2)
+    rng = random.Random(20261210)
+    return [
+        {
+            "date": (start + timedelta(days=3 * index)).isoformat(),
+            "numbers": sorted(rng.sample(range(1, 61), 6)),
+        }
+        for index in range(count)
+    ]
+
+
+class TargetIndependentResearchTests(unittest.TestCase):
+    def test_catalogue_is_deterministic_and_does_not_depend_on_archive_values(self):
+        first = research.candidate_at(0)
+        same = research.candidate_at(0)
+        changed = research.candidate_at(0)
+        self.assertEqual(first, same)
+        self.assertEqual(first, changed)
+        self.assertEqual(first["family"], "distance_kernel")
+        self.assertEqual(research.candidate_at(research.FAMILY_BLOCK)["family"], "recency_distance_kernel")
+        self.assertEqual(research.candidate_at(2 * research.FAMILY_BLOCK)["family"], "age_additive_distance_kernel")
+        self.assertEqual(research.candidate_at(3 * research.FAMILY_BLOCK)["family"], "modular_distance_kernel")
+        self.assertEqual(
+            research.candidate_at(3 * research.FAMILY_BLOCK + research.MODULAR_BLOCK)["family"],
+            "modular_recency_distance_kernel",
+        )
+        self.assertEqual(
+            research.candidate_at(3 * research.FAMILY_BLOCK + 2 * research.MODULAR_BLOCK)["family"],
+            "modular_age_additive_distance_kernel",
+        )
+        self.assertEqual(
+            len({
+                research.candidate_at(index)["specification_sha256"]
+                for index in (0, 1, 100000, 200000, 300000, 300001, 300000 + research.MODULAR_BLOCK)
+            }),
+            7,
+        )
+
+    def test_candidate_specs_pass_execution_and_synthetic_contract_validation(self):
+        indices = (
+            0, 99999, 100000, 199999, 200000, 299999,
+            300000, 300001, 300000 + research.MAX_SCALE - 1,
+            300000 + research.MODULAR_BLOCK,
+            300000 + 2 * research.MODULAR_BLOCK,
+        )
+        for index in indices:
+            candidate = research.candidate_at(index)
+            spec = research.engine.validate_execution_spec(candidate["execution_spec"])
+            self.assertEqual(spec, candidate["execution_spec"])
+            result = research.engine.run_synthetic_contract_tests(spec)
+            self.assertEqual(result["status"], "PASS")
+
+    def test_historical_walk_forward_uses_only_earlier_prefix_and_returns_aggregates(self):
+        rows = [
+            {**row, "sequence_index": index}
+            for index, row in enumerate(synthetic_archive(80))
+        ]
+        spec = research.candidate_at(0)["execution_spec"]
+        metrics = research._evaluate_candidate(rows, spec)
+        self.assertEqual(metrics["validation_draw_count"], 30)
+        self.assertGreaterEqual(metrics["mean_hits_out_of_6"], 0)
+        self.assertLessEqual(metrics["mean_hits_out_of_6"], 6)
+        self.assertEqual(metrics["uniform_random_expected_hits_out_of_6"], 0.6)
+        self.assertIs(metrics["predictive_evidence"], False)
+        self.assertIs(metrics["independent_confirmation"], False)
+        self.assertNotIn("predicted_numbers", metrics)
+        self.assertNotIn("drawn_numbers", metrics)
+
+    def test_run_cycle_appends_one_batch_and_advances_without_new_draws(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            archive_path = root / "archive.json"
+            memory_path = root / "research-memory.json"
+            report_path = root / "report.json"
+            archive_path.write_text(json.dumps(synthetic_archive()), encoding="utf-8")
+            memory_path.write_text(
+                json.dumps(research_memory.empty_memory(), ensure_ascii=False),
+                encoding="utf-8",
+            )
+
+            first = research.run_cycle(
+                archive_path=archive_path,
+                memory_path=memory_path,
+                report_path=report_path,
+                batch_size=3,
+            )
+            self.assertEqual(first["status"], "COMPLETED_TARGET_INDEPENDENT_EXPLORATION")
+            self.assertEqual(first["candidate_count"], 3)
+            self.assertEqual(first["candidate_index_start"], 0)
+            self.assertEqual(first["candidate_index_end_exclusive"], 3)
+            self.assertIs(first["candidate_generation_used_archive_values"], False)
+            self.assertIs(first["target_values_exposed_to_candidate_generation"], False)
+            self.assertIs(first["candidate_selection"], "NONE")
+            self.assertIs(first["predictive_evidence"], False)
+
+            second = research.run_cycle(
+                archive_path=archive_path,
+                memory_path=memory_path,
+                report_path=report_path,
+                batch_size=3,
+            )
+            self.assertEqual(second["candidate_index_start"], 3)
+            self.assertEqual(second["candidate_index_end_exclusive"], 6)
+            self.assertEqual(second["total_candidates_tested"], 6)
+
+            saved = research_memory.load_memory(memory_path)
+            state = saved["target_independent_research"]
+            self.assertEqual(state["next_candidate_index"], 6)
+            self.assertEqual(state["total_candidates_tested"], 6)
+            self.assertEqual(state["total_batches"], 2)
+            self.assertEqual(sum(state["family_test_counts"].values()), 6)
+            self.assertEqual(len(state["promising_candidates"]), sum(
+                item["walk_forward"]["mean_hits_out_of_6"] >= research.PROMISING_MEAN_FLOOR
+                for item in first["candidates"] + second["candidates"]
+            ))
+            report = json.loads(report_path.read_text(encoding="utf-8"))
+            serialized = json.dumps(report, ensure_ascii=False)
+            self.assertNotIn("predicted_numbers", serialized)
+            self.assertNotIn("drawn_numbers", serialized)
+            self.assertNotIn('"numbers"', serialized)
+
+    def test_append_rejects_cursor_rewind_or_mutation_of_promising_prefix(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "research-memory.json"
+            path.write_text(json.dumps(research_memory.empty_memory()), encoding="utf-8")
+            initial = research_memory.load_memory(path)["target_independent_research"]
+            updated = json.loads(json.dumps(initial))
+            updated["next_candidate_index"] = 1
+            updated["total_candidates_tested"] = 1
+            updated["total_batches"] = 1
+            updated["family_test_counts"]["distance_kernel"] = 1
+            updated["last_batch"] = {
+                "start_index": 0,
+                "end_index": 1,
+                "candidate_count": 1,
+                "archive_sha256": "a" * 64,
+                "history_start_date": "2020-08-02",
+                "history_end_date": "2020-10-01",
+                "test_start_date": "2020-09-01",
+                "test_end_date": "2020-10-01",
+                "test_draw_count": 10,
+                "mean_hits_out_of_6": 0.6,
+                "random_baseline": 0.6,
+                "created_at_utc": "2026-12-10T00:00:00+00:00",
+                "candidate_generation_used_archive_values": False,
+                "candidate_selection": "NONE",
+                "predictive_evidence": False,
+            }
+            research_memory.append_target_independent_research_memory(updated, path=path)
+            saved = research_memory.load_memory(path)["target_independent_research"]
+            tampered = json.loads(json.dumps(saved))
+            tampered["next_candidate_index"] = 0
+            tampered["total_candidates_tested"] = 0
+            tampered["family_test_counts"] = {family: 0 for family in research.FAMILIES}
+            tampered["last_batch"] = None
+            with self.assertRaisesRegex(research_memory.ResearchMemoryError, "advance exactly one"):
+                research_memory.append_target_independent_research_memory(tampered, path=path)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
