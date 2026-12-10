@@ -843,7 +843,7 @@ def format_target_independent_research_messages(
         "schema_version", "runner_version", "status", "catalogue_version",
         "candidate_index_start", "candidate_index_end_exclusive",
         "candidate_count", "total_candidates_tested", "total_catalogue_candidates",
-        "archive_sha256", "history_start_date", "history_end_date",
+        "archive_sha256", "history_draw_count", "history_start_date", "history_end_date",
         "test_start_date", "test_end_date", "isolated_target_date",
         "test_draw_count", "random_baseline",
         "candidate_generation_used_archive_values",
@@ -903,7 +903,9 @@ def format_target_independent_research_messages(
     ):
         raise ValueError("Target-independent report did not exclude the isolated target from scoring.")
     if (
-        type(report.get("test_draw_count")) is not int
+        type(report.get("history_draw_count")) is not int
+        or report["history_draw_count"] < 45
+        or type(report.get("test_draw_count")) is not int
         or not 1 <= report["test_draw_count"] <= 30
         or not isinstance(report.get("archive_sha256"), str)
         or not re.fullmatch(r"[0-9a-f]{64}", report["archive_sha256"])
@@ -928,7 +930,7 @@ def format_target_independent_research_messages(
         item["discovery_target_date"] != report["isolated_target_date"]
         or item["discovery_window_start_date"] != report["history_start_date"]
         or item["discovery_window_end_date"] != report["history_end_date"]
-        or item["discovery_window_draw_count"] <= 0
+        or item["discovery_window_draw_count"] != report["history_draw_count"]
         or item["walk_forward"]["validation_draw_count"] != report["test_draw_count"]
         or item["time_ordered_cross_validation"]["validation_draw_count"] != report["test_draw_count"]
         for item in checked
