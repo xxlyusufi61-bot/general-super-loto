@@ -165,6 +165,121 @@ class ForwardFormulaTrackingTests(unittest.TestCase):
             self.assertEqual(result["formula_summaries"][0]["evaluation_count"], 0)
             self.assertIsNone(result["formula_summaries"][0]["mean_hits_out_of_6"])
 
+    def test_target_independent_candidate_is_frozen_and_scored_only_on_later_draws(self):
+        import general_target_independent_research as target_independent
+
+        rows = synthetic_rows(43)
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            archive_path = root / "archive.json"
+            archive = self._archive(archive_path, rows)
+            discovery_target = rows[-2]["date"]
+            history_end = rows[-3]["date"]
+            discovered_at = datetime.combine(
+                date.fromisoformat(discovery_target),
+                datetime.min.time(),
+                tzinfo=timezone.utc,
+            ).isoformat()
+            candidate = target_independent.candidate_at(0)
+            candidate.update({
+                "synthetic_tests": {
+                    "status": "PASS",
+                    "synthetic_cases": 3,
+                    "ranked_values_checked": 60,
+                },
+                "walk_forward": {
+                    "validation_draw_count": 30,
+                    "mean_hits_out_of_6": 1.2,
+                    "standard_error_of_mean_hits": 0.1,
+                    "uniform_random_expected_hits_out_of_6": 0.6,
+                    "zero_hit_count": 1,
+                    "six_hit_count": 0,
+                    "predictive_evidence": False,
+                    "independent_confirmation": False,
+                },
+                "time_ordered_cross_validation": {
+                    "fold_count": 5,
+                    "validation_draw_count": 30,
+                    "mean_hits_out_of_6": 1.2,
+                    "uniform_random_expected_hits_out_of_6": 0.6,
+                    "predictive_evidence": False,
+                    "independent_confirmation": False,
+                },
+                "discovery_target_date": discovery_target,
+                "discovery_archive_sha256": "a" * 64,
+                "discovery_window_start_date": rows[0]["date"],
+                "discovery_window_end_date": history_end,
+                "discovery_window_draw_count": len(rows) - 2,
+                "discovered_at_utc": discovered_at,
+            })
+            target_independent._validate_candidate_record(candidate)
+
+            memory_doc = research_memory.empty_memory()
+            namespace = memory_doc["target_independent_research"]
+            namespace["next_candidate_index"] = 1
+            namespace["total_candidates_tested"] = 1
+            namespace["total_batches"] = 1
+            namespace["family_test_counts"][candidate["family"]] = 1
+            namespace["promising_candidates"] = [candidate]
+            namespace["last_batch"] = {
+                "start_index": 0,
+                "end_index": 1,
+                "candidate_count": 1,
+                "archive_sha256": "a" * 64,
+                "history_start_date": rows[0]["date"],
+                "history_end_date": history_end,
+                "test_start_date": rows[-32]["date"],
+                "test_end_date": history_end,
+                "isolated_target_date": discovery_target,
+                "test_draw_count": 30,
+                "mean_hits_out_of_6": 1.2,
+                "random_baseline": 0.6,
+                "created_at_utc": discovered_at,
+                "candidate_generation_used_archive_values": False,
+                "active_target_excluded_from_scoring": True,
+                "active_target_numbers_used_for_scoring": False,
+                "candidate_selection": "NONE",
+                "predictive_evidence": False,
+            }
+            saved = {}
+
+            with patch.object(research_memory, "load_memory", return_value=memory_doc), patch.object(
+                research_memory,
+                "update_forward_formula_tracking",
+                side_effect=lambda value, path: saved.setdefault("tracking", copy.deepcopy(value)),
+            ):
+                result = tracker.process_tracking(
+                    archive_path,
+                    root / "unused-memory.json",
+                    run_id="target-independent-run",
+                    now=datetime(2026, 12, 4, 10, 5, tzinfo=timezone.utc),
+                )
+
+        updated = saved["tracking"]
+        self.assertEqual(result["registered_formula_count"], 1)
+        self.assertEqual(result["new_forward_draw_evaluations"], 1)
+        self.assertEqual(len(updated["entries"]), 1)
+        formula = updated["entries"][0]
+        self.assertEqual(
+            formula["source"],
+            "GENERAL/target-independent-symbolic-discovery",
+        )
+        self.assertEqual(formula["discovery_target_date"], discovery_target)
+        self.assertEqual(
+            [item["target_date"] for item in formula["evaluations"]],
+            [rows[-1]["date"]],
+        )
+        self.assertEqual(result["formula_summaries"][0]["source"], formula["source"])
+        serialized = json.dumps(updated)
+        self.assertNotIn('"numbers"', serialized)
+        self.assertNotIn('"predicted_numbers"', serialized)
+        tracker.validate_tracking_sources(
+            updated,
+            [],
+            memory_doc["target_independent_research"],
+        )
+        tracker.validate_tracking_archive_bindings(updated, rows)
+
     def test_two_draw_discovery_registers_formula_without_backfill(self):
         rows = synthetic_rows(3)
         spec = execution_dispatch.validate_execution_spec({
