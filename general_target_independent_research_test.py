@@ -45,7 +45,7 @@ class TargetIndependentResearchTests(unittest.TestCase):
             "modular_age_additive_distance_kernel",
         )
         self.assertEqual(
-            research.candidate_at(research.CATALOGUE_PER_PARAMETER_PAIR)["parameters"]["scale"],
+            research.candidate_at(research.CATALOGUE_PER_PARAMETER_PAIR * research.MAX_SCALE)["parameters"]["scale"],
             2,
         )
         self.assertEqual(
