@@ -35,6 +35,8 @@ name: GENERAL Offline Discovery CI
       - "general_autonomous_research_test.py"
       - "general_continuous_research.py"
       - "general_continuous_research_test.py"
+      - "general_open_research.py"
+      - "general_open_research_test.py"
       - "general_target_independent_research.py"
       - "general_target_independent_research_test.py"
       - "general_research_memory_test.py"
@@ -92,6 +94,8 @@ name: GENERAL Offline Discovery CI
       - "general_autonomous_research_test.py"
       - "general_continuous_research.py"
       - "general_continuous_research_test.py"
+      - "general_open_research.py"
+      - "general_open_research_test.py"
       - "general_target_independent_research.py"
       - "general_target_independent_research_test.py"
       - "general_research_memory_test.py"
@@ -165,6 +169,8 @@ jobs:
             general_autonomous_research_test.py \
             general_continuous_research.py \
             general_continuous_research_test.py \
+            general_open_research.py \
+            general_open_research_test.py \
             general_target_admission.py \
             general_target_admission_test.py \
             general_target_evaluator.py \
@@ -193,5 +199,6 @@ jobs:
             general_research_memory_test \
             general_autonomous_research_test \
             general_continuous_research_test \
+            general_open_research_test \
             general_target_admission_test \
             general_target_evaluator_test
