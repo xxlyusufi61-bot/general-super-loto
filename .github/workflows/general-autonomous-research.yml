@@ -911,7 +911,7 @@ jobs:
 
       - name: Notify Telegram after target-independent research failure
         id: telegram_target_independent_failure
-        if: ${{ steps.target_independent_research.outcome == 'failure' }}
+        if: ${{ always() && (steps.target_independent_research.outcome == 'failure' || steps.persist_target_independent_memory.outcome == 'failure' || steps.telegram_target_independent.outcome == 'failure') }}
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
