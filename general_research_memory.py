@@ -1055,7 +1055,11 @@ def load_memory(path: str | Path = MEMORY_PATH) -> dict[str, Any]:
         previous_target = current_target
     from general_formula_forward_tracker import validate_tracking_sources
     try:
-        validate_tracking_sources(payload["forward_formula_tracking"], payload["entries"])
+        validate_tracking_sources(
+            payload["forward_formula_tracking"],
+            payload["entries"],
+            payload["target_independent_research"],
+        )
     except Exception as exc:
         raise ResearchMemoryError(
             "Forward formula tracking provenance failed its GENERAL-memory binding: "
@@ -1976,7 +1980,11 @@ def _write_memory(memory: dict[str, Any], path: str | Path) -> None:
         raise ResearchMemoryError("Forward formula tracking may only be extended append-only.")
     from general_formula_forward_tracker import validate_tracking_sources
     try:
-        validate_tracking_sources(memory["forward_formula_tracking"], memory["entries"])
+        validate_tracking_sources(
+            memory["forward_formula_tracking"],
+            memory["entries"],
+            memory["target_independent_research"],
+        )
     except Exception as exc:
         raise ResearchMemoryError(
             "Forward formula tracking update lacks an exact GENERAL source-memory entry: "
