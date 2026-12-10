@@ -130,7 +130,10 @@ def _validate_formula_entry(value: Any, expected_index: int | None = None) -> di
         raise ForwardFormulaTrackingError("Tracked formula entry schema is invalid.")
     if not isinstance(value["formula_id"], str) or not HEX64.fullmatch(value["formula_id"]):
         raise ForwardFormulaTrackingError("Tracked formula ID is invalid.")
-    if value["source"] != "GENERAL/open-research" or value["direction"] != "forward":
+    if value["source"] not in {
+        "GENERAL/open-research",
+        "GENERAL/target-independent-symbolic-discovery",
+    } or value["direction"] != "forward":
         raise ForwardFormulaTrackingError("Only GENERAL-origin forward formulas may be tracked.")
     if type(value["source_entry_id"]) is not int or value["source_entry_id"] < 1:
         raise ForwardFormulaTrackingError("Tracked formula source entry ID is invalid.")
@@ -245,38 +248,90 @@ def is_append_only_update(previous: Any, updated: Any) -> bool:
     return True
 
 
+def _target_independent_source_cycle_id(candidate: dict[str, Any]) -> str:
+    return _sha(_canonical({
+        "source": "GENERAL/target-independent-symbolic-discovery",
+        "candidate_id": candidate["candidate_id"],
+        "catalogue_index": candidate["catalogue_index"],
+        "discovery_target_date": candidate["discovery_target_date"],
+        "discovery_archive_sha256": candidate["discovery_archive_sha256"],
+        "execution_spec_sha256": candidate["specification_sha256"],
+    }))
+
+
 def validate_tracking_sources(
     tracking: dict[str, Any],
     research_entries: list[dict[str, Any]],
+    target_independent_research: dict[str, Any] | None = None,
 ) -> None:
-    """Bind every tracking row back to its exact immutable GENERAL memory entry."""
+    """Bind each tracked formula to its exact sealed or symbolic GENERAL source."""
     by_cycle: dict[str, list[dict[str, Any]]] = {}
     for entry in research_entries:
         if isinstance(entry, dict) and isinstance(entry.get("cycle_id"), str):
             by_cycle.setdefault(entry["cycle_id"], []).append(entry)
+
+    symbolic_candidates = []
+    if target_independent_research is not None:
+        import general_target_independent_research as target_independent
+        try:
+            target_independent.validate_memory_document(target_independent_research)
+        except Exception as exc:
+            raise ForwardFormulaTrackingError(
+                "Target-independent source memory failed validation: " + type(exc).__name__
+            ) from None
+        symbolic_candidates = target_independent_research["promising_candidates"]
+
     for formula in tracking["entries"]:
-        matches = by_cycle.get(formula["source_cycle_id"], [])
-        if len(matches) != 1:
-            raise ForwardFormulaTrackingError("Tracked formula has no unique GENERAL source-memory entry.")
-        source = matches[0]
-        window = source.get("discovery_window")
-        if not isinstance(window, dict):
-            raise ForwardFormulaTrackingError("Tracked formula source discovery window is missing.")
-        if (
-            source.get("entry_id") != formula["source_entry_id"]
-            or source.get("source") != "GENERAL/open-research"
-            or source.get("direction") != "forward"
-            or source.get("target_date") != formula["discovery_target_date"]
-            or source.get("archive_sha256") != formula["discovery_archive_sha256"]
-            or window.get("start_date") != formula["discovery_window_start_date"]
-            or window.get("end_date") != formula["discovery_window_end_date"]
-            or window.get("draw_count") != formula["discovery_window_draw_count"]
-            or source.get("execution_spec_status") != "VALIDATED_SPECS"
-            or source.get("proposal_status") != "VALID_PROPOSALS"
-            or source.get("execution_spec") != formula["execution_spec"]
-            or source.get("execution_spec_sha256") != formula["execution_spec_sha256"]
-        ):
-            raise ForwardFormulaTrackingError("Tracked formula does not match its exact GENERAL source-memory entry.")
+        if formula["source"] == "GENERAL/open-research":
+            matches = by_cycle.get(formula["source_cycle_id"], [])
+            if len(matches) != 1:
+                raise ForwardFormulaTrackingError("Tracked formula has no unique GENERAL source-memory entry.")
+            source = matches[0]
+            window = source.get("discovery_window")
+            if not isinstance(window, dict):
+                raise ForwardFormulaTrackingError("Tracked formula source discovery window is missing.")
+            if (
+                source.get("entry_id") != formula["source_entry_id"]
+                or source.get("source") != "GENERAL/open-research"
+                or source.get("direction") != "forward"
+                or source.get("target_date") != formula["discovery_target_date"]
+                or source.get("archive_sha256") != formula["discovery_archive_sha256"]
+                or window.get("start_date") != formula["discovery_window_start_date"]
+                or window.get("end_date") != formula["discovery_window_end_date"]
+                or window.get("draw_count") != formula["discovery_window_draw_count"]
+                or source.get("execution_spec_status") != "VALIDATED_SPECS"
+                or source.get("proposal_status") != "VALID_PROPOSALS"
+                or source.get("execution_spec") != formula["execution_spec"]
+                or source.get("execution_spec_sha256") != formula["execution_spec_sha256"]
+            ):
+                raise ForwardFormulaTrackingError("Tracked formula does not match its exact GENERAL source-memory entry.")
+            continue
+
+        if formula["source"] == "GENERAL/target-independent-symbolic-discovery":
+            matches = [
+                candidate for candidate in symbolic_candidates
+                if candidate["catalogue_index"] + 1 == formula["source_entry_id"]
+                and _target_independent_source_cycle_id(candidate) == formula["source_cycle_id"]
+            ]
+            if len(matches) != 1:
+                raise ForwardFormulaTrackingError(
+                    "Tracked symbolic formula has no unique target-independent candidate source."
+                )
+            candidate = matches[0]
+            if (
+                candidate["discovery_target_date"] != formula["discovery_target_date"]
+                or candidate["discovery_archive_sha256"] != formula["discovery_archive_sha256"]
+                or candidate["discovery_window_start_date"] != formula["discovery_window_start_date"]
+                or candidate["discovery_window_end_date"] != formula["discovery_window_end_date"]
+                or candidate["discovery_window_draw_count"] != formula["discovery_window_draw_count"]
+                or candidate["execution_spec"] != formula["execution_spec"]
+                or candidate["specification_sha256"] != formula["execution_spec_sha256"]
+            ):
+                raise ForwardFormulaTrackingError(
+                    "Tracked symbolic formula does not match its immutable target-independent source record."
+                )
+            continue
+        raise ForwardFormulaTrackingError("Tracked formula source type is not supported.")
 
 
 def validate_tracking_archive_bindings(
