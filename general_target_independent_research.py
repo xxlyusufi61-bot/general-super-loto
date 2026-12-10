@@ -93,23 +93,31 @@ def _kernel_expression(family: str, parameter: int, distance_weight: int, modulu
     value = _var("value")
     candidate = _var("candidate")
     age = _var("draw_age")
-    distance = _binary("mul", _distance(value, candidate, modulus), _const(distance_weight))
+    distance = _distance(value, candidate, modulus)
+    weighted_age = _binary("mul", age, _const(distance_weight))
     if family in {"distance_kernel", "modular_distance_kernel"}:
-        denominator = _binary("add", distance, _const(parameter))
+        denominator = _binary(
+            "add",
+            _binary("add", distance, _const(parameter)),
+            weighted_age,
+        )
     elif family in {"recency_distance_kernel", "modular_recency_distance_kernel"}:
         denominator = _binary(
             "mul",
             _binary("add", distance, _const(1)),
-            _binary("add", age, _const(parameter)),
+            _binary("add", weighted_age, _const(parameter)),
         )
     elif family in {"age_additive_distance_kernel", "modular_age_additive_distance_kernel"}:
         denominator = _binary(
             "add",
-            _binary("add", distance, age),
+            _binary("add", distance, weighted_age),
             _const(parameter),
         )
     else:
         raise TargetIndependentResearchError("Unknown symbolic formula family.")
+    # Keep every generated DSL path within the existing depth/node/literal
+    # limits. The weight applies to the observed history-age term rather than
+    # multiplying the already-nested modular distance expression.
     return _number_sum(_binary("div", _const(1), denominator))
 
 
