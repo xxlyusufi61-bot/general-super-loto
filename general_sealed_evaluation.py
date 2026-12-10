@@ -1364,20 +1364,47 @@ def _pending_claim_with_split(
 
 
 def ledger_has_pending_claim(ledger: dict[str, Any]) -> bool:
-    """Fail closed if any sealed claim remains CLAIMED, regardless of active archive."""
-    if not isinstance(ledger, dict) or not isinstance(ledger.get("entries"), list):
-        raise SealedEvaluationError("Evaluation ledger is unavailable for pending-claim inspection.")
+    """Block offline research for unresolved sealed claims or exposed V3 packages."""
+    if (
+        not isinstance(ledger, dict)
+        or not isinstance(ledger.get("entries"), list)
+        or not isinstance(ledger.get("discovery_exposures", []), list)
+    ):
+        raise SealedEvaluationError("Evaluation ledger is unavailable for pending-recovery inspection.")
     pending_indices = [
         index for index, entry in enumerate(ledger["entries"])
         if isinstance(entry, dict) and entry.get("state") == "CLAIMED"
     ]
-    if not pending_indices:
-        return False
-    if len(pending_indices) != 1 or pending_indices[0] != len(ledger["entries"]) - 1:
+    if pending_indices and (
+        len(pending_indices) != 1
+        or pending_indices[0] != len(ledger["entries"]) - 1
+    ):
         raise SealedEvaluationError(
             "A sealed claim remains pending outside the unique final ledger entry; manual recovery is required."
         )
-    return True
+    if pending_indices:
+        return True
+
+    # A V3 package may have been exposed to research without its sealed claim
+    # being finalized. That state also requires exact recovery and must not be
+    # bypassed merely because the archive's latest target has since advanced.
+    exposure_states: dict[str, str] = {}
+    for item in ledger.get("discovery_exposures", []):
+        if not isinstance(item, dict):
+            raise SealedEvaluationError("Discovery exposure ledger is malformed.")
+        kind = item.get("kind")
+        exposure_id = item.get("exposure_id")
+        if not isinstance(exposure_id, str) or not exposure_id:
+            raise SealedEvaluationError("Discovery exposure identity is malformed.")
+        if kind == "RESEARCH_PACKAGE":
+            exposure_states[exposure_id] = "RESERVED"
+        elif kind == "RESEARCH_PACKAGE_STATUS":
+            if exposure_id not in exposure_states or item.get("state") not in {
+                "EXPOSED", "CLAIMED", "EVALUATED", "RELEASED",
+            }:
+                raise SealedEvaluationError("Research package lifecycle state is malformed.")
+            exposure_states[exposure_id] = item["state"]
+    return any(state in {"EXPOSED", "CLAIMED"} for state in exposure_states.values())
 
 
 def pending_claim_for_archive(
