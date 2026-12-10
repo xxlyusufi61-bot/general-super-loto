@@ -1015,6 +1015,12 @@ class DirectionalMemoryContextTests(unittest.TestCase):
             "end_index": 1,
             "candidate_count": 1,
             "archive_sha256": "a" * 64,
+            "discovery_archive_sha256": "a" * 64,
+            "discovery_window_draw_count": 1000,
+            "family_test_counts": {
+                family: 1 if family == candidate["family"] else 0
+                for family in target_independent.FAMILIES
+            },
             "history_start_date": "2020-08-02",
             "history_end_date": "2026-12-01",
             "test_start_date": "2026-10-01",
