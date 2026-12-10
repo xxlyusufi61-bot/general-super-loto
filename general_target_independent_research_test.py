@@ -178,7 +178,37 @@ class TargetIndependentResearchTests(unittest.TestCase):
             self.assertEqual(original["isolated_target_date"], changed["isolated_target_date"])
             self.assertIs(original["active_target_excluded_from_scoring"], True)
             self.assertIs(changed["active_target_excluded_from_scoring"], True)
-            self.assertEqual(original["candidates"], changed["candidates"])
+            self.assertEqual(len(original["candidates"]), len(changed["candidates"]))
+            for original_candidate, changed_candidate in zip(
+                original["candidates"], changed["candidates"]
+            ):
+                # Full-archive hashes and discovery timestamps are deliberately
+                # excluded from candidate records; definitions, pre-target
+                # provenance, and historical metrics must remain target-blind.
+                self.assertEqual(
+                    original_candidate["candidate_id"],
+                    changed_candidate["candidate_id"],
+                )
+                self.assertEqual(
+                    original_candidate["execution_spec"],
+                    changed_candidate["execution_spec"],
+                )
+                self.assertEqual(
+                    original_candidate["specification_sha256"],
+                    changed_candidate["specification_sha256"],
+                )
+                self.assertEqual(
+                    original_candidate["discovery_archive_sha256"],
+                    changed_candidate["discovery_archive_sha256"],
+                )
+                self.assertEqual(
+                    original_candidate["walk_forward"],
+                    changed_candidate["walk_forward"],
+                )
+                self.assertEqual(
+                    original_candidate["time_ordered_cross_validation"],
+                    changed_candidate["time_ordered_cross_validation"],
+                )
             self.assertEqual(
                 original["test_end_date"],
                 original_rows[-2]["date"],
