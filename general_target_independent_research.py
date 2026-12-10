@@ -20,22 +20,19 @@ from typing import Any
 import general_hypothesis_execution as engine
 import general_sealed_evaluation as sealed
 
-VERSION = "0.3.0"
+VERSION = "0.4.0"
+CATALOGUE_VERSION = 4
 SCHEMA_VERSION = 1
 BATCH_SIZE = 16
 MIN_TRAIN_DRAWS = 40
 MAX_WALK_FORWARD_DRAWS = 30
 MAX_SCALE = 100_000_000_000_000
 MAX_SCALE_VALUE = 100_000.0
-MODULI = tuple(range(2, 61))
-CATALOGUE_PER_PARAMETER_PAIR = 3 + 3 * len(MODULI)
+CATALOGUE_PER_PARAMETER_PAIR = 3
 FAMILIES = (
     "distance_kernel",
     "recency_distance_kernel",
     "age_additive_distance_kernel",
-    "modular_distance_kernel",
-    "modular_recency_distance_kernel",
-    "modular_age_additive_distance_kernel",
 )
 TOTAL_CANDIDATES = MAX_SCALE * MAX_SCALE * CATALOGUE_PER_PARAMETER_PAIR
 PROMISING_MEAN_FLOOR = 1.20
@@ -81,31 +78,22 @@ def _number_sum(expression: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _distance(value: dict[str, Any], candidate: dict[str, Any], modulus: int | None):
-    if modulus is None:
-        return _abs_difference(value, candidate)
-    return _abs_difference(
-        _binary("mod", value, _const(modulus)),
-        _binary("mod", candidate, _const(modulus)),
-    )
-
-
-def _kernel_expression(family: str, parameter: float, distance_weight: float, modulus: int | None):
+def _kernel_expression(family: str, parameter: float, distance_weight: float):
     value = _var("value")
     candidate = _var("candidate")
     age = _var("draw_age")
-    distance = _distance(value, candidate, modulus)
+    distance = _abs_difference(value, candidate)
     weighted_distance = _binary("mul", distance, _const(distance_weight))
     weighted_age = _binary("mul", age, _const(distance_weight))
-    if family in {"distance_kernel", "modular_distance_kernel"}:
+    if family == "distance_kernel":
         denominator = _binary("add", weighted_distance, _const(parameter))
-    elif family in {"recency_distance_kernel", "modular_recency_distance_kernel"}:
+    elif family == "recency_distance_kernel":
         denominator = _binary(
             "mul",
             _binary("add", distance, _const(1)),
             _binary("add", weighted_age, _const(parameter)),
         )
-    elif family in {"age_additive_distance_kernel", "modular_age_additive_distance_kernel"}:
+    elif family == "age_additive_distance_kernel":
         denominator = _binary(
             "add",
             _binary("add", distance, weighted_age),
@@ -113,9 +101,7 @@ def _kernel_expression(family: str, parameter: float, distance_weight: float, mo
         )
     else:
         raise TargetIndependentResearchError("Unknown symbolic formula family.")
-    # Modular paths stay within the existing depth/node/literal limits:
-    # distance-weighting is used only in the shallower distance-kernel branch;
-    # recency and age-additive branches weight draw age instead.
+    # The three non-modular formula branches remain within DSL depth/node/literal limits.
     return _number_sum(_binary("div", _const(1), denominator))
 
 
@@ -134,17 +120,10 @@ def candidate_at(index: int) -> dict[str, Any]:
     scale_index, weight_index = divmod(pair_index, MAX_SCALE)
     parameter = _parameter_value(scale_index)
     distance_weight = _parameter_value(weight_index)
-    if within_pair < 3:
-        family = FAMILIES[within_pair]
-        modulus = None
-    else:
-        modular_offset = within_pair - 3
-        modular_family_index, modulus_index = divmod(modular_offset, len(MODULI))
-        family = FAMILIES[3 + modular_family_index]
-        modulus = MODULI[modulus_index]
+    family = FAMILIES[within_pair]
     spec = {
         "schema_version": 1,
-        "score_expression": _kernel_expression(family, parameter, distance_weight, modulus),
+        "score_expression": _kernel_expression(family, parameter, distance_weight),
     }
     checked = engine.validate_execution_spec(spec)
     return {
@@ -653,7 +632,7 @@ def run_cycle(
         "schema_version": 1,
         "runner_version": VERSION,
         "status": "COMPLETED_TARGET_INDEPENDENT_EXPLORATION",
-        "catalogue_version": 3,
+        "catalogue_version": CATALOGUE_VERSION,
         "candidate_index_start": start_index,
         "candidate_index_end_exclusive": end_index,
         "candidate_count": len(results),
