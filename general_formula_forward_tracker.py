@@ -854,9 +854,7 @@ def process_tracking(
             )
             for formula in tracking["entries"]
         ],
-        "notification_recommended": bool(
-            registrations or evaluated_count or skipped_out_of_order_candidate_count
-        ),
+        "notification_recommended": bool(registrations or evaluated_count),
         "target_numbers_stored": False,
         "predicted_numbers_stored": False,
         "target_values_sent_to_model": False,
