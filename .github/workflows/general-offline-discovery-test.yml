@@ -51,6 +51,8 @@ name: GENERAL Offline Discovery CI
       - "general_target_admission_test.py"
       - "general_target_evaluator.py"
       - "general_target_evaluator_test.py"
+      - "general_formula_forward_tracker.py"
+      - "general_formula_forward_tracker_test.py"
       - "general_target_evaluation_ledger.py"
       - "general_target_queue.py"
       - "general_nvidia_guard.py"
@@ -175,6 +177,8 @@ jobs:
             general_target_admission_test.py \
             general_target_evaluator.py \
             general_target_evaluator_test.py \
+            general_formula_forward_tracker.py \
+            general_formula_forward_tracker_test.py \
             general_target_evaluation_ledger.py \
             general_target_queue.py \
             general_target_independent_research.py \
@@ -201,4 +205,5 @@ jobs:
             general_continuous_research_test \
             general_open_research_test \
             general_target_admission_test \
-            general_target_evaluator_test
+            general_target_evaluator_test \
+            general_formula_forward_tracker_test
