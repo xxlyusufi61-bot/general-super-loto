@@ -24,6 +24,7 @@ VERSION = "0.4.0"
 CATALOGUE_VERSION = 4
 SCHEMA_VERSION = 1
 BATCH_SIZE = 16
+MAX_BATCH_SIZE = 64
 MIN_TRAIN_DRAWS = 40
 MAX_WALK_FORWARD_DRAWS = 30
 MAX_SCALE = 100_000_000_000_000
@@ -330,12 +331,16 @@ def validate_memory_document(payload: Any) -> dict[str, Any]:
         } if (
             type(last.get("start_index")) is int
             and type(last.get("end_index")) is int
-            and 0 <= last["start_index"] < last["end_index"]
+            and type(last.get("candidate_count")) is int
+            and 1 <= last["end_index"] - last["start_index"] <= MAX_BATCH_SIZE
+            and last["candidate_count"] == last["end_index"] - last["start_index"]
         ) else None
         if (
             type(last["start_index"]) is not int or type(last["end_index"]) is not int
             or type(last["candidate_count"]) is not int
+            or expected_batch_family_counts is None
             or last["start_index"] < 0 or last["end_index"] <= last["start_index"]
+            or last["candidate_count"] > MAX_BATCH_SIZE
             or last["end_index"] != cursor
             or last["candidate_count"] != last["end_index"] - last["start_index"]
             or not isinstance(last["archive_sha256"], str) or not SHA_RE.fullmatch(last["archive_sha256"])
@@ -520,7 +525,7 @@ def run_cycle(
     report_path: str | Path,
     batch_size: int = BATCH_SIZE,
 ) -> dict[str, Any]:
-    if type(batch_size) is not int or not 1 <= batch_size <= 64:
+    if type(batch_size) is not int or not 1 <= batch_size <= MAX_BATCH_SIZE:
         raise TargetIndependentResearchError("Batch size is outside the safe bounded range.")
     archive = sealed.load_archive(archive_path)
     rows = engine._validate_rows(
