@@ -362,6 +362,49 @@ class ContinuousSessionContextTests(unittest.TestCase):
         prepare.assert_called_once()
         read_rate.assert_not_called()
 
+    def test_no_new_latest_draw_keeps_independent_research_continuation_available(self):
+        state = {
+            "attempts": [],
+            "events": [],
+            "target_queue": {"schema_version": 2},
+        }
+
+        class ReadOnlyStore:
+            def __init__(self, repository, token):
+                self.repository = repository
+                self.token = token
+
+            def hydrate(self, destination):
+                return None
+
+        with (
+            patch.object(continuous.state_writer, "GitHubStateStoreWriter", ReadOnlyStore),
+            patch.object(continuous, "_target_independent_catalogue_available", return_value=True),
+            patch.object(continuous.autonomous, "read_state", return_value=state),
+            patch.object(
+                continuous.autonomous, "authorization_status",
+                return_value={"authorized": True},
+            ),
+            patch.object(
+                continuous.nvidia, "read_remote_lock",
+                return_value=({"locked": False}, "lock-sha"),
+            ),
+            patch.object(continuous.target_queue, "active_item", return_value=None),
+            patch.object(
+                continuous.autonomous, "prepare_cycle",
+                return_value={"eligible": False, "status": "WAITING_FOR_NEW_LATEST_DRAW"},
+            ) as prepare,
+            patch.object(continuous.nvidia, "read_remote_rate_limit") as read_rate,
+        ):
+            result = continuous._read_only_next_cycle_probe(
+                repository=continuous.REPOSITORY,
+                token="offline-test-token",
+            )
+
+        self.assertEqual(result, (True, "TARGET_INDEPENDENT_RESEARCH_AVAILABLE"))
+        prepare.assert_called_once()
+        read_rate.assert_not_called()
+
     def test_manual_recovery_failure_is_not_bypassed_by_offline_catalogue(self):
         attempt_id = "e" * 64
         target_date = "2026-12-06"
