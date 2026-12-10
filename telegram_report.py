@@ -1075,6 +1075,7 @@ def format_forward_formula_tracking_messages(
         raise ValueError("Forward formula-tracking report has no new result to notify.")
     expected_summary_keys = {
         "formula_id", "source", "source_entry_id", "discovery_target_date",
+        "registration_date", "pre_registration_evaluation_count",
         "evaluation_count", "newly_registered_this_run",
         "new_evaluations_this_run", "first_evaluated_date", "last_evaluated_date",
         "mean_hits_out_of_6", "uniform_random_expected_hits_out_of_6",
@@ -1100,6 +1101,12 @@ def format_forward_formula_tracking_messages(
         if type(item["source_entry_id"]) is not int or item["source_entry_id"] < 1:
             raise ValueError("Forward formula source identifier is invalid.")
         discovery_day = canonical_day(item["discovery_target_date"], "formula discovery date")
+        registration_day = canonical_day(item["registration_date"], "formula registration date")
+        if registration_day < discovery_day:
+            raise ValueError("Forward formula registration date predates discovery.")
+        pre_registration_count = item["pre_registration_evaluation_count"]
+        if type(pre_registration_count) is not int or pre_registration_count < 0:
+            raise ValueError("Pre-registration evaluation count is invalid.")
         count = item["evaluation_count"]
         new_count = item["new_evaluations_this_run"]
         if type(count) is not int or count < 0 or type(new_count) is not int or not 0 <= new_count <= count:
@@ -1137,8 +1144,8 @@ def format_forward_formula_tracking_messages(
                 raise ValueError("Forward formula aggregate metric is invalid.")
             first_day = canonical_day(item["first_evaluated_date"], "first evaluation date")
             last_day = canonical_day(item["last_evaluated_date"], "last evaluation date")
-            if not (discovery_day < first_day <= last_day <= active_target):
-                raise ValueError("Forward formula evaluation dates violate discovery chronology.")
+            if not (discovery_day <= registration_day < first_day <= last_day <= active_target):
+                raise ValueError("Forward formula evaluation dates violate registration chronology.")
         if count > 0:
             distribution_mean = sum(
                 value * distribution[str(value)] for value in range(7)
@@ -1176,8 +1183,14 @@ def format_forward_formula_tracking_messages(
             lines.append("Formül kimliği: " + item["formula_id"][:12])
             lines.append("Kaynak: " + item["source"])
             lines.append("Keşif hedefi: " + item["discovery_target_date"])
+            lines.append("Kayıt tarihi (UTC): " + item["registration_date"])
+            if item["pre_registration_evaluation_count"] > 0:
+                lines.append(
+                    "Kayıt öncesi arşiv tekrarı (prospektif kanıt sayılmadı): "
+                    + str(item["pre_registration_evaluation_count"])
+                )
             if item["evaluation_count"] == 0:
-                lines.append("İleriye dönük test henüz yok; sonraki uygun çekiliş bekleniyor.")
+                lines.append("Prospektif test henüz yok; sonraki kayıt-sonrası çekiliş bekleniyor.")
             else:
                 lines.append(
                     "Test: " + str(item["evaluation_count"])
