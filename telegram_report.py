@@ -790,6 +790,27 @@ def format_offline_research_messages(report, run_url="", branch="general-automat
 
 
 
+def _target_independent_formula_description(candidate):
+    family = candidate["family"]
+    parameters = candidate["parameters"]
+    scale = parameters["scale"]
+    if family == "distance_kernel":
+        return f"SUM 1/(abs(v-c)+{scale})"
+    if family == "recency_distance_kernel":
+        return f"SUM 1/((abs(v-c)+1)*(age+{scale}))"
+    if family == "age_additive_distance_kernel":
+        return f"SUM 1/(abs(v-c)+age+{scale})"
+    modulus = parameters["modulus"]
+    distance = f"abs((v mod {modulus})-(c mod {modulus}))"
+    if family == "modular_distance_kernel":
+        return f"SUM 1/({distance}+{scale})"
+    if family == "modular_recency_distance_kernel":
+        return f"SUM 1/(({distance}+1)*(age+{scale}))"
+    if family == "modular_age_additive_distance_kernel":
+        return f"SUM 1/({distance}+age+{scale})"
+    raise ValueError("Unknown target-independent symbolic formula family.")
+
+
 def format_target_independent_research_messages(
     report, run_url="", branch="general-automation-state",
     title="Hedef bağımsız sembolik araştırma",
@@ -863,12 +884,9 @@ def format_target_independent_research_messages(
     for item in checked:
         metrics = item["walk_forward"]
         cv = item["time_ordered_cross_validation"]
-        params = item["parameters"]
-        parameter_text = "ölçek=" + str(params["scale"])
-        if "modulus" in params:
-            parameter_text += " | MOD=" + str(params["modulus"])
+        formula = _target_independent_formula_description(item)
         lines.append(
-            f"{item['candidate_id']} · {item['family']} · {parameter_text} · "
+            f"{item['candidate_id']} · {item['family']} · Skor(c)={formula} · "
             f"walk-forward {metrics['mean_hits_out_of_6']:.3f}/6 "
             f"(SE {metrics['standard_error_of_mean_hits']:.3f}) · "
             f"5-kat CV {cv['mean_hits_out_of_6']:.3f}/6 · "
