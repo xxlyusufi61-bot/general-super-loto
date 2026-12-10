@@ -2,7 +2,7 @@ import copy
 import json
 import tempfile
 import unittest
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import patch
 
@@ -11,6 +11,18 @@ import general_nvidia_guard as nvidia
 
 
 NOW = datetime(2026, 11, 23, 16, 30, tzinfo=timezone.utc)
+
+def write_test_archive(path, count=46):
+    start = date(2020, 8, 2)
+    rows = []
+    for index in range(count):
+        numbers = sorted((((index * 7 + offset * 11) % 60) + 1) for offset in range(6))
+        rows.append({
+            "date": (start + timedelta(days=3 * index)).isoformat(),
+            "numbers": numbers,
+        })
+    path.write_text(json.dumps(rows), encoding="utf-8")
+
 
 
 def rate_state_with(*, forward=0, reverse=0, retry=0, total_other=0, minute=0):
@@ -556,14 +568,16 @@ class ContinuousSessionContextTests(unittest.TestCase):
 
 
 class TargetIndependentContinuationTests(unittest.TestCase):
-    def test_offline_catalogue_keeps_continuation_available_without_a_draw_target(self):
+    def test_offline_catalogue_keeps_continuation_available_without_an_active_fifo_target(self):
         with tempfile.TemporaryDirectory() as temporary:
             path = Path(temporary) / "research-memory.json"
             path.write_text(
                 json.dumps(continuous.research_memory.empty_memory()),
                 encoding="utf-8",
             )
-            self.assertTrue(continuous._target_independent_catalogue_available(path))
+            archive = Path(temporary) / "archive.json"
+            write_test_archive(archive)
+            self.assertTrue(continuous._target_independent_catalogue_available(path, archive))
 
     def test_exhausted_catalogue_does_not_authorize_an_offline_successor(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -572,19 +586,30 @@ class TargetIndependentContinuationTests(unittest.TestCase):
                 json.dumps(continuous.research_memory.empty_memory()),
                 encoding="utf-8",
             )
+            archive = Path(temporary) / "archive.json"
+            write_test_archive(archive)
             with patch.object(
                 continuous.target_independent_research,
                 "catalogue_available",
                 return_value=False,
             ):
-                self.assertFalse(continuous._target_independent_catalogue_available(path))
+                self.assertFalse(continuous._target_independent_catalogue_available(path, archive))
 
+    def test_insufficient_pre_target_history_does_not_start_empty_successor_turns(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "research-memory.json"
+            archive = Path(temporary) / "archive.json"
+            path.write_text(json.dumps(continuous.research_memory.empty_memory()), encoding="utf-8")
+            write_test_archive(archive, count=44)
+            self.assertFalse(continuous._target_independent_catalogue_available(path, archive))
     def test_corrupt_target_independent_memory_fails_closed(self):
         with tempfile.TemporaryDirectory() as temporary:
             path = Path(temporary) / "research-memory.json"
             path.write_text('{"schema_version":5,"duplicate":1,"duplicate":2}', encoding="utf-8")
+            archive = Path(temporary) / "archive.json"
+            write_test_archive(archive)
             with self.assertRaises(continuous.ContinuousResearchError):
-                continuous._target_independent_catalogue_available(path)
+                continuous._target_independent_catalogue_available(path, archive)
 
 
 class ContinuousBudgetPreflightTests(unittest.TestCase):
