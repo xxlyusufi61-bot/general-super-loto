@@ -1,0 +1,543 @@
+#!/usr/bin/env python3
+"""Target-independent, append-only symbolic formula exploration.
+
+Formula generation is driven only by a deterministic catalogue cursor. The
+archive is opened only by the evaluation phase; no draw row or target value is
+passed to candidate generation. Historical scores are exploratory walk-forward
+feedback, never fresh sealed validation or proof of future predictive success.
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import math
+import sys
+from datetime import date, datetime, timezone
+from pathlib import Path
+from typing import Any
+
+import general_hypothesis_execution as engine
+import general_sealed_evaluation as sealed
+
+VERSION = "0.1.0"
+SCHEMA_VERSION = 1
+BATCH_SIZE = 16
+MIN_TRAIN_DRAWS = 40
+MAX_WALK_FORWARD_DRAWS = 30
+MAX_SCALE = 100_000
+MODULI = tuple(range(2, 61))
+FAMILY_BLOCK = MAX_SCALE
+MODULAR_BLOCK = len(MODULI) * MAX_SCALE
+FAMILIES = (
+    "distance_kernel",
+    "recency_distance_kernel",
+    "age_additive_distance_kernel",
+    "modular_distance_kernel",
+    "modular_recency_distance_kernel",
+    "modular_age_additive_distance_kernel",
+)
+TOTAL_CANDIDATES = 3 * FAMILY_BLOCK + 3 * MODULAR_BLOCK
+PROMISING_MEAN_FLOOR = 1.20
+SHA_RE = __import__("re").compile(r"^[0-9a-f]{64}$")
+
+
+class TargetIndependentResearchError(RuntimeError):
+    """Raised when target-independent discovery or state validation is unsafe."""
+
+
+def _canonical(value: Any) -> bytes:
+    return json.dumps(
+        value, ensure_ascii=False, sort_keys=True, separators=(",", ":"),
+        allow_nan=False,
+    ).encode("utf-8")
+
+
+def _sha(value: bytes) -> str:
+    return hashlib.sha256(value).hexdigest()
+
+
+def _var(name: str) -> dict[str, Any]:
+    return {"op": "var", "name": name}
+
+
+def _const(value: int) -> dict[str, Any]:
+    return {"op": "const", "value": value}
+
+
+def _binary(op: str, left: dict[str, Any], right: dict[str, Any]) -> dict[str, Any]:
+    return {"op": op, "left": left, "right": right}
+
+
+def _abs_difference(left: dict[str, Any], right: dict[str, Any]) -> dict[str, Any]:
+    return {"op": "abs", "arg": _binary("sub", left, right)}
+
+
+def _number_sum(expression: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "op": "aggregate_history_numbers",
+        "aggregate": "sum",
+        "expression": expression,
+    }
+
+
+def _distance(value: dict[str, Any], candidate: dict[str, Any], modulus: int | None):
+    if modulus is None:
+        return _abs_difference(value, candidate)
+    return _abs_difference(
+        _binary("mod", value, _const(modulus)),
+        _binary("mod", candidate, _const(modulus)),
+    )
+
+
+def _kernel_expression(family: str, parameter: int, modulus: int | None):
+    value = _var("value")
+    candidate = _var("candidate")
+    age = _var("draw_age")
+    distance = _distance(value, candidate, modulus)
+    if family in {"distance_kernel", "modular_distance_kernel"}:
+        denominator = _binary("add", distance, _const(parameter))
+    elif family in {"recency_distance_kernel", "modular_recency_distance_kernel"}:
+        denominator = _binary(
+            "mul",
+            _binary("add", distance, _const(1)),
+            _binary("add", age, _const(parameter)),
+        )
+    elif family in {"age_additive_distance_kernel", "modular_age_additive_distance_kernel"}:
+        denominator = _binary(
+            "add",
+            _binary("add", distance, age),
+            _const(parameter),
+        )
+    else:
+        raise TargetIndependentResearchError("Unknown symbolic formula family.")
+    return _number_sum(_binary("div", _const(1), denominator))
+
+
+def candidate_at(index: int) -> dict[str, Any]:
+    """Build a fixed-catalogue candidate without reading any archive data."""
+    if type(index) is not int or not 0 <= index < TOTAL_CANDIDATES:
+        raise TargetIndependentResearchError("Candidate catalogue index is outside its immutable range.")
+    if index < FAMILY_BLOCK:
+        family, parameter, modulus = FAMILIES[0], index + 1, None
+    elif index < 2 * FAMILY_BLOCK:
+        offset = index - FAMILY_BLOCK
+        family, parameter, modulus = FAMILIES[1], offset + 1, None
+    elif index < 3 * FAMILY_BLOCK:
+        offset = index - 2 * FAMILY_BLOCK
+        family, parameter, modulus = FAMILIES[2], offset + 1, None
+    else:
+        offset = index - 3 * FAMILY_BLOCK
+        family_index, within_family = divmod(offset, MODULAR_BLOCK)
+        modulus_index, scale_index = divmod(within_family, MAX_SCALE)
+        family = FAMILIES[3 + family_index]
+        parameter = scale_index + 1
+        modulus = MODULI[modulus_index]
+    spec = {
+        "schema_version": 1,
+        "score_expression": _kernel_expression(family, parameter, modulus),
+    }
+    checked = engine.validate_execution_spec(spec)
+    return {
+        "candidate_id": "TIR-" + str(index + 1).zfill(8),
+        "catalogue_index": index,
+        "family": family,
+        "parameters": {"scale": parameter, **({"modulus": modulus} if modulus is not None else {})},
+        "execution_spec": checked,
+        "specification_sha256": _sha(_canonical(checked)),
+    }
+
+
+def empty_memory() -> dict[str, Any]:
+    return {
+        "schema_version": SCHEMA_VERSION,
+        "runner_version": VERSION,
+        "next_candidate_index": 0,
+        "total_candidates_tested": 0,
+        "total_batches": 0,
+        "family_test_counts": {family: 0 for family in FAMILIES},
+        "promising_candidates": [],
+        "last_batch": None,
+    }
+
+
+def _validate_candidate_record(record: Any) -> dict[str, Any]:
+    required = {
+        "candidate_id", "catalogue_index", "family", "parameters",
+        "execution_spec", "specification_sha256", "synthetic_tests",
+        "walk_forward",
+    }
+    if not isinstance(record, dict) or set(record) != required:
+        raise TargetIndependentResearchError("Stored target-independent candidate schema is invalid.")
+    index = record["catalogue_index"]
+    if type(index) is not int or not 0 <= index < TOTAL_CANDIDATES:
+        raise TargetIndependentResearchError("Stored candidate index is invalid.")
+    expected = candidate_at(index)
+    for key in ("candidate_id", "family", "parameters", "execution_spec", "specification_sha256"):
+        if record[key] != expected[key]:
+            raise TargetIndependentResearchError("Stored candidate does not match its deterministic catalogue definition.")
+    synthetic = record["synthetic_tests"]
+    if (
+        not isinstance(synthetic, dict)
+        or set(synthetic) != {"status", "synthetic_cases", "ranked_values_checked"}
+        or synthetic.get("status") != "PASS"
+        or type(synthetic.get("synthetic_cases")) is not int
+        or synthetic["synthetic_cases"] < 1
+        or type(synthetic.get("ranked_values_checked")) is not int
+        or synthetic["ranked_values_checked"] < 1
+    ):
+        raise TargetIndependentResearchError("Stored synthetic-test receipt is invalid.")
+    metrics = record["walk_forward"]
+    metric_keys = {
+        "validation_draw_count", "mean_hits_out_of_6",
+        "standard_error_of_mean_hits", "uniform_random_expected_hits_out_of_6",
+        "zero_hit_count", "six_hit_count", "predictive_evidence",
+        "independent_confirmation",
+    }
+    if not isinstance(metrics, dict) or set(metrics) != metric_keys:
+        raise TargetIndependentResearchError("Stored walk-forward metric schema is invalid.")
+    n = metrics["validation_draw_count"]
+    if type(n) is not int or n < 1 or n > MAX_WALK_FORWARD_DRAWS:
+        raise TargetIndependentResearchError("Stored walk-forward draw count is invalid.")
+    for field in ("mean_hits_out_of_6", "standard_error_of_mean_hits", "uniform_random_expected_hits_out_of_6"):
+        value = metrics[field]
+        if type(value) not in {int, float} or not math.isfinite(float(value)):
+            raise TargetIndependentResearchError("Stored walk-forward metric is not finite.")
+    if (
+        not 0 <= float(metrics["mean_hits_out_of_6"]) <= 6
+        or float(metrics["standard_error_of_mean_hits"]) < 0
+        or abs(float(metrics["uniform_random_expected_hits_out_of_6"]) - 0.6) > 1e-9
+        or type(metrics["zero_hit_count"]) is not int
+        or not 0 <= metrics["zero_hit_count"] <= n
+        or type(metrics["six_hit_count"]) is not int
+        or not 0 <= metrics["six_hit_count"] <= n
+        or metrics["predictive_evidence"] is not False
+        or metrics["independent_confirmation"] is not False
+    ):
+        raise TargetIndependentResearchError("Stored walk-forward metrics or safety flags are invalid.")
+    return record
+
+
+def validate_memory_document(payload: Any) -> dict[str, Any]:
+    required = {
+        "schema_version", "runner_version", "next_candidate_index",
+        "total_candidates_tested", "total_batches", "family_test_counts",
+        "promising_candidates", "last_batch",
+    }
+    if not isinstance(payload, dict) or set(payload) != required:
+        raise TargetIndependentResearchError("Target-independent memory root schema is invalid.")
+    if payload.get("schema_version") != SCHEMA_VERSION or payload.get("runner_version") != VERSION:
+        raise TargetIndependentResearchError("Target-independent memory version is unsupported.")
+    cursor = payload.get("next_candidate_index")
+    total = payload.get("total_candidates_tested")
+    batches = payload.get("total_batches")
+    if (
+        type(cursor) is not int or not 0 <= cursor <= TOTAL_CANDIDATES
+        or type(total) is not int or total != cursor
+        or type(batches) is not int or batches < 0
+        or total > TOTAL_CANDIDATES
+    ):
+        raise TargetIndependentResearchError("Target-independent catalogue cursor/counters are inconsistent.")
+    counts = payload.get("family_test_counts")
+    if not isinstance(counts, dict) or set(counts) != set(FAMILIES):
+        raise TargetIndependentResearchError("Target-independent family counters are invalid.")
+    if any(type(counts[name]) is not int or counts[name] < 0 for name in FAMILIES):
+        raise TargetIndependentResearchError("Target-independent family counters must be non-negative integers.")
+    if sum(counts.values()) != total:
+        raise TargetIndependentResearchError("Target-independent family counters do not match the cursor.")
+    promising = payload.get("promising_candidates")
+    if not isinstance(promising, list):
+        raise TargetIndependentResearchError("Target-independent promising candidate list is invalid.")
+    indices = []
+    for item in promising:
+        _validate_candidate_record(item)
+        metrics = item["walk_forward"]
+        if metrics["mean_hits_out_of_6"] < PROMISING_MEAN_FLOOR:
+            raise TargetIndependentResearchError("Stored prospectively interesting candidate did not meet the frozen exploratory threshold.")
+        indices.append(item["catalogue_index"])
+    if indices != sorted(set(indices)) or any(index >= cursor for index in indices):
+        raise TargetIndependentResearchError("Promising candidate catalogue indices are not append-only.")
+    last = payload.get("last_batch")
+    if last is not None:
+        last_keys = {
+            "start_index", "end_index", "candidate_count", "archive_sha256",
+            "history_start_date", "history_end_date", "test_start_date",
+            "test_end_date", "test_draw_count", "mean_hits_out_of_6",
+            "random_baseline", "created_at_utc", "candidate_generation_used_archive_values",
+            "candidate_selection", "predictive_evidence",
+        }
+        if not isinstance(last, dict) or set(last) != last_keys:
+            raise TargetIndependentResearchError("Target-independent last-batch receipt is invalid.")
+        if (
+            type(last["start_index"]) is not int or type(last["end_index"]) is not int
+            or last["start_index"] < 0 or last["end_index"] <= last["start_index"]
+            or last["end_index"] != cursor
+            or last["candidate_count"] != last["end_index"] - last["start_index"]
+            or not isinstance(last["archive_sha256"], str) or not SHA_RE.fullmatch(last["archive_sha256"])
+            or type(last["test_draw_count"]) is not int or not 1 <= last["test_draw_count"] <= MAX_WALK_FORWARD_DRAWS
+            or type(last["mean_hits_out_of_6"]) not in {int, float}
+            or not math.isfinite(float(last["mean_hits_out_of_6"]))
+            or abs(float(last["random_baseline"]) - 0.6) > 1e-9
+            or last["candidate_generation_used_archive_values"] is not False
+            or last["candidate_selection"] != "NONE"
+            or last["predictive_evidence"] is not False
+        ):
+            raise TargetIndependentResearchError("Target-independent batch receipt failed its invariants.")
+        for field in ("history_start_date", "history_end_date", "test_start_date", "test_end_date"):
+            try:
+                day = date.fromisoformat(last[field])
+            except (TypeError, ValueError):
+                raise TargetIndependentResearchError("Target-independent batch date metadata is invalid.") from None
+            if day.isoformat() != last[field]:
+                raise TargetIndependentResearchError("Target-independent batch date metadata is not canonical.")
+        if last["history_start_date"] > last["history_end_date"] or last["test_start_date"] > last["test_end_date"]:
+            raise TargetIndependentResearchError("Target-independent batch date ranges are reversed.")
+        try:
+            timestamp = datetime.fromisoformat(last["created_at_utc"].replace("Z", "+00:00"))
+        except (TypeError, ValueError, AttributeError):
+            raise TargetIndependentResearchError("Target-independent timestamp is invalid.") from None
+        if timestamp.tzinfo is None or timestamp.utcoffset() is None:
+            raise TargetIndependentResearchError("Target-independent timestamp must be timezone-aware.")
+    elif cursor != 0 or total != 0 or batches != 0:
+        raise TargetIndependentResearchError("A non-empty target-independent cursor requires a batch receipt.")
+    return payload
+
+
+def catalogue_available(payload: dict[str, Any]) -> bool:
+    return validate_memory_document(payload)["next_candidate_index"] < TOTAL_CANDIDATES
+
+
+def _evaluate_candidate(rows: list[dict[str, Any]], spec: dict[str, Any]) -> dict[str, Any]:
+    start = max(MIN_TRAIN_DRAWS, len(rows) - MAX_WALK_FORWARD_DRAWS)
+    hits_per_draw = []
+    for target_index in range(start, len(rows)):
+        history = rows[max(0, target_index - engine.MAX_HISTORY_DRAWS):target_index]
+        checked_history = engine._validate_rows(
+            history,
+            pool_size=60,
+            field="target_independent_walk_forward_prefix",
+            maximum=engine.MAX_HISTORY_DRAWS,
+        )
+        ranking = engine._rank_checked_history(
+            checked_history,
+            number_pool_size=60,
+            spec=spec,
+            direction="forward",
+        )
+        predicted = {item["number"] for item in ranking[:6]}
+        actual = set(rows[target_index]["numbers"])
+        hits_per_draw.append(len(predicted.intersection(actual)))
+    if not hits_per_draw:
+        raise TargetIndependentResearchError("No eligible chronological walk-forward dates exist.")
+    count = len(hits_per_draw)
+    mean = sum(hits_per_draw) / count
+    if count > 1:
+        sample_variance = sum((value - mean) ** 2 for value in hits_per_draw) / (count - 1)
+        standard_error = math.sqrt(sample_variance / count)
+    else:
+        standard_error = 0.0
+    return {
+        "validation_draw_count": count,
+        "mean_hits_out_of_6": round(mean, 8),
+        "standard_error_of_mean_hits": round(standard_error, 8),
+        "uniform_random_expected_hits_out_of_6": 0.6,
+        "zero_hit_count": sum(value == 0 for value in hits_per_draw),
+        "six_hit_count": sum(value == 6 for value in hits_per_draw),
+        "predictive_evidence": False,
+        "independent_confirmation": False,
+    }
+
+
+def run_cycle(
+    *,
+    archive_path: str | Path,
+    memory_path: str | Path,
+    report_path: str | Path,
+    batch_size: int = BATCH_SIZE,
+) -> dict[str, Any]:
+    if type(batch_size) is not int or not 1 <= batch_size <= 64:
+        raise TargetIndependentResearchError("Batch size is outside the safe bounded range.")
+    archive = sealed.load_archive(archive_path)
+    rows = engine._validate_rows(
+        archive["rows"],
+        pool_size=60,
+        field="target_independent_archive",
+        maximum=engine.MAX_INPUT_HISTORY_DRAWS,
+    )
+    if rows[0]["date"] != "2020-08-02":
+        raise TargetIndependentResearchError("Target-independent archive must begin at the canonical research scope.")
+    memory_module = __import__("general_research_memory")
+    current_root = memory_module.load_memory(memory_path)
+    current = validate_memory_document(current_root["target_independent_research"])
+    if len(rows) < MIN_TRAIN_DRAWS + 1:
+        result = {
+            "schema_version": 1,
+            "runner_version": VERSION,
+            "status": "WAITING_FOR_CHRONOLOGICAL_HISTORY",
+            "candidate_count": 0,
+            "next_candidate_index": current["next_candidate_index"],
+            "target_values_exposed_to_candidate_generation": False,
+            "candidate_selection": "NONE",
+            "predictive_evidence": False,
+        }
+        Path(report_path).write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        return result
+    start_index = current["next_candidate_index"]
+    end_index = min(TOTAL_CANDIDATES, start_index + batch_size)
+    if start_index >= end_index:
+        result = {
+            "schema_version": 1,
+            "runner_version": VERSION,
+            "status": "SYMBOLIC_CATALOGUE_EXHAUSTED",
+            "candidate_count": 0,
+            "next_candidate_index": start_index,
+            "total_candidates_tested": current["total_candidates_tested"],
+            "target_values_exposed_to_candidate_generation": False,
+            "candidate_selection": "NONE",
+            "predictive_evidence": False,
+        }
+        Path(report_path).write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        return result
+
+    # Candidate generation receives only integer indices. The archive rows are
+    # not passed to, or inspected by, the symbolic catalogue generator.
+    batch = [candidate_at(index) for index in range(start_index, end_index)]
+    results = []
+    for candidate in batch:
+        spec = candidate["execution_spec"]
+        synthetic = engine.run_synthetic_contract_tests(spec)
+        if synthetic.get("status") != "PASS":
+            raise TargetIndependentResearchError("A generated candidate failed its deterministic synthetic contract.")
+        metrics = _evaluate_candidate(rows, spec)
+        candidate_result = {
+            **candidate,
+            "synthetic_tests": {
+                "status": synthetic["status"],
+                "synthetic_cases": synthetic["synthetic_cases"],
+                "ranked_values_checked": synthetic["ranked_values_checked"],
+            },
+            "walk_forward": metrics,
+        }
+        results.append(candidate_result)
+
+    updated = json.loads(json.dumps(current))
+    updated["next_candidate_index"] = end_index
+    updated["total_candidates_tested"] += len(results)
+    updated["total_batches"] += 1
+    for item in results:
+        updated["family_test_counts"][item["family"]] += 1
+        if item["walk_forward"]["mean_hits_out_of_6"] >= PROMISING_MEAN_FLOOR:
+            updated["promising_candidates"].append(item)
+    test_start = max(MIN_TRAIN_DRAWS, len(rows) - MAX_WALK_FORWARD_DRAWS)
+    mean_of_means = sum(item["walk_forward"]["mean_hits_out_of_6"] for item in results) / len(results)
+    updated["last_batch"] = {
+        "start_index": start_index,
+        "end_index": end_index,
+        "candidate_count": len(results),
+        "archive_sha256": archive["archive_sha256"],
+        "history_start_date": rows[0]["date"],
+        "history_end_date": rows[-1]["date"],
+        "test_start_date": rows[test_start]["date"],
+        "test_end_date": rows[-1]["date"],
+        "test_draw_count": len(rows) - test_start,
+        "mean_hits_out_of_6": round(mean_of_means, 8),
+        "random_baseline": 0.6,
+        "created_at_utc": datetime.now(timezone.utc).isoformat(),
+        "candidate_generation_used_archive_values": False,
+        "candidate_selection": "NONE",
+        "predictive_evidence": False,
+    }
+    validate_memory_document(updated)
+    appended = memory_module.append_target_independent_research_memory(
+        updated, path=memory_path
+    )
+    if appended.get("status") != "APPENDED":
+        raise TargetIndependentResearchError("Target-independent memory append was not confirmed.")
+    result = {
+        "schema_version": 1,
+        "runner_version": VERSION,
+        "status": "COMPLETED_TARGET_INDEPENDENT_EXPLORATION",
+        "catalogue_version": 1,
+        "candidate_index_start": start_index,
+        "candidate_index_end_exclusive": end_index,
+        "candidate_count": len(results),
+        "total_candidates_tested": end_index,
+        "total_catalogue_candidates": TOTAL_CANDIDATES,
+        "archive_sha256": archive["archive_sha256"],
+        "history_start_date": rows[0]["date"],
+        "history_end_date": rows[-1]["date"],
+        "test_start_date": rows[test_start]["date"],
+        "test_end_date": rows[-1]["date"],
+        "test_draw_count": len(rows) - test_start,
+        "random_baseline": 0.6,
+        "candidate_generation_used_archive_values": False,
+        "target_values_exposed_to_candidate_generation": False,
+        "target_or_future_rows_used_for_candidate_generation": False,
+        "candidate_selection": "NONE",
+        "automatic_candidate_selection": False,
+        "method_registry_modified": False,
+        "sealed_holdout_used": False,
+        "predictive_evidence": False,
+        "independent_confirmation": False,
+        "future_draw_validation_performed": False,
+        "promising_candidate_count": sum(
+            item["walk_forward"]["mean_hits_out_of_6"] >= PROMISING_MEAN_FLOOR
+            for item in results
+        ),
+        "candidates": results,
+        "interpretation": (
+            "This is a deterministic target-independent symbolic search. Candidate definitions "
+            "are generated only from a catalogue cursor, without archive rows or target values. "
+            "Scores use chronological historical walk-forward over the reported test interval. "
+            "The same historical interval is an exploratory comparison set across distinct fixed "
+            "formula definitions, not an independent sealed holdout. No formula is selected, "
+            "promoted, or declared predictive. Only later real canonical draws can provide "
+            "prospective evidence; a future 6/6 result must still be independently repeated."
+        ),
+    }
+    Path(report_path).write_text(
+        json.dumps(result, ensure_ascii=False, sort_keys=True, indent=2, allow_nan=False) + "\n",
+        encoding="utf-8",
+    )
+    return result
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    sub = parser.add_subparsers(dest="command", required=True)
+    run = sub.add_parser("run")
+    run.add_argument("--archive", type=Path, default=Path("super_loto_archive.json"))
+    run.add_argument("--memory", type=Path, default=Path("general_research_memory.json"))
+    run.add_argument("--report", type=Path, default=Path("general_target_independent_research_report.json"))
+    run.add_argument("--github-output")
+    run.add_argument("--batch-size", type=int, default=BATCH_SIZE)
+    args = parser.parse_args(argv)
+    try:
+        result = run_cycle(
+            archive_path=args.archive,
+            memory_path=args.memory,
+            report_path=args.report,
+            batch_size=args.batch_size,
+        )
+        if args.github_output:
+            with Path(args.github_output).open("a", encoding="utf-8") as handle:
+                handle.write("target_independent_status=" + result["status"] + "\n")
+                handle.write("target_independent_candidate_count=" + str(result.get("candidate_count", 0)) + "\n")
+                handle.write("target_independent_next_index=" + str(result.get("candidate_index_end_exclusive", result.get("next_candidate_index", 0))) + "\n")
+        print(json.dumps({
+            "status": result["status"],
+            "candidate_count": result.get("candidate_count", 0),
+            "candidate_index_start": result.get("candidate_index_start"),
+            "candidate_index_end_exclusive": result.get("candidate_index_end_exclusive"),
+            "predictive_evidence": False,
+            "target_values_exposed_to_candidate_generation": False,
+            "candidate_selection": "NONE",
+        }, sort_keys=True))
+        return 0
+    except Exception as exc:
+        print("TARGET-INDEPENDENT RESEARCH BLOCKED: " + type(exc).__name__ + ": " + str(exc), file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
