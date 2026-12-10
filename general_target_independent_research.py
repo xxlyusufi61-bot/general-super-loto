@@ -276,7 +276,7 @@ def validate_memory_document(payload: Any) -> dict[str, Any]:
         last_keys = {
             "start_index", "end_index", "candidate_count", "archive_sha256",
             "history_start_date", "history_end_date", "test_start_date",
-            "test_end_date", "test_draw_count", "mean_hits_out_of_6",
+            "test_end_date", "isolated_target_date", "test_draw_count", "mean_hits_out_of_6",
             "random_baseline", "created_at_utc", "candidate_generation_used_archive_values",
             "candidate_selection", "predictive_evidence",
         }
@@ -293,6 +293,8 @@ def validate_memory_document(payload: Any) -> dict[str, Any]:
             or not math.isfinite(float(last["mean_hits_out_of_6"]))
             or abs(float(last["random_baseline"]) - 0.6) > 1e-9
             or last["candidate_generation_used_archive_values"] is not False
+            or last["active_target_excluded_from_scoring"] is not True
+            or last["active_target_numbers_used_for_scoring"] is not False
             or last["candidate_selection"] != "NONE"
             or last["predictive_evidence"] is not False
         ):
@@ -304,8 +306,13 @@ def validate_memory_document(payload: Any) -> dict[str, Any]:
                 raise TargetIndependentResearchError("Target-independent batch date metadata is invalid.") from None
             if day.isoformat() != last[field]:
                 raise TargetIndependentResearchError("Target-independent batch date metadata is not canonical.")
-        if last["history_start_date"] > last["history_end_date"] or last["test_start_date"] > last["test_end_date"]:
-            raise TargetIndependentResearchError("Target-independent batch date ranges are reversed.")
+        if (
+            last["history_start_date"] > last["history_end_date"]
+            or last["test_start_date"] > last["test_end_date"]
+            or last["test_end_date"] > last["history_end_date"]
+            or last["history_end_date"] >= last["isolated_target_date"]
+        ):
+            raise TargetIndependentResearchError("Target-independent batch date ranges violate target isolation.")
         try:
             timestamp = datetime.fromisoformat(last["created_at_utc"].replace("Z", "+00:00"))
         except (TypeError, ValueError, AttributeError):
@@ -412,13 +419,23 @@ def run_cycle(
     memory_module = __import__("general_research_memory")
     current_root = memory_module.load_memory(memory_path)
     current = validate_memory_document(current_root["target_independent_research"])
-    if len(rows) < MIN_TRAIN_DRAWS + 1:
+    if rows[-1]["date"] != archive["last_date"]:
+        raise TargetIndependentResearchError("Canonical latest draw does not match the validated archive watermark.")
+    isolated_target_date = rows[-1]["date"]
+    # The newest canonical draw is the current isolated target. It is not
+    # passed to candidate generation, walk-forward scoring, or CV.
+    research_rows = rows[:-1]
+    if len(research_rows) < MIN_TRAIN_DRAWS + 5:
         result = {
             "schema_version": 1,
             "runner_version": VERSION,
             "status": "WAITING_FOR_CHRONOLOGICAL_HISTORY",
             "candidate_count": 0,
             "next_candidate_index": current["next_candidate_index"],
+            "isolated_target_date": isolated_target_date,
+            "active_target_excluded_from_scoring": True,
+            "active_target_numbers_used_for_scoring": False,
+            "active_target_numbers_exposed_to_candidate_generation": False,
             "target_values_exposed_to_candidate_generation": False,
             "candidate_selection": "NONE",
             "predictive_evidence": False,
@@ -451,7 +468,7 @@ def run_cycle(
         synthetic = engine.run_synthetic_contract_tests(spec)
         if synthetic.get("status") != "PASS":
             raise TargetIndependentResearchError("A generated candidate failed its deterministic synthetic contract.")
-        metrics, cv_metrics = _evaluate_candidate(rows, spec)
+        metrics, cv_metrics = _evaluate_candidate(research_rows, spec)
         candidate_result = {
             **candidate,
             "synthetic_tests": {
@@ -472,22 +489,25 @@ def run_cycle(
         updated["family_test_counts"][item["family"]] += 1
         if item["walk_forward"]["mean_hits_out_of_6"] >= PROMISING_MEAN_FLOOR:
             updated["promising_candidates"].append(item)
-    test_start = max(MIN_TRAIN_DRAWS, len(rows) - MAX_WALK_FORWARD_DRAWS)
+    test_start = max(MIN_TRAIN_DRAWS, len(research_rows) - MAX_WALK_FORWARD_DRAWS)
     mean_of_means = sum(item["walk_forward"]["mean_hits_out_of_6"] for item in results) / len(results)
     updated["last_batch"] = {
         "start_index": start_index,
         "end_index": end_index,
         "candidate_count": len(results),
         "archive_sha256": archive["archive_sha256"],
-        "history_start_date": rows[0]["date"],
-        "history_end_date": rows[-1]["date"],
-        "test_start_date": rows[test_start]["date"],
-        "test_end_date": rows[-1]["date"],
-        "test_draw_count": len(rows) - test_start,
+        "history_start_date": research_rows[0]["date"],
+        "history_end_date": research_rows[-1]["date"],
+        "test_start_date": research_rows[test_start]["date"],
+        "test_end_date": research_rows[-1]["date"],
+        "isolated_target_date": isolated_target_date,
+        "test_draw_count": len(research_rows) - test_start,
         "mean_hits_out_of_6": round(mean_of_means, 8),
         "random_baseline": 0.6,
         "created_at_utc": datetime.now(timezone.utc).isoformat(),
         "candidate_generation_used_archive_values": False,
+        "active_target_excluded_from_scoring": True,
+        "active_target_numbers_used_for_scoring": False,
         "candidate_selection": "NONE",
         "predictive_evidence": False,
     }
@@ -508,15 +528,20 @@ def run_cycle(
         "total_candidates_tested": end_index,
         "total_catalogue_candidates": TOTAL_CANDIDATES,
         "archive_sha256": archive["archive_sha256"],
-        "history_start_date": rows[0]["date"],
-        "history_end_date": rows[-1]["date"],
-        "test_start_date": rows[test_start]["date"],
-        "test_end_date": rows[-1]["date"],
-        "test_draw_count": len(rows) - test_start,
+        "history_start_date": research_rows[0]["date"],
+        "history_end_date": research_rows[-1]["date"],
+        "test_start_date": research_rows[test_start]["date"],
+        "test_end_date": research_rows[-1]["date"],
+        "isolated_target_date": isolated_target_date,
+        "test_draw_count": len(research_rows) - test_start,
         "random_baseline": 0.6,
         "candidate_generation_used_archive_values": False,
         "target_values_exposed_to_candidate_generation": False,
         "target_or_future_rows_used_for_candidate_generation": False,
+        "isolated_target_date": isolated_target_date,
+        "active_target_excluded_from_scoring": True,
+        "active_target_numbers_used_for_scoring": False,
+        "active_target_numbers_exposed_to_candidate_generation": False,
         "candidate_selection": "NONE",
         "automatic_candidate_selection": False,
         "method_registry_modified": False,
@@ -532,7 +557,8 @@ def run_cycle(
         "interpretation": (
             "This is a deterministic target-independent symbolic search. Candidate definitions "
             "are generated only from a catalogue cursor, without archive rows or target values. "
-            "Scores use chronological historical walk-forward over the reported test interval. "
+            "The newest canonical draw remains isolated and is excluded from all walk-forward/CV scoring. "
+            "Scores use chronological historical walk-forward and five-fold time-ordered CV over the reported pre-target test interval. "
             "The same historical interval is an exploratory comparison set across distinct fixed "
             "formula definitions, not an independent sealed holdout. No formula is selected, "
             "promoted, or declared predictive. Only later real canonical draws can provide "
