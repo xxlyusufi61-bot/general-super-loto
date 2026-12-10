@@ -23,9 +23,9 @@ or a newly admitted draw. It runs locally and makes no NVIDIA/provider request.
 
 The candidate generator receives only a monotonically advancing catalogue
 index. It does not receive archive rows, drawn values, target values, or
-model-generated target context. The current version interleaves six bounded
-formula families across 100,000 scale values and 59 modular values, for
-18,000,000 deterministic candidate definitions. Each turn tests a bounded
+model-generated target context. The current catalogue v2 interleaves six formula families across 100,000
+scale values, 100,000 distance-weight values, and 59 modular values, for
+1,800,000,000,000 deterministic candidate definitions. Each turn tests a bounded
 batch of 16 candidates by default. The safe declarative DSL and synthetic
 contract tests validate each definition before scoring.
 
@@ -55,9 +55,10 @@ target-bound scheduler is eligible or this target-independent catalogue still
 has work. Free-only authorization and the remote global safety lock remain
 hard gates for both lanes. Any NVIDIA request that fails or has uncertain
 delivery pauses target-independent automation as well; it cannot be used to
-bypass the existing manual-recovery requirements. If the catalogue is exhausted, a later versioned
-catalogue extension is required; this version does not silently repeat
-previous definitions.
+bypass the existing manual-recovery requirements. The catalogue is finite. If it is exhausted, the runner records that state
+and stops rather than silently repeating definitions; reaching that boundary
+requires a separately reviewed, versioned catalogue extension. This is a
+large search space, not a mathematical guarantee of finding a winning formula.
 
 ## Session behavior
 
