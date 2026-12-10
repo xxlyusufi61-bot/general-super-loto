@@ -136,6 +136,8 @@ class ForwardFormulaTrackingTests(unittest.TestCase):
             self.assertTrue(result["notification_recommended"])
             summary = result["formula_summaries"][0]
             self.assertEqual(summary["evaluation_count"], 3)
+            self.assertEqual(summary["pre_registration_evaluation_count"], 0)
+            self.assertEqual(summary["registration_date"], registered_at[:10])
             self.assertEqual(summary["new_evaluations_this_run"], 3)
             self.assertIsInstance(summary["mean_hits_out_of_6"], float)
             self.assertEqual(sum(summary["hit_distribution"].values()), 3)
@@ -147,6 +149,36 @@ class ForwardFormulaTrackingTests(unittest.TestCase):
                 tracker.ForwardFormulaTrackingError, "prefix no longer matches"
             ):
                 tracker.validate_tracking_archive_bindings(updated, changed_archive)
+
+    def test_pre_registration_archive_replays_do_not_count_as_prospective_formula_evidence(self):
+        rows = synthetic_rows(43)
+        discovery_target = rows[39]["date"]
+        entry = memory_source_entry(rows[:41], "a" * 64, "pre-registration")
+        entry["target_date"] = discovery_target
+        entry["discovery_window"] = {
+            "start_date": rows[0]["date"],
+            "end_date": rows[39]["date"],
+            "draw_count": 40,
+        }
+        entry["cycle_id"] = hashlib.sha256(b"pre-registration-cycle").hexdigest()
+        formula = tracker._new_formula_entry(
+            entry,
+            registered_at_utc="2026-12-04T10:00:00+00:00",
+        )
+        formula["evaluations"] = [
+            {"target_date": "2026-12-03", "hit_count": 6},
+            {"target_date": "2026-12-05", "hit_count": 2},
+        ]
+        summary = tracker._formula_summary(
+            formula,
+            newly_registered_this_run=False,
+            new_evaluations_this_run=1,
+        )
+        self.assertEqual(summary["pre_registration_evaluation_count"], 1)
+        self.assertEqual(summary["evaluation_count"], 1)
+        self.assertEqual(summary["first_evaluated_date"], "2026-12-05")
+        self.assertEqual(summary["last_evaluated_date"], "2026-12-05")
+        self.assertAlmostEqual(summary["mean_hits_out_of_6"], 2.0)
 
     def test_new_formula_is_registered_but_never_backtested_on_its_discovery_target(self):
         rows = synthetic_rows(43)
