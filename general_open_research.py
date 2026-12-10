@@ -513,9 +513,17 @@ def build_messages(
                 or item.get("independent_confirmation") is not False
                 or any(
                     date.fromisoformat(candidate["discovery_target_date"]) >= context_target
+                    or datetime.fromisoformat(
+                        candidate["discovered_at_utc"].replace("Z", "+00:00")
+                    ).date() >= context_target
                     or (
                         package_start is not None
-                        and date.fromisoformat(candidate["discovery_target_date"]) >= package_start
+                        and (
+                            date.fromisoformat(candidate["discovery_target_date"]) >= package_start
+                            or datetime.fromisoformat(
+                                candidate["discovered_at_utc"].replace("Z", "+00:00")
+                            ).date() >= package_start
+                        )
                     )
                     for candidate in candidates
                 )
