@@ -325,6 +325,34 @@ def validate_memory_document(payload: Any) -> dict[str, Any]:
     return payload
 
 
+def sufficient_pre_target_history(archive_path: str | Path) -> bool:
+    """Confirm the newest target is isolated and enough strictly earlier rows exist."""
+    archive = sealed.load_archive(archive_path)
+    rows = engine._validate_rows(
+        archive["rows"],
+        pool_size=60,
+        field="target_independent_archive_preflight",
+        maximum=engine.MAX_INPUT_HISTORY_DRAWS,
+    )
+    if not rows or rows[-1]["date"] != archive["last_date"]:
+        raise TargetIndependentResearchError("Canonical archive watermark does not match its newest row.")
+    isolated = sealed.guard.isolate_target(rows, rows[-1]["date"])
+    if (
+        not isinstance(isolated, dict)
+        or isolated.get("isolation_pass") is not True
+        or isolated.get("target_present_in_archive") is not True
+        or isolated.get("target_numbers_exposed") is not False
+    ):
+        raise TargetIndependentResearchError("Data Guard failed the target-independent preflight isolation.")
+    pre_target = isolated.get("train")
+    if not isinstance(pre_target, list):
+        raise TargetIndependentResearchError("Data Guard did not return a pre-target training partition.")
+    expected_dates = [row["date"] for row in rows if row["date"] < rows[-1]["date"]]
+    if [row["date"] for row in pre_target] != expected_dates:
+        raise TargetIndependentResearchError("Pre-target history does not match canonical archive chronology.")
+    return len(pre_target) >= MIN_TRAIN_DRAWS + 5
+
+
 def catalogue_available(payload: dict[str, Any]) -> bool:
     return validate_memory_document(payload)["next_candidate_index"] < TOTAL_CANDIDATES
 
