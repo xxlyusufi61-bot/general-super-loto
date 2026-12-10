@@ -745,6 +745,7 @@ class TargetIndependentWorkflowIntegrationTests(unittest.TestCase):
         self.assertIn("steps.finish_failed.outcome == 'skipped'", runner)
         self.assertIn("steps.pending_claim_check.outcome == 'success'", runner)
         self.assertIn("steps.pending_claim_check.outputs.pending_claim != 'true'", runner)
+        self.assertIn("steps.offline_discovery.outcome != 'failure'", runner)
         self.assertNotIn("NVIDIA_API_KEY", runner)
         self.assertNotIn("GENERAL_ALLOW_NVIDIA_CALL", runner)
         self.assertIn("general_target_independent_research.py run", runner)
