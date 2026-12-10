@@ -29,9 +29,12 @@ formula families across 100,000 scale values and 59 modular values, for
 batch of 16 candidates by default. The safe declarative DSL and synthetic
 contract tests validate each definition before scoring.
 
-Historical evaluation uses chronological walk-forward prefixes over the
-canonical 6-of-60 archive. At most the latest 30 historical draws are scored,
-and each draw is scored using only earlier rows. The same historical interval
+Historical evaluation first isolates the newest canonical archive draw and
+excludes its values from candidate generation, walk-forward scoring, and CV.
+At most the latest 30 draws strictly before that isolated target are scored,
+and each draw is scored using only earlier rows. Once a later canonical draw
+is admitted, the previously isolated draw may become eligible historical data
+for a subsequent, strictly later research pass. The same historical interval
 is reused to compare separate fixed candidates with both expanding walk-forward
 and five-fold blocked chronological cross-validation, so these aggregates are
 exploratory feedback, not fresh sealed HOLDOUTs, independent confirmation, or
