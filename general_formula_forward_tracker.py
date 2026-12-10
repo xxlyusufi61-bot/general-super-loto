@@ -319,6 +319,21 @@ def validate_tracking_sources(
                     "Tracked symbolic formula has no unique target-independent candidate source."
                 )
             candidate = matches[0]
+            try:
+                discovered_at = datetime.fromisoformat(
+                    candidate["discovered_at_utc"].replace("Z", "+00:00")
+                ).astimezone(timezone.utc)
+                registered_at = datetime.fromisoformat(
+                    formula["registered_at_utc"].replace("Z", "+00:00")
+                ).astimezone(timezone.utc)
+            except (TypeError, ValueError, AttributeError):
+                raise ForwardFormulaTrackingError(
+                    "Tracked symbolic formula discovery/registration timestamps are invalid."
+                ) from None
+            if registered_at < discovered_at:
+                raise ForwardFormulaTrackingError(
+                    "A symbolic formula cannot be registered before its immutable discovery timestamp."
+                )
             if (
                 candidate["discovery_target_date"] != formula["discovery_target_date"]
                 or candidate["discovery_archive_sha256"] != formula["discovery_archive_sha256"]
