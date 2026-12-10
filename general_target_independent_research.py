@@ -178,6 +178,9 @@ def _validate_candidate_record(record: Any) -> dict[str, Any]:
         "candidate_id", "catalogue_index", "family", "parameters",
         "execution_spec", "specification_sha256", "synthetic_tests",
         "walk_forward", "time_ordered_cross_validation",
+        "discovery_target_date", "discovery_archive_sha256",
+        "discovery_window_start_date", "discovery_window_end_date",
+        "discovery_window_draw_count", "discovered_at_utc",
     }
     if not isinstance(record, dict) or set(record) != required:
         raise TargetIndependentResearchError("Stored target-independent candidate schema is invalid.")
@@ -188,6 +191,30 @@ def _validate_candidate_record(record: Any) -> dict[str, Any]:
     for key in ("candidate_id", "family", "parameters", "execution_spec", "specification_sha256"):
         if record[key] != expected[key]:
             raise TargetIndependentResearchError("Stored candidate does not match its deterministic catalogue definition.")
+    try:
+        discovery_target = date.fromisoformat(record["discovery_target_date"])
+        window_start = date.fromisoformat(record["discovery_window_start_date"])
+        window_end = date.fromisoformat(record["discovery_window_end_date"])
+    except (TypeError, ValueError):
+        raise TargetIndependentResearchError("Stored candidate discovery chronology is invalid.") from None
+    if (
+        discovery_target.isoformat() != record["discovery_target_date"]
+        or window_start.isoformat() != record["discovery_window_start_date"]
+        or window_end.isoformat() != record["discovery_window_end_date"]
+        or window_start > window_end
+        or window_end >= discovery_target
+        or not isinstance(record["discovery_archive_sha256"], str)
+        or not SHA_RE.fullmatch(record["discovery_archive_sha256"])
+        or type(record["discovery_window_draw_count"]) is not int
+        or record["discovery_window_draw_count"] < MIN_TRAIN_DRAWS + 5
+    ):
+        raise TargetIndependentResearchError("Stored candidate discovery provenance is inconsistent.")
+    try:
+        discovered_at = datetime.fromisoformat(record["discovered_at_utc"].replace("Z", "+00:00"))
+    except (TypeError, ValueError, AttributeError):
+        raise TargetIndependentResearchError("Stored candidate discovery timestamp is invalid.") from None
+    if discovered_at.tzinfo is None or discovered_at.utcoffset() is None:
+        raise TargetIndependentResearchError("Stored candidate discovery timestamp must be timezone-aware.")
     synthetic = record["synthetic_tests"]
     if (
         not isinstance(synthetic, dict)
@@ -529,6 +556,7 @@ def run_cycle(
     # not passed to, or inspected by, the symbolic catalogue generator.
     batch = [candidate_at(index) for index in range(start_index, end_index)]
     results = []
+    batch_created_at_utc = datetime.now(timezone.utc).isoformat()
     for candidate in batch:
         spec = candidate["execution_spec"]
         synthetic = engine.run_synthetic_contract_tests(spec)
@@ -537,6 +565,12 @@ def run_cycle(
         metrics, cv_metrics = _evaluate_candidate(research_rows, spec)
         candidate_result = {
             **candidate,
+            "discovery_target_date": isolated_target_date,
+            "discovery_archive_sha256": archive["archive_sha256"],
+            "discovery_window_start_date": research_rows[0]["date"],
+            "discovery_window_end_date": research_rows[-1]["date"],
+            "discovery_window_draw_count": len(research_rows),
+            "discovered_at_utc": batch_created_at_utc,
             "synthetic_tests": {
                 "status": synthetic["status"],
                 "synthetic_cases": synthetic["synthetic_cases"],
@@ -570,7 +604,7 @@ def run_cycle(
         "test_draw_count": len(research_rows) - test_start,
         "mean_hits_out_of_6": round(mean_of_means, 8),
         "random_baseline": 0.6,
-        "created_at_utc": datetime.now(timezone.utc).isoformat(),
+        "created_at_utc": batch_created_at_utc,
         "candidate_generation_used_archive_values": False,
         "active_target_excluded_from_scoring": True,
         "active_target_numbers_used_for_scoring": False,
