@@ -586,9 +586,10 @@ def process_tracking(
     *,
     run_id: str,
     run_attempt: str = "1",
+    source_archive_path: str | Path | None = None,
     now: datetime | None = None,
 ) -> dict[str, Any]:
-    """Score existing frozen formulas on later draws, then register this run's new forward formula."""
+    """Score on the latest canonical archive and register against this run's pinned source archive."""
     if not isinstance(run_id, str) or not run_id.strip() or not isinstance(run_attempt, str) or not run_attempt.strip():
         raise ForwardFormulaTrackingError("GitHub run identity is required for idempotent formula registration.")
     from general_sealed_evaluation import load_archive
@@ -598,6 +599,23 @@ def process_tracking(
     archive = load_archive(archive_path)
     rows = archive["rows"]
     current_target = archive["last_date"]
+    source_archive = load_archive(
+        source_archive_path if source_archive_path is not None else archive_path
+    )
+    source_rows = source_archive["rows"]
+    source_target = source_archive["last_date"]
+    source_target_index = next(
+        (index for index, row in enumerate(rows) if row["date"] == source_target),
+        None,
+    )
+    if (
+        source_target_index is None
+        or rows[:source_target_index + 1] != source_rows
+        or source_target > current_target
+    ):
+        raise ForwardFormulaTrackingError(
+            "The pinned source archive is not an exact chronological prefix of the latest canonical archive."
+        )
     if now is not None and (now.tzinfo is None or now.utcoffset() is None):
         raise ForwardFormulaTrackingError("Injected tracking timestamp must be timezone-aware.")
     timestamp = (now or datetime.now(timezone.utc)).astimezone(timezone.utc).isoformat()
@@ -733,15 +751,15 @@ def process_tracking(
     # is not backfilled: old target-bound formulas start tracking only when
     # explicitly rediscovered as a new current-cycle entry.
     cycle_id = hashlib.sha256(
-        (run_id + "|" + run_attempt + "|" + current_target + "|" + archive["archive_sha256"] + "|forward").encode("utf-8")
+        (run_id + "|" + run_attempt + "|" + source_target + "|" + source_archive["archive_sha256"] + "|forward").encode("utf-8")
     ).hexdigest()
     for memory_entry in memory["entries"]:
         if memory_entry["cycle_id"] != cycle_id:
             continue
         if (
             memory_entry["direction"] != "forward"
-            or memory_entry["target_date"] != current_target
-            or memory_entry["archive_sha256"] != archive["archive_sha256"]
+            or memory_entry["target_date"] != source_target
+            or memory_entry["archive_sha256"] != source_archive["archive_sha256"]
             or memory_entry["execution_spec_status"] != "VALIDATED_SPECS"
             or memory_entry["proposal_status"] != "VALID_PROPOSALS"
             or not isinstance(memory_entry["execution_spec"], dict)
@@ -801,6 +819,12 @@ def main(argv: list[str] | None = None) -> int:
     sub = parser.add_subparsers(dest="command", required=True)
     process = sub.add_parser("process", help="Score tracked forward formulas and register this run's forward proposal.")
     process.add_argument("--archive", type=Path, default=Path("super_loto_archive.json"))
+    process.add_argument(
+        "--source-archive",
+        type=Path,
+        default=None,
+        help="Pinned archive snapshot that produced this run's target-bound GENERAL source records.",
+    )
     process.add_argument("--memory", type=Path, default=Path("general_research_memory.json"))
     process.add_argument("--run-id", required=True)
     process.add_argument("--run-attempt", default="1")
@@ -813,6 +837,7 @@ def main(argv: list[str] | None = None) -> int:
             args.memory,
             run_id=args.run_id,
             run_attempt=args.run_attempt,
+            source_archive_path=args.source_archive,
         )
         if args.report:
             _write_report(args.report, result)
