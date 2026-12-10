@@ -41,17 +41,21 @@ for a subsequent, strictly later research pass. The same historical interval
 is reused to compare separate fixed candidates with both expanding walk-forward
 and five-fold blocked chronological cross-validation, so these aggregates are
 exploratory feedback, not fresh sealed HOLDOUTs, independent confirmation, or
-proof of predictive advantage. The CV folds overlap the same underlying
-historical period and are not a second independent dataset. A reported 6/6 historical hit is not a future
-6/6 validation.
+proof of predictive advantage. A pre-registered 1.200/6 historical mean floor
+screens which frozen candidates are retained for prospective tracking; it
+does not rank candidates or select a winner. The CV folds overlap the same
+underlying historical period and are not a second independent dataset. A
+reported 6/6 historical hit is not a future 6/6 validation.
 
 Catalogue progress and selected aggregate receipts are appended to a separate
 target_independent_research namespace within the existing generation-guarded
 research_memory state object. Existing sealed-directional, V4 offline
 development, and prospective forward-tracking namespaces remain separate and
-append-only. No automatic Method Registry promotion, winner selection, or
-prospective formula registration occurs in this lane. Only strictly later
-canonical draws can provide prospective evidence.
+append-only. This lane does not automatically promote a method to the
+Method Registry or register a winner. The separate forward tracker registers
+screened candidates only after their frozen discovery record has been
+persisted, and evaluates them only on strictly later canonical draws. Only
+those later draws can provide prospective evidence.
 
 The continuous controller accepts another turn when either the ordinary
 target-bound scheduler is eligible or this target-independent catalogue still
