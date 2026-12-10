@@ -35,16 +35,20 @@ scoring.
 Historical aggregates are exploratory and are reused across candidates; they
 are not fresh sealed HOLDOUTs, independent confirmation, or predictive proof.
 Every stored candidate explicitly carries `predictive_evidence=false` and
-`independent_confirmation=false`. No automatic selection or Method Registry promotion occurs in this namespace.
-Promising candidates are transferred, only to a later forward-direction prompt,
-as untrusted historical research context in recent catalogue order. They are
-not registered directly with the forward tracker; a later target-specific
-research pass must re-derive an executable proposal before the existing
-prospective tracker can evaluate it on strictly later draws. Their finite
-catalogue has no configured time or iteration ceiling, but theoretical
-exhaustion fails closed rather than repeating candidates and requires a
-reviewed, versioned extension. The search space does not guarantee that a
-successful formula will be found.
+`independent_confirmation=false`. No automatic selection or Method Registry promotion occurs in this
+namespace. Candidates that pass the pre-registered historical screening floor
+are frozen and registered with the existing forward formula tracker on the
+next eligible pass. The exact candidate DSL v1 specification and discovery
+provenance are bound to the tracker entry. It is evaluated only on draws
+strictly later than its discovery target; there is no historical backfill.
+Late out-of-order registrations are skipped rather than inserted behind the
+append-only tracker watermark. A bounded recent projection of promising
+candidates is also supplied only to later forward-direction model prompts as
+untrusted historical context. The historical screening floor is not a success
+criterion and does not promote a method. Their finite catalogue has no
+configured time or iteration ceiling, but theoretical exhaustion fails closed
+rather than repeating candidates and requires a reviewed, versioned extension.
+The search space does not guarantee that a successful formula will be found.
 
 ## Direction separation
 
