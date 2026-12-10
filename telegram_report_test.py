@@ -11,10 +11,12 @@ from pathlib import Path
 from unittest.mock import patch
 
 import telegram_report
+import general_target_independent_research as target_independent
 from telegram_report import (
     format_message,
     format_forward_formula_tracking_messages,
     format_offline_research_messages,
+    format_target_independent_research_messages,
     format_research_messages,
     read_report,
 )
@@ -22,6 +24,80 @@ from general_hypothesis_proposals import _render_expression
 
 
 class TelegramReportTests(unittest.TestCase):
+    def _target_independent_report_fixture(self):
+        candidate = target_independent.candidate_at(0)
+        candidate.update({
+            "synthetic_tests": {
+                "status": "PASS",
+                "synthetic_cases": 8,
+                "ranked_values_checked": 60,
+            },
+            "walk_forward": {
+                "validation_draw_count": 30,
+                "mean_hits_out_of_6": 0.7,
+                "standard_error_of_mean_hits": 0.1,
+                "uniform_random_expected_hits_out_of_6": 0.6,
+                "zero_hit_count": 10,
+                "six_hit_count": 0,
+                "predictive_evidence": False,
+                "independent_confirmation": False,
+            },
+        })
+        return {
+            "schema_version": 1,
+            "runner_version": target_independent.VERSION,
+            "status": "COMPLETED_TARGET_INDEPENDENT_EXPLORATION",
+            "candidate_index_start": 0,
+            "candidate_index_end_exclusive": 1,
+            "candidate_count": 1,
+            "total_candidates_tested": 1,
+            "total_catalogue_candidates": target_independent.TOTAL_CANDIDATES,
+            "archive_sha256": "a" * 64,
+            "history_start_date": "2020-08-02",
+            "history_end_date": "2026-12-01",
+            "test_start_date": "2026-10-01",
+            "test_end_date": "2026-12-01",
+            "test_draw_count": 30,
+            "random_baseline": 0.6,
+            "candidate_generation_used_archive_values": False,
+            "target_values_exposed_to_candidate_generation": False,
+            "target_or_future_rows_used_for_candidate_generation": False,
+            "candidate_selection": "NONE",
+            "automatic_candidate_selection": False,
+            "method_registry_modified": False,
+            "sealed_holdout_used": False,
+            "predictive_evidence": False,
+            "independent_confirmation": False,
+            "future_draw_validation_performed": False,
+            "promising_candidate_count": 0,
+            "candidates": [candidate],
+        }
+
+    def test_target_independent_report_is_number_safe_and_exploratory(self):
+        messages = format_target_independent_research_messages(
+            self._target_independent_report_fixture(),
+            "https://github.com/example/run",
+            "general-automation-state",
+        )
+        self.assertEqual(len(messages), 1)
+        self.assertIn("HEDEF BAĞIMSIZ", messages[0])
+        self.assertIn("0.700/6", messages[0])
+        self.assertIn("bağımsız holdout değildir", messages[0])
+        self.assertIn("Gelecek çekiliş doğrulaması yapılmadı", messages[0])
+        self.assertNotIn('"numbers"', messages[0])
+        self.assertNotIn('"predicted_numbers"', messages[0])
+        self.assertNotIn('"execution_spec"', messages[0])
+
+    def test_target_independent_report_rejects_any_predictive_claim_or_exposure(self):
+        report = self._target_independent_report_fixture()
+        report["predictive_evidence"] = True
+        with self.assertRaisesRegex(ValueError, "predictive_evidence"):
+            format_target_independent_research_messages(report)
+        report = self._target_independent_report_fixture()
+        report["target_values_exposed_to_candidate_generation"] = True
+        with self.assertRaisesRegex(ValueError, "target_values_exposed"):
+            format_target_independent_research_messages(report)
+
     def _forward_tracking_fixture(self):
         return {
             "schema_version": 1,
