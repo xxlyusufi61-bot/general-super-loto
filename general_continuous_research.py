@@ -466,9 +466,14 @@ def _read_only_next_cycle_probe(
             os.chdir(original_cwd)
 
         if plan.get("eligible") is not True:
-            return (True, independent_reason) if independent_available else (
-                False, _safe_status_code(plan.get("status"), "NEXT_CYCLE_NOT_ELIGIBLE")
-            )
+            status = _safe_status_code(plan.get("status"), "NEXT_CYCLE_NOT_ELIGIBLE")
+            offline_safe_terminal_statuses = {
+                "TARGET_ALREADY_COMPLETED",
+                "WAITING_FOR_FRESH_SEALED_WINDOWS",
+            }
+            if independent_available and status in offline_safe_terminal_statuses:
+                return True, independent_reason
+            return False, status
 
         # A persisted CLAIMED sealed interval already has its exact candidates,
         # archive snapshot, and holdout dates. The next run can finish this
