@@ -426,9 +426,9 @@ def _read_only_next_cycle_probe(
                 return False, "LAST_ATTEMPT_NOT_TERMINAL"
 
         # Target-independent symbolic work is strictly offline. It may keep
-        # progressing when there is no eligible FIFO target, authorization is
-        # inactive, the NVIDIA lock is set, or the provider budget is exhausted.
-        # It never clears a lock, reserves provider requests, or changes a target.
+        # progressing when there is no eligible FIFO target or the provider
+        # budget is exhausted. Authorization and the global safety lock remain
+        # hard gates for all autonomous research.
         independent_available = _target_independent_catalogue_available(
             root / "general_research_memory.json"
         )
