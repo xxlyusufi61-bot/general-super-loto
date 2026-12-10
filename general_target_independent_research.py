@@ -286,8 +286,15 @@ def validate_memory_document(payload: Any) -> dict[str, Any]:
         raise TargetIndependentResearchError("Target-independent family counters are invalid.")
     if any(type(counts[name]) is not int or counts[name] < 0 for name in FAMILIES):
         raise TargetIndependentResearchError("Target-independent family counters must be non-negative integers.")
-    if sum(counts.values()) != total:
-        raise TargetIndependentResearchError("Target-independent family counters do not match the cursor.")
+    expected_total_family_counts = {
+        family: cursor // len(FAMILIES)
+        + (1 if family_index < cursor % len(FAMILIES) else 0)
+        for family_index, family in enumerate(FAMILIES)
+    }
+    if counts != expected_total_family_counts:
+        raise TargetIndependentResearchError(
+            "Target-independent family counters do not match the deterministic catalogue cursor."
+        )
     promising = payload.get("promising_candidates")
     if not isinstance(promising, list):
         raise TargetIndependentResearchError("Target-independent promising candidate list is invalid.")
@@ -314,8 +321,20 @@ def validate_memory_document(payload: Any) -> dict[str, Any]:
         }
         if not isinstance(last, dict) or set(last) != last_keys:
             raise TargetIndependentResearchError("Target-independent last-batch receipt is invalid.")
+        expected_batch_family_counts = {
+            family: sum(
+                FAMILIES[index % len(FAMILIES)] == family
+                for index in range(last["start_index"], last["end_index"])
+            )
+            for family in FAMILIES
+        } if (
+            type(last.get("start_index")) is int
+            and type(last.get("end_index")) is int
+            and 0 <= last["start_index"] < last["end_index"]
+        ) else None
         if (
             type(last["start_index"]) is not int or type(last["end_index"]) is not int
+            or type(last["candidate_count"]) is not int
             or last["start_index"] < 0 or last["end_index"] <= last["start_index"]
             or last["end_index"] != cursor
             or last["candidate_count"] != last["end_index"] - last["start_index"]
@@ -332,9 +351,11 @@ def validate_memory_document(payload: Any) -> dict[str, Any]:
                 for family in FAMILIES
             )
             or sum(last["family_test_counts"].values()) != last["candidate_count"]
+            or last["family_test_counts"] != expected_batch_family_counts
             or type(last["test_draw_count"]) is not int or not 1 <= last["test_draw_count"] <= MAX_WALK_FORWARD_DRAWS
             or type(last["mean_hits_out_of_6"]) not in {int, float}
             or not math.isfinite(float(last["mean_hits_out_of_6"]))
+            or type(last["random_baseline"]) not in {int, float}
             or abs(float(last["random_baseline"]) - 0.6) > 1e-9
             or last["candidate_generation_used_archive_values"] is not False
             or last["active_target_excluded_from_scoring"] is not True
@@ -361,8 +382,12 @@ def validate_memory_document(payload: Any) -> dict[str, Any]:
             timestamp = datetime.fromisoformat(last["created_at_utc"].replace("Z", "+00:00"))
         except (TypeError, ValueError, AttributeError):
             raise TargetIndependentResearchError("Target-independent timestamp is invalid.") from None
-        if timestamp.tzinfo is None or timestamp.utcoffset() is None:
-            raise TargetIndependentResearchError("Target-independent timestamp must be timezone-aware.")
+        if (
+            timestamp.tzinfo is None
+            or timestamp.utcoffset() is None
+            or timestamp.utcoffset().total_seconds() != 0
+        ):
+            raise TargetIndependentResearchError("Target-independent timestamp must be UTC.")
     elif cursor != 0 or total != 0 or batches != 0:
         raise TargetIndependentResearchError("A non-empty target-independent cursor requires a batch receipt.")
     return payload
@@ -419,7 +444,23 @@ def _evaluate_candidate(
             spec=spec,
             direction="forward",
         )
-        predicted = {item["number"] for item in ranking[:6]}
+        if not isinstance(ranking, list) or len(ranking) < 6:
+            raise TargetIndependentResearchError(
+                "A historical walk-forward ranking did not contain six candidates."
+            )
+        top_six = [
+            item.get("number") if isinstance(item, dict) else None
+            for item in ranking[:6]
+        ]
+        if (
+            len(top_six) != 6
+            or any(type(value) is not int or not 1 <= value <= 60 for value in top_six)
+            or len(set(top_six)) != 6
+        ):
+            raise TargetIndependentResearchError(
+                "A historical walk-forward ranking did not contain six unique 1..60 values."
+            )
+        predicted = set(top_six)
         actual = set(rows[target_index]["numbers"])
         hits_per_draw.append(len(predicted.intersection(actual)))
     if not hits_per_draw:
@@ -445,6 +486,8 @@ def _evaluate_candidate(
     )
     if (
         cross_validation.get("status") != "EVALUATED"
+        or cross_validation.get("folds") != 5
+        or cross_validation.get("validation_draw_count") != len(hits_per_draw)
         or cross_validation.get("current_isolated_target_included") is not False
         or cross_validation.get("current_target_numbers_exposed") is not False
         or cross_validation.get("automatic_candidate_selection") is not False
@@ -584,6 +627,7 @@ def run_cycle(
             "walk_forward": metrics,
             "time_ordered_cross_validation": cv_metrics,
         }
+        _validate_candidate_record(candidate_result)
         results.append(candidate_result)
 
     updated = json.loads(json.dumps(current))
