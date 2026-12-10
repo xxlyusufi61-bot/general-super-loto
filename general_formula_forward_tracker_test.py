@@ -206,7 +206,7 @@ class ForwardFormulaTrackingTests(unittest.TestCase):
                     "independent_confirmation": False,
                 },
                 "discovery_target_date": discovery_target,
-                "discovery_archive_sha256": "a" * 64,
+                "discovery_archive_sha256": tracker._prefix_hash(rows[:-2]),
                 "discovery_window_start_date": rows[0]["date"],
                 "discovery_window_end_date": history_end,
                 "discovery_window_draw_count": len(rows) - 2,
