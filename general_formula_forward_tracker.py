@@ -160,6 +160,12 @@ def _validate_formula_entry(value: Any, expected_index: int | None = None) -> di
     if value["execution_spec_sha256"] != spec_hash or value["formula_id"] != spec_hash:
         raise ForwardFormulaTrackingError("Tracked formula hash does not match its frozen specification.")
     _timestamp(value["registered_at_utc"], "Formula registration timestamp")
+    try:
+        registration_day = date.fromisoformat(value["registered_at_utc"][:10])
+    except (TypeError, ValueError):
+        raise ForwardFormulaTrackingError("Formula registration date is not canonical.") from None
+    if registration_day.isoformat() != value["registered_at_utc"][:10] or registration_day < date.fromisoformat(discovery_date):
+        raise ForwardFormulaTrackingError("Formula registration chronology predates its discovery target.")
     evaluations = value["evaluations"]
     if not isinstance(evaluations, list) or len(evaluations) > MAX_EVALUATIONS_PER_FORMULA:
         raise ForwardFormulaTrackingError("Tracked formula evaluation list is invalid.")
@@ -507,6 +513,7 @@ def _formula_summary(
         "source": formula["source"],
         "source_entry_id": formula["source_entry_id"],
         "discovery_target_date": formula["discovery_target_date"],
+        "registration_date": registration_date.isoformat(),
         "pre_registration_evaluation_count": len(pre_registration_evaluations),
         "evaluation_count": len(prospective_evaluations),
         "newly_registered_this_run": newly_registered_this_run,
