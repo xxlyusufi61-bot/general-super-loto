@@ -2179,7 +2179,7 @@ def direction_context(
     memory_path: str | Path = MEMORY_PATH,
     package_start_date: str | None = None,
 ) -> list[dict[str, Any]]:
-    """Return bounded same-direction GENERAL history and forward-only offline learning."""
+    """Return all eligible same-direction GENERAL history and forward-only offline learning."""
     if direction not in {"forward", "reverse"}:
         raise ResearchMemoryError("Direction must be forward or reverse.")
     try:
