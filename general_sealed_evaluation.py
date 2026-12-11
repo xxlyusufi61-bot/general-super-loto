@@ -30,7 +30,6 @@ from general_execution_spec_dispatch import (
 from general_hypothesis_execution import (
     VERSION as ENGINE_VERSION,
     MAX_HISTORY_DRAWS,
-    MAX_VALIDATION_DRAWS,
     evaluate_holdout,
     rank_candidates,
     rank_candidates_retrospective,
@@ -2065,7 +2064,7 @@ def _evaluate_full_reverse_history_v2(
     first_test_date = last_test_date = previous_batch_last_date = None
 
     while offset < eligible_count:
-        batch_size = min(MAX_VALIDATION_DRAWS, eligible_count - offset)
+        batch_size = eligible_count - offset
         batch = execution_v2.evaluate_reverse_retrospective_stress(
             available_history,
             cutoff_date=cutoff_date,
