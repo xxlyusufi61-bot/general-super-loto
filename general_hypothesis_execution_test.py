@@ -402,6 +402,20 @@ class SafeHypothesisExecutionTests(unittest.TestCase):
         self.assertFalse(report["per_draw"][0]["predicted_number_values_reported"])
         self.assertFalse(report["predictive_evidence"])
 
+    def test_reverse_stress_defaults_to_every_eligible_historical_target(self):
+        history = synthetic_rows(45, start="2024-01-01", pool_size=60)
+        report = engine.evaluate_reverse_retrospective_stress(
+            history,
+            cutoff_date="2024-02-15",
+            number_pool_size=60,
+            execution_spec=count_candidate_matches_spec(),
+            min_train_draws=20,
+        )
+        self.assertEqual(report["evaluated_draw_count"], 25)
+        self.assertEqual(report["first_test_date"], history[24]["date"])
+        self.assertEqual(report["last_test_date"], history[0]["date"])
+        self.assertFalse(report["predictive_evidence"])
+
     def test_reverse_stress_is_explicitly_not_predictive_evidence(self):
         history = synthetic_rows(45, start="2024-01-01", pool_size=60)
         report = engine.evaluate_reverse_retrospective_stress(
