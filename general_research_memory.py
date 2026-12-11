@@ -56,7 +56,6 @@ LESSON_KEYS = {"observations", "failed_approaches", "next_tests"}
 # upper bound on tokenizer tokens. The final full-message guard reserves
 # additional room for request framing and the 8,192-token completion.
 MAX_CONTEXT_BYTES = 850_000
-MAX_OFFLINE_CONTEXT_BYTES = 800_000
 HEX64 = re.compile(r"^[0-9a-f]{64}$")
 REPORT_DATE_PATTERN = re.compile(
     r"(?<![0-9])(?:\d{4}[-/]\d{2}[-/]\d{2}|\d{1,2}[./]\d{1,2}[./]\d{4}|\d{1,2}/\d{1,2}/\d{4})(?![0-9])"
@@ -2123,7 +2122,7 @@ def _target_independent_context_item(
         ),
     }
     _reject_number_values(context, "Target-independent forward context")
-    if len(_canonical([context])) > MAX_OFFLINE_CONTEXT_BYTES:
+    if len(_canonical([context])) > MAX_CONTEXT_BYTES:
         raise ResearchMemoryError(
             "Target-independent candidate context exceeds its byte budget; no partial context was emitted."
         )
