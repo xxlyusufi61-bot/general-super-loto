@@ -155,6 +155,23 @@ class GitHubStateStoreWriterTests(unittest.TestCase):
         self.assertEqual(manifest["entries"]["evaluation_ledger"]["generation"], 2)
         self.assertEqual(manifest["entries"]["research_memory"]["generation"], 2)
 
+    def test_writer_accepts_a_state_object_larger_than_eight_mib(self):
+        large_document = {"large_payload": "x" * (9 * 1024 * 1024)}
+        content = writer_module._canonical_json(large_document)
+        result = self.writer.publish(
+            {"research_memory": content},
+            expected_generation=1,
+            message="Publish expanded research memory",
+        )
+        self.assertTrue(result["updated"])
+        self.assertEqual(result["updated_objects"], ["research_memory"])
+        published = next(
+            item["content"]
+            for item in self.transport.calls[0][2]["tree"]
+            if item["path"] == contract.STATE_OBJECTS["research_memory"]
+        )
+        self.assertEqual(len(published.encode("utf-8")), len(content.encode("utf-8")))
+
     def test_stale_generation_fails_before_any_remote_write(self):
         with self.assertRaises(writer_module.StateStoreWriteConflict):
             self.writer.publish(
