@@ -161,9 +161,15 @@ class TargetIndependentResearchTests(unittest.TestCase):
         )
         for index in indices:
             candidate = research.candidate_at(index)
-            spec = research.engine.validate_execution_spec(candidate["execution_spec"])
+            spec = research.engine.validate_execution_spec(
+                candidate["execution_spec"],
+                allow_arbitrary_precision=True,
+            )
             self.assertEqual(spec, candidate["execution_spec"])
-            result = research.engine.run_synthetic_contract_tests(spec)
+            result = research.engine.run_synthetic_contract_tests(
+                spec,
+                allow_arbitrary_precision=True,
+            )
             self.assertEqual(result["status"], "PASS")
 
     def test_historical_walk_forward_uses_only_earlier_prefix_and_returns_aggregates(self):
