@@ -51,15 +51,12 @@ LEDGER_PATH = Path("general_evaluation_ledger.json")
 LESSONS_START = "<RESEARCH_LEARNING_NOTES_JSON>"
 LESSONS_END = "</RESEARCH_LEARNING_NOTES_JSON>"
 LESSON_KEYS = {"observations", "failed_approaches", "next_tests"}
-MAX_LESSON_ITEMS = 6
-MAX_LESSON_CHARS = 700
 # Conservative UTF-8 byte budgets. The active NVIDIA GLM-5.3-Flash endpoint
 # documents a 1,048,576-token context window; byte counts are a conservative
 # upper bound on tokenizer tokens. The final full-message guard reserves
 # additional room for request framing and the 8,192-token completion.
 MAX_CONTEXT_BYTES = 850_000
 MAX_OFFLINE_CONTEXT_BYTES = 800_000
-MAX_REPORT_CHARS = 9000
 HEX64 = re.compile(r"^[0-9a-f]{64}$")
 REPORT_DATE_PATTERN = re.compile(
     r"(?<![0-9])(?:\d{4}[-/]\d{2}[-/]\d{2}|\d{1,2}[./]\d{1,2}[./]\d{4}|\d{1,2}/\d{1,2}/\d{4})(?![0-9])"
@@ -814,9 +811,9 @@ def _validate_entry(entry: Any, expected_id: int) -> dict[str, Any]:
     if not isinstance(entry["learning_notes"], dict) or set(entry["learning_notes"]) != LESSON_KEYS:
         raise ResearchMemoryError("Stored learning notes are invalid.")
     for note_list in entry["learning_notes"].values():
-        if not isinstance(note_list, list) or len(note_list) > MAX_LESSON_ITEMS:
+        if not isinstance(note_list, list):
             raise ResearchMemoryError("Stored learning-note lists are invalid.")
-        if any(not isinstance(note, str) or not 5 <= len(note.strip()) <= MAX_LESSON_CHARS for note in note_list):
+        if any(not isinstance(note, str) or len(note.strip()) < 5 for note in note_list):
             raise ResearchMemoryError("Stored learning-note items are invalid.")
     _reject_number_values(entry["learning_notes"], "Stored learning notes")
     _reject_candidate_value_references(entry["learning_notes"], "Stored learning notes")
@@ -841,7 +838,7 @@ def _validate_entry(entry: Any, expected_id: int) -> dict[str, Any]:
             or feedback.get("spec_sha256") is None
         ):
             raise ResearchMemoryError("Evaluation feedback is not bound to this direction's frozen candidate.")
-        if not isinstance(feedback.get("interpretation"), str) or len(feedback["interpretation"]) > 300:
+        if not isinstance(feedback.get("interpretation"), str):
             raise ResearchMemoryError("Evaluation feedback interpretation is invalid.")
         for metric_group in ("holdout", "cross_validation"):
             group = feedback.get(metric_group)
@@ -856,7 +853,7 @@ def _validate_entry(entry: Any, expected_id: int) -> dict[str, Any]:
                             not isinstance(key, str)
                             or len(key) > 12
                             or type(count) is not int
-                            or not 0 <= count <= 10000
+                            or count < 0
                             for key, count in metric_value.items()
                         )
                     ):
@@ -1222,12 +1219,12 @@ def _parse_learning_notes(report: str) -> dict[str, list[str]]:
     result: dict[str, list[str]] = {}
     for key in LESSON_KEYS:
         items = value[key]
-        if not isinstance(items, list) or len(items) > MAX_LESSON_ITEMS:
+        if not isinstance(items, list):
             raise ResearchMemoryError("Learning-notes " + key + " list is invalid.")
         checked = []
         for item in items:
-            if not isinstance(item, str) or not 5 <= len(item.strip()) <= MAX_LESSON_CHARS:
-                raise ResearchMemoryError("Learning-notes items must be bounded text.")
+            if not isinstance(item, str) or len(item.strip()) < 5:
+                raise ResearchMemoryError("Learning-notes items must be non-empty text.")
             checked.append(item.strip())
         result[key] = checked
     _reject_number_values(result, "Learning-notes block")
@@ -1249,9 +1246,6 @@ def _sanitize_research_report(
     if not isinstance(report, str):
         return None, "OMITTED_UNSUPPORTED_FORMAT"
     normalized = report.replace("\r\n", "\n").replace("\r", "\n")
-    if len(normalized) > MAX_REPORT_CHARS:
-        return None, "OMITTED_SIZE_LIMIT"
-
     blocks = (
         ("<RULE_CHANGE_REQUEST_JSON>", "</RULE_CHANGE_REQUEST_JSON>",
          "[Structured rule-change request omitted from research memory; separate approval path applies.]"),
@@ -2059,44 +2053,8 @@ def update_forward_formula_tracking(
 
 
 def _compact_proposal(proposal: dict[str, Any]) -> dict[str, Any]:
-    """Keep the useful mathematical core while bounding prompt size."""
-    limits = {
-        "proposed_family": 180,
-        "hypothesis": 420,
-        "exact_definition": 850,
-        "inputs": 280,
-        "output_rule": 420,
-        "parameter_policy": 280,
-        "selection_policy": 280,
-        "falsification_criterion": 280,
-    }
-    compact = {
-        "hypothesis_id": proposal["hypothesis_id"],
-        "discovery_direction": proposal["discovery_direction"],
-        "truncated_fields": [],
-    }
-    for key, limit in limits.items():
-        value = proposal.get(key)
-        if isinstance(value, str) and len(value) > limit:
-            compact[key] = value[:limit - 16] + " [TRUNCATED]"
-            compact["truncated_fields"].append(key)
-        else:
-            compact[key] = value
-    risks = proposal.get("known_risks", [])
-    compact["known_risks"] = []
-    for item in risks[:2]:
-        if not isinstance(item, str):
-            continue
-        if len(item) > 160:
-            compact["known_risks"].append(item[:144] + " [TRUNCATED]")
-            compact["truncated_fields"].append("known_risks")
-        else:
-            compact["known_risks"].append(item)
-    compact["evaluation_protocols"] = list(proposal.get("evaluation_protocols", []))
-    return compact
-
-
-
+    """Preserve the complete validated proposal; the provider byte budget is enforced later."""
+    return dict(proposal)
 
 
 def _target_independent_context_item(
