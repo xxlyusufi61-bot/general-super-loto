@@ -195,6 +195,15 @@ class StateSyncPreflightTests(unittest.TestCase):
         with self.assertRaises(sync.SyncPreflightError):
             self._plan()
 
+    def test_sync_preflight_accepts_a_source_object_larger_than_eight_mib(self):
+        self.documents["archive"]["source"] = "x" * (9 * 1024 * 1024)
+        self._write_documents()
+        plan = self._plan()
+        archive = next(item for item in plan["objects"] if item["key"] == "archive")
+        self.assertGreater(archive["byte_length"], 8 * 1024 * 1024)
+        self.assertFalse(plan["safety"]["data_transferred"])
+        self.assertEqual(plan["safety"]["github_write_operations"], 0)
+
     def test_nvidia_rate_limit_state_remains_excluded(self):
         plan = self._plan()
         self.assertIn("nvidia_rate_limit", plan["excluded_inputs"])

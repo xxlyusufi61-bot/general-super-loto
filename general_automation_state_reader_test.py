@@ -198,6 +198,41 @@ class GitHubStateStoreReaderTests(unittest.TestCase):
             "schema_version": 2, "entries": []
         })
 
+    def test_reads_a_state_object_larger_than_eight_mib(self):
+        content = json.dumps(
+            {"large_payload": "x" * (9 * 1024 * 1024)},
+            ensure_ascii=False,
+            separators=(",", ":"),
+        )
+        entry = contract.build_manifest_entry(
+            "research_memory", content, contract.git_blob_sha(content), 1, STAMP
+        )
+        manifest = contract.apply_manifest_update(
+            contract.initial_manifest(), "research_memory", entry, 0
+        )
+        manifest_text = json.dumps(manifest, indent=2) + "\n"
+        readme_text = "# GENERAL automation state\n"
+        manifest_sha = contract.git_blob_sha(manifest_text)
+        readme_sha = contract.git_blob_sha(readme_text)
+        object_sha = contract.git_blob_sha(content)
+        client = FakeReader(
+            tree=FakeReader.make_tree([
+                blob_entry("README.md", readme_text),
+                blob_entry(contract.MANIFEST_PATH, manifest_text),
+                blob_entry("general_research_memory.json", content),
+            ]),
+            blobs={
+                manifest_sha: manifest_text.encode("utf-8"),
+                readme_sha: readme_text.encode("utf-8"),
+                object_sha: content.encode("utf-8"),
+            },
+        )
+        snapshot = client.read_snapshot()
+        self.assertEqual(
+            len(snapshot["documents"]["research_memory"]["large_payload"]),
+            9 * 1024 * 1024,
+        )
+
     def test_rejects_wrong_branch_identity(self):
         client = self.make_bootstrap_reader()
         client.branch["name"] = "main"

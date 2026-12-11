@@ -1,10 +1,11 @@
 """Prospective, append-only forward tracking for GENERAL-discovered formulas.
 
-A formula becomes eligible only on draws strictly later than the target date
-for the GENERAL cycle that discovered it. Historical rows are never backfilled
-for a newly registered formula. Each later draw is scored locally with only
-its strictly earlier canonical prefix; the frozen formula is never tuned from
-these outcomes. Reverse proposals are never registered.
+Forward proposals from the sealed model lane and frozen symbolic candidates
+from the target-independent lane become eligible only on draws strictly later
+than their recorded discovery target. Historical rows are never backfilled.
+Each later draw is scored locally with its strictly earlier canonical prefix;
+the frozen formula is never tuned from these outcomes. Reverse proposals are
+never registered.
 """
 from __future__ import annotations
 
@@ -25,8 +26,6 @@ VERSION = "0.1.0"
 SCHEMA_VERSION = 1
 PURPOSE = "APPEND_ONLY_PROSPECTIVE_FORWARD_FORMULA_MONITORING"
 MIN_REFERENCE_DRAWS = 2
-MAX_FORMULAS = 100_000
-MAX_EVALUATIONS_PER_FORMULA = 100_000
 HEX64 = re.compile(r"^[0-9a-f]{64}$")
 
 
@@ -126,11 +125,14 @@ def _validate_formula_entry(value: Any, expected_index: int | None = None) -> di
         "execution_spec", "execution_spec_sha256", "registered_at_utc",
         "evaluations", "content_sha256",
     }
-    if not isinstance(value, dict) or set(value) != keys:
+    if not isinstance(value, dict) or set(value) not in (keys, keys | {"registered_target_date"}):
         raise ForwardFormulaTrackingError("Tracked formula entry schema is invalid.")
     if not isinstance(value["formula_id"], str) or not HEX64.fullmatch(value["formula_id"]):
         raise ForwardFormulaTrackingError("Tracked formula ID is invalid.")
-    if value["source"] != "GENERAL/open-research" or value["direction"] != "forward":
+    if value["source"] not in {
+        "GENERAL/open-research",
+        "GENERAL/target-independent-symbolic-discovery",
+    } or value["direction"] != "forward":
         raise ForwardFormulaTrackingError("Only GENERAL-origin forward formulas may be tracked.")
     if type(value["source_entry_id"]) is not int or value["source_entry_id"] < 1:
         raise ForwardFormulaTrackingError("Tracked formula source entry ID is invalid.")
@@ -145,29 +147,67 @@ def _validate_formula_entry(value: Any, expected_index: int | None = None) -> di
         raise ForwardFormulaTrackingError("Formula discovery-window chronology is invalid.")
     if type(value["discovery_window_draw_count"]) is not int or value["discovery_window_draw_count"] < MIN_REFERENCE_DRAWS:
         raise ForwardFormulaTrackingError("Formula discovery window must contain at least two draws.")
-    spec = execution_dispatch.validate_execution_spec(value["execution_spec"])
+    allow_arbitrary_precision = (
+        value["source"] == "GENERAL/target-independent-symbolic-discovery"
+    )
+    spec = execution_dispatch.validate_execution_spec(
+        value["execution_spec"],
+        allow_arbitrary_precision=allow_arbitrary_precision,
+    )
     version = execution_dispatch.execution_spec_version(spec)
     if type(value["execution_spec_dsl_version"]) is not int or value["execution_spec_dsl_version"] != version:
         raise ForwardFormulaTrackingError("Tracked formula DSL version does not match its specification.")
-    direction = execution_dispatch.execution_spec_direction(spec)
+    direction = execution_dispatch.execution_spec_direction(
+        spec,
+        allow_arbitrary_precision=allow_arbitrary_precision,
+    )
     if direction not in {None, "forward"}:
         raise ForwardFormulaTrackingError("A reverse DSL specification cannot enter forward tracking.")
     spec_hash = _sha(_canonical(spec))
     if value["execution_spec_sha256"] != spec_hash or value["formula_id"] != spec_hash:
         raise ForwardFormulaTrackingError("Tracked formula hash does not match its frozen specification.")
     _timestamp(value["registered_at_utc"], "Formula registration timestamp")
+    try:
+        registration_day = date.fromisoformat(value["registered_at_utc"][:10])
+    except (TypeError, ValueError):
+        raise ForwardFormulaTrackingError("Formula registration date is not canonical.") from None
+    if registration_day.isoformat() != value["registered_at_utc"][:10] or registration_day < date.fromisoformat(discovery_date):
+        raise ForwardFormulaTrackingError("Formula registration chronology predates its discovery target.")
+    registered_target = (
+        _day(value["registered_target_date"], "Formula registration target date")
+        if "registered_target_date" in value else None
+    )
+    if registered_target is not None and (
+        registered_target < discovery_date
+        or registered_target > registration_day.isoformat()
+    ):
+        raise ForwardFormulaTrackingError(
+            "Formula registration target falls outside its discovery/registration chronology."
+        )
     evaluations = value["evaluations"]
-    if not isinstance(evaluations, list) or len(evaluations) > MAX_EVALUATIONS_PER_FORMULA:
+    if not isinstance(evaluations, list):
         raise ForwardFormulaTrackingError("Tracked formula evaluation list is invalid.")
     previous_date = None
     if version == 1:
         import general_hypothesis_execution as execution_v1
-        context_limit = execution_v1.MAX_HISTORY_DRAWS
+        context_limit = (
+            None
+            if value["source"] == "GENERAL/target-independent-symbolic-discovery"
+            else execution_v1.MAX_HISTORY_DRAWS
+        )
     else:
         context_limit = 2
     for item in evaluations:
         _validate_evaluation(item, discovery_target_date=discovery_date, previous_date=previous_date)
-        expected_context_count = min(item["available_prior_draw_count"], context_limit)
+        if registered_target is not None and item["target_date"] <= registered_target:
+            raise ForwardFormulaTrackingError(
+                "A newly registered formula contains an evaluation at or before its registration target."
+            )
+        expected_context_count = (
+            item["available_prior_draw_count"]
+            if context_limit is None
+            else min(item["available_prior_draw_count"], context_limit)
+        )
         if item["reference_draw_count"] != expected_context_count:
             raise ForwardFormulaTrackingError("Forward receipt scoring-context count does not match the frozen DSL version.")
         previous_date = item["target_date"]
@@ -192,7 +232,7 @@ def validate_tracking_document(value: Any) -> dict[str, Any]:
         _timestamp(value["activated_at_utc"], "Tracking activation timestamp")
         _day(value["activation_target_date"], "Tracking activation target date")
     entries = value["entries"]
-    if not isinstance(entries, list) or len(entries) > MAX_FORMULAS:
+    if not isinstance(entries, list):
         raise ForwardFormulaTrackingError("Forward formula-tracking entries are invalid.")
     seen_formula_ids: set[str] = set()
     seen_cycles: set[str] = set()
@@ -245,38 +285,111 @@ def is_append_only_update(previous: Any, updated: Any) -> bool:
     return True
 
 
+def _target_independent_source_cycle_id(candidate: dict[str, Any]) -> str:
+    return _sha(_canonical({
+        "source": "GENERAL/target-independent-symbolic-discovery",
+        "candidate_id": candidate["candidate_id"],
+        "catalogue_index": candidate["catalogue_index"],
+        "discovery_target_date": candidate["discovery_target_date"],
+        "discovery_archive_sha256": candidate["discovery_archive_sha256"],
+        "execution_spec_sha256": candidate["specification_sha256"],
+    }))
+
+
 def validate_tracking_sources(
     tracking: dict[str, Any],
     research_entries: list[dict[str, Any]],
+    target_independent_research: dict[str, Any] | None = None,
 ) -> None:
-    """Bind every tracking row back to its exact immutable GENERAL memory entry."""
+    """Bind each tracked formula to its exact sealed or symbolic GENERAL source."""
     by_cycle: dict[str, list[dict[str, Any]]] = {}
     for entry in research_entries:
         if isinstance(entry, dict) and isinstance(entry.get("cycle_id"), str):
             by_cycle.setdefault(entry["cycle_id"], []).append(entry)
+
+    symbolic_candidates_by_source: dict[tuple[int, str], dict[str, Any]] = {}
+    if target_independent_research is not None:
+        import general_target_independent_research as target_independent
+        try:
+            target_independent.validate_memory_document(target_independent_research)
+        except Exception as exc:
+            raise ForwardFormulaTrackingError(
+                "Target-independent source memory failed validation: " + type(exc).__name__
+            ) from None
+        for candidate in target_independent_research["promising_candidates"]:
+            source_key = (
+                candidate["catalogue_index"] + 1,
+                _target_independent_source_cycle_id(candidate),
+            )
+            if source_key in symbolic_candidates_by_source:
+                raise ForwardFormulaTrackingError(
+                    "Target-independent candidate source keys are not unique."
+                )
+            symbolic_candidates_by_source[source_key] = candidate
+
     for formula in tracking["entries"]:
-        matches = by_cycle.get(formula["source_cycle_id"], [])
-        if len(matches) != 1:
-            raise ForwardFormulaTrackingError("Tracked formula has no unique GENERAL source-memory entry.")
-        source = matches[0]
-        window = source.get("discovery_window")
-        if not isinstance(window, dict):
-            raise ForwardFormulaTrackingError("Tracked formula source discovery window is missing.")
-        if (
-            source.get("entry_id") != formula["source_entry_id"]
-            or source.get("source") != "GENERAL/open-research"
-            or source.get("direction") != "forward"
-            or source.get("target_date") != formula["discovery_target_date"]
-            or source.get("archive_sha256") != formula["discovery_archive_sha256"]
-            or window.get("start_date") != formula["discovery_window_start_date"]
-            or window.get("end_date") != formula["discovery_window_end_date"]
-            or window.get("draw_count") != formula["discovery_window_draw_count"]
-            or source.get("execution_spec_status") != "VALIDATED_SPECS"
-            or source.get("proposal_status") != "VALID_PROPOSALS"
-            or source.get("execution_spec") != formula["execution_spec"]
-            or source.get("execution_spec_sha256") != formula["execution_spec_sha256"]
-        ):
-            raise ForwardFormulaTrackingError("Tracked formula does not match its exact GENERAL source-memory entry.")
+        if formula["source"] == "GENERAL/open-research":
+            matches = by_cycle.get(formula["source_cycle_id"], [])
+            if len(matches) != 1:
+                raise ForwardFormulaTrackingError("Tracked formula has no unique GENERAL source-memory entry.")
+            source = matches[0]
+            window = source.get("discovery_window")
+            if not isinstance(window, dict):
+                raise ForwardFormulaTrackingError("Tracked formula source discovery window is missing.")
+            if (
+                source.get("entry_id") != formula["source_entry_id"]
+                or source.get("source") != "GENERAL/open-research"
+                or source.get("direction") != "forward"
+                or source.get("target_date") != formula["discovery_target_date"]
+                or source.get("archive_sha256") != formula["discovery_archive_sha256"]
+                or window.get("start_date") != formula["discovery_window_start_date"]
+                or window.get("end_date") != formula["discovery_window_end_date"]
+                or window.get("draw_count") != formula["discovery_window_draw_count"]
+                or source.get("execution_spec_status") != "VALIDATED_SPECS"
+                or source.get("proposal_status") != "VALID_PROPOSALS"
+                or source.get("execution_spec") != formula["execution_spec"]
+                or source.get("execution_spec_sha256") != formula["execution_spec_sha256"]
+            ):
+                raise ForwardFormulaTrackingError("Tracked formula does not match its exact GENERAL source-memory entry.")
+            continue
+
+        if formula["source"] == "GENERAL/target-independent-symbolic-discovery":
+            candidate = symbolic_candidates_by_source.get(
+                (formula["source_entry_id"], formula["source_cycle_id"])
+            )
+            if candidate is None:
+                raise ForwardFormulaTrackingError(
+                    "Tracked symbolic formula has no unique target-independent candidate source."
+                )
+            try:
+                discovered_at = datetime.fromisoformat(
+                    candidate["discovered_at_utc"].replace("Z", "+00:00")
+                ).astimezone(timezone.utc)
+                registered_at = datetime.fromisoformat(
+                    formula["registered_at_utc"].replace("Z", "+00:00")
+                ).astimezone(timezone.utc)
+            except (TypeError, ValueError, AttributeError):
+                raise ForwardFormulaTrackingError(
+                    "Tracked symbolic formula discovery/registration timestamps are invalid."
+                ) from None
+            if registered_at < discovered_at:
+                raise ForwardFormulaTrackingError(
+                    "A symbolic formula cannot be registered before its immutable discovery timestamp."
+                )
+            if (
+                candidate["discovery_target_date"] != formula["discovery_target_date"]
+                or candidate["discovery_archive_sha256"] != formula["discovery_archive_sha256"]
+                or candidate["discovery_window_start_date"] != formula["discovery_window_start_date"]
+                or candidate["discovery_window_end_date"] != formula["discovery_window_end_date"]
+                or candidate["discovery_window_draw_count"] != formula["discovery_window_draw_count"]
+                or candidate["execution_spec"] != formula["execution_spec"]
+                or candidate["specification_sha256"] != formula["execution_spec_sha256"]
+            ):
+                raise ForwardFormulaTrackingError(
+                    "Tracked symbolic formula does not match its immutable target-independent source record."
+                )
+            continue
+        raise ForwardFormulaTrackingError("Tracked formula source type is not supported.")
 
 
 def validate_tracking_archive_bindings(
@@ -297,6 +410,24 @@ def validate_tracking_archive_bindings(
             or formula["discovery_window_end_date"] not in date_to_index
         ):
             raise ForwardFormulaTrackingError("Tracked formula discovery window is absent from the canonical archive.")
+        registered_target = formula.get("registered_target_date")
+        if registered_target is not None and registered_target not in date_to_index:
+            raise ForwardFormulaTrackingError(
+                "Tracked formula registration target is absent from the canonical archive."
+            )
+        if formula["source"] == "GENERAL/target-independent-symbolic-discovery":
+            discovery_index = date_to_index[discovery_date]
+            pre_target_rows = archive_rows[:discovery_index]
+            if (
+                len(pre_target_rows) != formula["discovery_window_draw_count"]
+                or not pre_target_rows
+                or pre_target_rows[0]["date"] != formula["discovery_window_start_date"]
+                or pre_target_rows[-1]["date"] != formula["discovery_window_end_date"]
+                or _prefix_hash(pre_target_rows) != formula["discovery_archive_sha256"]
+            ):
+                raise ForwardFormulaTrackingError(
+                    "Target-independent formula discovery digest does not match its exact pre-target archive prefix."
+                )
         for evaluation in formula["evaluations"]:
             index = date_to_index.get(evaluation["target_date"])
             if index is None:
@@ -310,16 +441,22 @@ def validate_tracking_archive_bindings(
             ):
                 raise ForwardFormulaTrackingError("A tracked evaluation prefix no longer matches the canonical archive.")
             expected_context = _effective_reference_count(
-                formula["execution_spec"], earlier
+                formula["execution_spec"], earlier, formula["source"]
             )
             if evaluation["reference_draw_count"] != expected_context:
                 raise ForwardFormulaTrackingError("A tracked evaluation scoring context no longer matches its frozen DSL.")
 
 
-def _effective_reference_count(spec: dict[str, Any], prior_history: list[dict[str, Any]]) -> int:
+def _effective_reference_count(
+    spec: dict[str, Any],
+    prior_history: list[dict[str, Any]],
+    source: str | None = None,
+) -> int:
     """Return the actual history slice consumed by the frozen DSL version."""
     version = execution_dispatch.execution_spec_version(spec)
     if version == 1:
+        if source == "GENERAL/target-independent-symbolic-discovery":
+            return len(prior_history)
         import general_hypothesis_execution as execution_v1
         return min(len(prior_history), execution_v1.MAX_HISTORY_DRAWS)
     # DSL v2 uses exactly the two immediately preceding states as A/B;
@@ -334,7 +471,12 @@ def _prefix_hash(rows: list[dict[str, Any]]) -> str:
     ]))
 
 
-def _new_formula_entry(memory_entry: dict[str, Any], *, registered_at_utc: str) -> dict[str, Any]:
+def _new_formula_entry(
+    memory_entry: dict[str, Any],
+    *,
+    registered_at_utc: str,
+    registered_target_date: str | None = None,
+) -> dict[str, Any]:
     spec = execution_dispatch.validate_execution_spec(memory_entry["execution_spec"])
     synthetic = execution_dispatch.run_synthetic_contract_tests(spec)
     if synthetic.get("status") != "PASS":
@@ -356,6 +498,59 @@ def _new_formula_entry(memory_entry: dict[str, Any], *, registered_at_utc: str) 
         "execution_spec": spec,
         "execution_spec_sha256": spec_hash,
         "registered_at_utc": registered_at_utc,
+        **(
+            {"registered_target_date": _day(registered_target_date, "Formula registration target date")}
+            if registered_target_date is not None else {}
+        ),
+        "evaluations": [],
+    }
+    entry["content_sha256"] = _formula_hash(entry)
+    return _validate_formula_entry(entry)
+
+
+def _new_formula_entry_from_target_independent(
+    candidate: dict[str, Any],
+    *,
+    registered_at_utc: str,
+    registered_target_date: str,
+) -> dict[str, Any]:
+    """Freeze one complete symbolic candidate for strictly later forward evaluation."""
+    import general_target_independent_research as target_independent
+
+    target_independent._validate_candidate_record(candidate)
+    spec = execution_dispatch.validate_execution_spec(
+        candidate["execution_spec"],
+        allow_arbitrary_precision=True,
+    )
+    if execution_dispatch.execution_spec_version(spec) != 1:
+        raise ForwardFormulaTrackingError("Target-independent symbolic candidates must retain their exact DSL v1 spec.")
+    synthetic = execution_dispatch.run_synthetic_contract_tests(
+        spec,
+        allow_arbitrary_precision=True,
+    )
+    if synthetic.get("status") != "PASS":
+        raise ForwardFormulaTrackingError("A target-independent candidate failed synthetic-only tracking validation.")
+    spec_hash = _sha(_canonical(spec))
+    if spec_hash != candidate["specification_sha256"]:
+        raise ForwardFormulaTrackingError("Target-independent candidate specification hash changed.")
+    entry = {
+        "formula_id": spec_hash,
+        "source": "GENERAL/target-independent-symbolic-discovery",
+        "direction": "forward",
+        "source_entry_id": candidate["catalogue_index"] + 1,
+        "source_cycle_id": _target_independent_source_cycle_id(candidate),
+        "discovery_archive_sha256": candidate["discovery_archive_sha256"],
+        "discovery_target_date": candidate["discovery_target_date"],
+        "discovery_window_start_date": candidate["discovery_window_start_date"],
+        "discovery_window_end_date": candidate["discovery_window_end_date"],
+        "discovery_window_draw_count": candidate["discovery_window_draw_count"],
+        "execution_spec_dsl_version": 1,
+        "execution_spec": spec,
+        "execution_spec_sha256": spec_hash,
+        "registered_at_utc": registered_at_utc,
+        "registered_target_date": _day(
+            registered_target_date, "Formula registration target date"
+        ),
         "evaluations": [],
     }
     entry["content_sha256"] = _formula_hash(entry)
@@ -368,18 +563,32 @@ def _formula_summary(
     newly_registered_this_run: bool,
     new_evaluations_this_run: int,
 ) -> dict[str, Any]:
-    evaluations = formula["evaluations"]
-    hits = [item["hit_count"] for item in evaluations]
+    registration_date = max(
+        date.fromisoformat(formula.get("registered_target_date", formula["registered_at_utc"][:10])),
+        date.fromisoformat(formula["registered_at_utc"][:10]),
+    )
+    pre_registration_evaluations = [
+        item for item in formula["evaluations"]
+        if item["target_date"] <= registration_date.isoformat()
+    ]
+    prospective_evaluations = [
+        item for item in formula["evaluations"]
+        if item["target_date"] > registration_date.isoformat()
+    ]
+    hits = [item["hit_count"] for item in prospective_evaluations]
     mean_hits = round(statistics.fmean(hits), 6) if hits else None
     return {
         "formula_id": formula["formula_id"],
+        "source": formula["source"],
         "source_entry_id": formula["source_entry_id"],
         "discovery_target_date": formula["discovery_target_date"],
-        "evaluation_count": len(evaluations),
+        "registration_date": registration_date.isoformat(),
+        "pre_registration_evaluation_count": len(pre_registration_evaluations),
+        "evaluation_count": len(prospective_evaluations),
         "newly_registered_this_run": newly_registered_this_run,
         "new_evaluations_this_run": new_evaluations_this_run,
-        "first_evaluated_date": evaluations[0]["target_date"] if evaluations else None,
-        "last_evaluated_date": evaluations[-1]["target_date"] if evaluations else None,
+        "first_evaluated_date": prospective_evaluations[0]["target_date"] if prospective_evaluations else None,
+        "last_evaluated_date": prospective_evaluations[-1]["target_date"] if prospective_evaluations else None,
         "mean_hits_out_of_6": mean_hits,
         "uniform_random_expected_hits_out_of_6": 0.6,
         "mean_minus_random_baseline": (
@@ -390,6 +599,42 @@ def _formula_summary(
             for value in range(7)
         },
     }
+
+
+def _register_pending_formulas_in_discovery_order(
+    tracking: dict[str, Any],
+    pending_formulas: list[dict[str, Any]],
+) -> tuple[int, int, set[str]]:
+    """Append new formula sources in nondecreasing discovery chronology."""
+    known_ids = {item["formula_id"] for item in tracking["entries"]}
+    watermark = max(
+        (item["discovery_target_date"] for item in tracking["entries"]),
+        default="0000-00-00",
+    )
+    ordered = sorted(
+        pending_formulas,
+        key=lambda item: (
+            item["discovery_target_date"],
+            0 if item["source"] == "GENERAL/open-research" else 1,
+            item["source_entry_id"],
+            item["formula_id"],
+        ),
+    )
+    registrations = 0
+    skipped_out_of_order = 0
+    newly_registered: set[str] = set()
+    for formula in ordered:
+        if formula["formula_id"] in known_ids:
+            continue
+        if formula["discovery_target_date"] < watermark:
+            skipped_out_of_order += 1
+            continue
+        tracking["entries"].append(formula)
+        known_ids.add(formula["formula_id"])
+        newly_registered.add(formula["formula_id"])
+        registrations += 1
+        watermark = formula["discovery_target_date"]
+    return registrations, skipped_out_of_order, newly_registered
 
 
 def _write_report(path: str | Path, report: dict[str, Any]) -> None:
@@ -410,9 +655,10 @@ def process_tracking(
     *,
     run_id: str,
     run_attempt: str = "1",
+    source_archive_path: str | Path | None = None,
     now: datetime | None = None,
 ) -> dict[str, Any]:
-    """Score existing frozen formulas on later draws, then register this run's new forward formula."""
+    """Score on the latest canonical archive and register against this run's pinned source archive."""
     if not isinstance(run_id, str) or not run_id.strip() or not isinstance(run_attempt, str) or not run_attempt.strip():
         raise ForwardFormulaTrackingError("GitHub run identity is required for idempotent formula registration.")
     from general_sealed_evaluation import load_archive
@@ -422,12 +668,30 @@ def process_tracking(
     archive = load_archive(archive_path)
     rows = archive["rows"]
     current_target = archive["last_date"]
+    source_archive = load_archive(
+        source_archive_path if source_archive_path is not None else archive_path
+    )
+    source_rows = source_archive["rows"]
+    source_target = source_archive["last_date"]
+    source_target_index = next(
+        (index for index, row in enumerate(rows) if row["date"] == source_target),
+        None,
+    )
+    if (
+        source_target_index is None
+        or rows[:source_target_index + 1] != source_rows
+        or source_target > current_target
+    ):
+        raise ForwardFormulaTrackingError(
+            "The pinned source archive is not an exact chronological prefix of the latest canonical archive."
+        )
     if now is not None and (now.tzinfo is None or now.utcoffset() is None):
         raise ForwardFormulaTrackingError("Injected tracking timestamp must be timezone-aware.")
     timestamp = (now or datetime.now(timezone.utc)).astimezone(timezone.utc).isoformat()
     memory = research_memory.load_memory(memory_path)
     tracking = copy.deepcopy(validate_tracking_document(memory["forward_formula_tracking"]))
-    validate_tracking_sources(tracking, memory["entries"])
+    # load_memory() already validated source provenance. Revalidate after
+    # registrations below, avoiding a redundant full scan on every cycle.
     validate_tracking_archive_bindings(tracking, rows)
     changed = False
     if tracking["activated_at_utc"] is None:
@@ -435,12 +699,87 @@ def process_tracking(
         tracking["activation_target_date"] = current_target
         changed = True
 
+    pending_formulas: list[dict[str, Any]] = []
+    # Promising target-independent candidates and the current pinned-target
+    # forward proposal can have different discovery dates when the FIFO queue
+    # is backlogged. Collect both before appending so the append-only tracker
+    # never receives a newer symbolic source ahead of an older current-cycle
+    # source.
+    known_formula_ids = {item["formula_id"] for item in tracking["entries"]}
+    for candidate in memory["target_independent_research"]["promising_candidates"]:
+        # The memory validator has already bound this frozen candidate's
+        # specification hash to its deterministic catalogue index. Do not
+        # rerun synthetic contracts for candidates already registered.
+        if candidate["specification_sha256"] in known_formula_ids:
+            continue
+        pending_formulas.append(
+            _new_formula_entry_from_target_independent(
+                candidate,
+                registered_at_utc=timestamp,
+                registered_target_date=current_target,
+            )
+        )
+
+    # Register only forward entries created by this exact run, binding them
+    # to the exact pinned source archive while prospective scoring uses the
+    # latest canonical archive.
+    cycle_id = hashlib.sha256(
+        (run_id + "|" + run_attempt + "|" + source_target + "|" + source_archive["archive_sha256"] + "|forward").encode("utf-8")
+    ).hexdigest()
+    for memory_entry in memory["entries"]:
+        if memory_entry["cycle_id"] != cycle_id:
+            continue
+        if (
+            memory_entry["direction"] != "forward"
+            or memory_entry["target_date"] != source_target
+            or memory_entry["archive_sha256"] != source_archive["archive_sha256"]
+            or memory_entry["execution_spec_status"] != "VALIDATED_SPECS"
+            or memory_entry["proposal_status"] != "VALID_PROPOSALS"
+            or not isinstance(memory_entry["execution_spec"], dict)
+        ):
+            continue
+        pending_formulas.append(
+            _new_formula_entry(
+                memory_entry,
+                registered_at_utc=timestamp,
+                registered_target_date=current_target,
+            )
+        )
+
+    registrations, skipped_out_of_order_candidate_count, newly_registered_ids = (
+        _register_pending_formulas_in_discovery_order(tracking, pending_formulas)
+    )
+    changed = changed or registrations > 0
+
+    validate_tracking_document(tracking)
+    validate_tracking_sources(
+        tracking,
+        memory["entries"],
+        memory["target_independent_research"],
+    )
+    validate_tracking_archive_bindings(tracking, rows)
+
     evaluated_count = 0
     new_evaluations_by_formula: dict[str, int] = {}
     for formula in tracking["entries"]:
-        last_evaluated = (
-            formula["evaluations"][-1]["target_date"]
-            if formula["evaluations"] else formula["discovery_target_date"]
+        # Historical rows already present when a formula is registered are
+        # never a prospective test, even when they are later than its original
+        # discovery target. The UTC registration date is a conservative
+        # activation boundary; same-day draws are deliberately excluded.
+        try:
+            registration_date = date.fromisoformat(formula["registered_at_utc"][:10])
+        except (TypeError, ValueError):
+            raise ForwardFormulaTrackingError(
+                "Tracked formula registration date is not canonical."
+            ) from None
+        registration_watermark = max(
+            formula.get("registered_target_date", registration_date.isoformat()),
+            registration_date.isoformat(),
+        )
+        last_evaluated = max(
+            formula["evaluations"][-1]["target_date"] if formula["evaluations"]
+            else formula["discovery_target_date"],
+            registration_watermark,
         )
         for index, target in enumerate(rows):
             if target["date"] <= last_evaluated:
@@ -451,7 +790,10 @@ def process_tracking(
             if len(prior_history) < MIN_REFERENCE_DRAWS:
                 raise ForwardFormulaTrackingError("A post-discovery target lacks two earlier draws.")
             ranking = _rank_frozen_forward_candidate(
-                {"execution_spec": formula["execution_spec"]},
+                {
+                    "execution_spec": formula["execution_spec"],
+                    "source": formula["source"],
+                },
                 prior_history,
                 target["date"],
             )
@@ -471,7 +813,7 @@ def process_tracking(
                 "reference_prefix_sha256": _prefix_hash(prior_history),
                 "available_prior_draw_count": len(prior_history),
                 "reference_draw_count": _effective_reference_count(
-                    formula["execution_spec"], prior_history
+                    formula["execution_spec"], prior_history, formula["source"]
                 ),
                 "hit_count": hit_count,
                 "uniform_random_expected_hits_out_of_6": 0.6,
@@ -491,38 +833,9 @@ def process_tracking(
             changed = True
         formula["content_sha256"] = _formula_hash(formula)
 
-    # Register only a forward entry created by this exact run. Existing memory
-    # is not backfilled: old formulas start tracking only when explicitly
-    # rediscovered as a new current-cycle entry, and then only on later draws.
-    cycle_id = hashlib.sha256(
-        (run_id + "|" + run_attempt + "|" + current_target + "|" + archive["archive_sha256"] + "|forward").encode("utf-8")
-    ).hexdigest()
-    known_ids = {item["formula_id"] for item in tracking["entries"]}
-    registrations = 0
-    newly_registered_ids: set[str] = set()
-    for memory_entry in memory["entries"]:
-        if memory_entry["cycle_id"] != cycle_id:
-            continue
-        if (
-            memory_entry["direction"] != "forward"
-            or memory_entry["target_date"] != current_target
-            or memory_entry["archive_sha256"] != archive["archive_sha256"]
-            or memory_entry["execution_spec_status"] != "VALIDATED_SPECS"
-            or memory_entry["proposal_status"] != "VALID_PROPOSALS"
-            or not isinstance(memory_entry["execution_spec"], dict)
-        ):
-            continue
-        candidate = _new_formula_entry(memory_entry, registered_at_utc=timestamp)
-        if candidate["formula_id"] in known_ids:
-            continue
-        tracking["entries"].append(candidate)
-        known_ids.add(candidate["formula_id"])
-        registrations += 1
-        newly_registered_ids.add(candidate["formula_id"])
-        changed = True
-
     validate_tracking_document(tracking)
-    validate_tracking_sources(tracking, memory["entries"])
+    validate_tracking_sources(tracking, memory["entries"], memory["target_independent_research"])
+    validate_tracking_archive_bindings(tracking, rows)
     if changed:
         research_memory.update_forward_formula_tracking(tracking, path=memory_path)
     result = {
@@ -533,6 +846,7 @@ def process_tracking(
         "active_target_date": current_target,
         "activation_target_date": tracking["activation_target_date"],
         "registered_formula_count": registrations,
+        "skipped_out_of_order_candidate_count": skipped_out_of_order_candidate_count,
         "tracked_formula_count": len(tracking["entries"]),
         "new_forward_draw_evaluations": evaluated_count,
         "reverse_formulas_tracked": 0,
@@ -560,6 +874,12 @@ def main(argv: list[str] | None = None) -> int:
     sub = parser.add_subparsers(dest="command", required=True)
     process = sub.add_parser("process", help="Score tracked forward formulas and register this run's forward proposal.")
     process.add_argument("--archive", type=Path, default=Path("super_loto_archive.json"))
+    process.add_argument(
+        "--source-archive",
+        type=Path,
+        default=None,
+        help="Pinned archive snapshot that produced this run's target-bound GENERAL source records.",
+    )
     process.add_argument("--memory", type=Path, default=Path("general_research_memory.json"))
     process.add_argument("--run-id", required=True)
     process.add_argument("--run-attempt", default="1")
@@ -572,6 +892,7 @@ def main(argv: list[str] | None = None) -> int:
             args.memory,
             run_id=args.run_id,
             run_attempt=args.run_attempt,
+            source_archive_path=args.source_archive,
         )
         if args.report:
             _write_report(args.report, result)

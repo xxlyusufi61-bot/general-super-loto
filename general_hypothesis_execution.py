@@ -11,6 +11,7 @@ import json
 import math
 import statistics
 from datetime import date, timedelta
+from decimal import Decimal, localcontext
 from typing import Any
 
 VERSION = "0.2.1"
@@ -20,8 +21,6 @@ MAX_AST_DEPTH = 8
 MAX_ABS_LITERAL = 100_000
 MAX_ABS_SCORE = 1_000_000_000
 MAX_HISTORY_DRAWS = 64
-MAX_INPUT_HISTORY_DRAWS = 10_000
-MAX_VALIDATION_DRAWS = 30
 DEFAULT_MIN_TRAIN_DRAWS = 40
 RESEARCH_SCOPE_START = date(2020, 8, 2)
 
@@ -55,6 +54,7 @@ def _validate_node(
     state: dict[str, int],
     inside_aggregate: bool = False,
     inside_triple_aggregate: bool = False,
+    allow_arbitrary_precision: bool = False,
 ) -> str:
     if depth > MAX_AST_DEPTH:
         _fail("expression depth exceeds the configured limit.")
@@ -68,6 +68,17 @@ def _validate_node(
         if set(node) != {"op", "value"}:
             _fail("const node keys are invalid.")
         value = node["value"]
+        if isinstance(value, str):
+            if not allow_arbitrary_precision:
+                _fail("string-encoded arbitrary-precision constants are disabled for this execution path.")
+            if (
+                not value
+                or not value.isascii()
+                or not value.isdigit()
+                or (len(value) > 1 and value.startswith("0"))
+            ):
+                _fail("arbitrary-precision integer constants must use canonical non-negative decimal text.")
+            return "number"
         if isinstance(value, bool) or not isinstance(value, (int, float)):
             _fail("numeric constants must be finite and within the safe bound.")
         if isinstance(value, int):
@@ -100,6 +111,7 @@ def _validate_node(
         child_type = _validate_node(
             node.get("expression"), depth=depth + 1, state=state,
             inside_aggregate=True, inside_triple_aggregate=triple,
+            allow_arbitrary_precision=allow_arbitrary_precision,
         )
         if aggregate == "count" and child_type != "boolean":
             _fail("count aggregate requires a boolean expression.")
@@ -113,6 +125,7 @@ def _validate_node(
             node.get("arg"), depth=depth + 1, state=state,
             inside_aggregate=inside_aggregate,
             inside_triple_aggregate=inside_triple_aggregate,
+            allow_arbitrary_precision=allow_arbitrary_precision,
         )
         expected = "number" if op == "abs" else "boolean"
         if child_type != expected:
@@ -125,11 +138,13 @@ def _validate_node(
             node.get("left"), depth=depth + 1, state=state,
             inside_aggregate=inside_aggregate,
             inside_triple_aggregate=inside_triple_aggregate,
+            allow_arbitrary_precision=allow_arbitrary_precision,
         )
         right_type = _validate_node(
             node.get("right"), depth=depth + 1, state=state,
             inside_aggregate=inside_aggregate,
             inside_triple_aggregate=inside_triple_aggregate,
+            allow_arbitrary_precision=allow_arbitrary_precision,
         )
         if op in NUMERIC_BINARY_OPS | COMPARISON_OPS:
             if left_type != "number" or right_type != "number":
@@ -142,8 +157,12 @@ def _validate_node(
     return "invalid"
 
 
-def validate_execution_spec(value: Any) -> dict[str, Any]:
-    """Validate and return a detached copy of one declarative score program."""
+def validate_execution_spec(
+    value: Any,
+    *,
+    allow_arbitrary_precision: bool = False,
+) -> dict[str, Any]:
+    """Validate one declarative score program; large integer text is opt-in only."""
     if not isinstance(value, dict) or set(value) != {"schema_version", "score_expression"}:
         _fail("execution specification keys are invalid.")
     if type(value.get("schema_version")) is not int or value["schema_version"] != 1:
@@ -153,6 +172,7 @@ def validate_execution_spec(value: Any) -> dict[str, Any]:
         value.get("score_expression"),
         depth=1,
         state=state,
+        allow_arbitrary_precision=allow_arbitrary_precision,
     )
     if result_type != "number":
         _fail("the final score expression must be numeric.")
@@ -213,10 +233,25 @@ def _validate_rows(
     return checked
 
 
-def _checked_number(value: Any) -> float | int:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+def _checked_number(
+    value: Any,
+    *,
+    allow_large_decimal_intermediate: bool = False,
+) -> float | int | Decimal:
+    if isinstance(value, bool) or not isinstance(value, (int, float, Decimal)):
         _fail("an expression produced a non-numeric result.")
-    if not math.isfinite(value) or abs(value) > MAX_ABS_SCORE:
+    finite = value.is_finite() if isinstance(value, Decimal) else math.isfinite(value)
+    out_of_range = abs(value) > MAX_ABS_SCORE
+    if (
+        not finite
+        or (
+            out_of_range
+            and not (
+                allow_large_decimal_intermediate
+                and isinstance(value, Decimal)
+            )
+        )
+    ):
         _fail("an expression produced a non-finite or out-of-range score.")
     return value
 
@@ -227,12 +262,14 @@ def _evaluate_node(
     history: list[dict[str, Any]],
     *,
     direction: str = "forward",
-) -> bool | float | int:
+    decimal_mode: bool = False,
+) -> bool | float | int | Decimal:
     if direction not in {"forward", "reverse"}:
         _fail("ranking direction must be forward or reverse.")
     op = node["op"]
     if op == "const":
-        return node["value"]
+        value = node["value"]
+        return Decimal(str(value)) if decimal_mode else Decimal(value) if isinstance(value, str) else value
     if op == "var":
         return context[node["name"]]
     if op == "aggregate_history_numbers":
@@ -257,14 +294,25 @@ def _evaluate_node(
                     "value": number,
                     "draw_age": age,
                 }
-                result = _evaluate_node(expression, local, [], direction=direction)
+                result = _evaluate_node(expression, local, [], direction=direction, decimal_mode=decimal_mode)
                 if aggregate == "count":
                     if not isinstance(result, bool):
                         _fail("count aggregate expression did not return a boolean.")
                     total += int(result)
                 else:
-                    contributions.append(_checked_number(result))
-        return total if aggregate == "count" else _checked_number(math.fsum(contributions))
+                    contributions.append(
+                        _checked_number(
+                            result,
+                            allow_large_decimal_intermediate=decimal_mode,
+                        )
+                    )
+        if aggregate == "count":
+            return total
+        total_value = sum(contributions, Decimal(0)) if decimal_mode else math.fsum(contributions)
+        return _checked_number(
+            total_value,
+            allow_large_decimal_intermediate=decimal_mode,
+        )
 
     if op == "aggregate_history_triples":
         aggregate = node["aggregate"]
@@ -291,30 +339,48 @@ def _evaluate_node(
                 "b_contains_candidate": context["candidate"] in b["numbers"],
                 "c_contains_candidate": context["candidate"] in c["numbers"],
             }
-            result = _evaluate_node(expression, local, [], direction=direction)
+            result = _evaluate_node(expression, local, [], direction=direction, decimal_mode=decimal_mode)
             if aggregate == "count":
                 if not isinstance(result, bool):
                     _fail("consecutive-triple count expression did not return a boolean.")
                 total += int(result)
             else:
-                contributions.append(_checked_number(result))
-        return total if aggregate == "count" else _checked_number(math.fsum(contributions))
+                contributions.append(_checked_number(
+                    result,
+                    allow_large_decimal_intermediate=decimal_mode,
+                ))
+        if aggregate == "count":
+            return total
+        total_value = sum(contributions, Decimal(0)) if decimal_mode else math.fsum(contributions)
+        return _checked_number(
+            total_value,
+            allow_large_decimal_intermediate=decimal_mode,
+        )
 
     if op == "abs":
-        return _checked_number(abs(_evaluate_node(node["arg"], context, history, direction=direction)))
+        return _checked_number(
+            abs(_evaluate_node(
+                node["arg"],
+                context,
+                history,
+                direction=direction,
+                decimal_mode=decimal_mode,
+            )),
+            allow_large_decimal_intermediate=decimal_mode,
+        )
     if op == "not":
-        value = _evaluate_node(node["arg"], context, history, direction=direction)
+        value = _evaluate_node(node["arg"], context, history, direction=direction, decimal_mode=decimal_mode)
         if not isinstance(value, bool):
             _fail("not received a non-boolean value.")
         return not value
 
-    left = _evaluate_node(node["left"], context, history, direction=direction)
+    left = _evaluate_node(node["left"], context, history, direction=direction, decimal_mode=decimal_mode)
     if op == "and":
         if not isinstance(left, bool):
             _fail("and received a non-boolean left operand.")
         if not left:
             return False
-        right = _evaluate_node(node["right"], context, history, direction=direction)
+        right = _evaluate_node(node["right"], context, history, direction=direction, decimal_mode=decimal_mode)
         if not isinstance(right, bool):
             _fail("and received a non-boolean right operand.")
         return right
@@ -323,12 +389,12 @@ def _evaluate_node(
             _fail("or received a non-boolean left operand.")
         if left:
             return True
-        right = _evaluate_node(node["right"], context, history, direction=direction)
+        right = _evaluate_node(node["right"], context, history, direction=direction, decimal_mode=decimal_mode)
         if not isinstance(right, bool):
             _fail("or received a non-boolean right operand.")
         return right
 
-    right = _evaluate_node(node["right"], context, history, direction=direction)
+    right = _evaluate_node(node["right"], context, history, direction=direction, decimal_mode=decimal_mode)
     if op == "add":
         result = left + right
     elif op == "sub":
@@ -340,7 +406,17 @@ def _evaluate_node(
             _fail("division by zero.")
         result = left / right
     elif op == "mod":
-        if right <= 0 or not float(right).is_integer():
+        if (
+            right <= 0
+            or (
+                isinstance(right, Decimal)
+                and right != right.to_integral_value()
+            )
+            or (
+                isinstance(right, float)
+                and not right.is_integer()
+            )
+        ):
             _fail("modulo divisor must be a positive integer.")
         result = left % right
     elif op == "min":
@@ -361,7 +437,20 @@ def _evaluate_node(
         return left >= right
     else:
         _fail("operator reached an impossible execution path.")
-    return _checked_number(result)
+    return _checked_number(
+        result,
+        allow_large_decimal_intermediate=decimal_mode,
+    )
+
+
+def _decimal_literal_precision(node: Any) -> int:
+    if isinstance(node, dict):
+        if node.get("op") == "const" and isinstance(node.get("value"), str):
+            return len(node["value"])
+        return max((_decimal_literal_precision(value) for value in node.values()), default=0)
+    if isinstance(node, list):
+        return max((_decimal_literal_precision(value) for value in node), default=0)
+    return 0
 
 
 def _rank_checked_history(
@@ -371,17 +460,31 @@ def _rank_checked_history(
     spec: dict[str, Any],
     direction: str = "forward",
 ) -> list[dict[str, Any]]:
-    ranking = []
-    for candidate in range(1, number_pool_size + 1):
-        score = _evaluate_node(
-            spec["score_expression"],
-            {"candidate": candidate},
-            checked_history,
-            direction=direction,
-        )
-        ranking.append({"number": candidate, "score": _checked_number(score)})
-    ranking.sort(key=lambda item: (-item["score"], item["number"]))
-    return ranking
+    precision = _decimal_literal_precision(spec["score_expression"])
+    decimal_mode = precision > 0
+
+    def calculate() -> list[dict[str, Any]]:
+        ranking = []
+        for candidate in range(1, number_pool_size + 1):
+            score = _evaluate_node(
+                spec["score_expression"],
+                {"candidate": candidate},
+                checked_history,
+                direction=direction,
+                decimal_mode=decimal_mode,
+            )
+            # Large Decimal intermediates are permitted only in the explicitly
+            # opted-in symbolic lane. Final scores retain the original bound.
+            final_score = _checked_number(score)
+            ranking.append({"number": candidate, "score": final_score})
+        ranking.sort(key=lambda item: (-item["score"], item["number"]))
+        return ranking
+
+    if not decimal_mode:
+        return calculate()
+    with localcontext() as context:
+        context.prec = max(50, precision + 50)
+        return calculate()
 
 
 def rank_candidates(
@@ -390,22 +493,34 @@ def rank_candidates(
     cutoff_date: str,
     number_pool_size: int,
     execution_spec: dict[str, Any],
+    allow_arbitrary_precision: bool = False,
+    history_context_limit: int | None = MAX_HISTORY_DRAWS,
 ) -> list[dict[str, Any]]:
-    """Rank a regime's candidate numbers using only rows strictly before cutoff."""
+    """Rank a regime's candidate numbers using a frozen or complete prior prefix."""
     if type(number_pool_size) is not int or number_pool_size not in ALLOWED_POOL_SIZES:
         _fail("only the 6-of-60 number pool is supported.")
     cutoff = _canonical_date(cutoff_date, "cutoff_date")
     if cutoff < RESEARCH_SCOPE_START:
         _fail("scoring cutoff is before the active research scope.")
+    if history_context_limit is not None and (
+        type(history_context_limit) is not int
+        or history_context_limit < 2
+    ):
+        _fail("history context limit is outside the supported range.")
     checked_history = _validate_rows(
         history,
         pool_size=number_pool_size,
         field="history",
-        maximum=MAX_HISTORY_DRAWS,
+        maximum=history_context_limit if history_context_limit is not None else (
+            max(1, len(history)) if isinstance(history, list) else 1
+        ),
     )
     if date.fromisoformat(checked_history[-1]["date"]) >= cutoff:
         _fail("history contains a draw on or after the scoring cutoff.")
-    spec = validate_execution_spec(execution_spec)
+    spec = validate_execution_spec(
+        execution_spec,
+        allow_arbitrary_precision=allow_arbitrary_precision,
+    )
     return _rank_checked_history(
         checked_history,
         number_pool_size=number_pool_size,
@@ -420,6 +535,7 @@ def rank_candidates_retrospective(
     number_pool_size: int,
     execution_spec: dict[str, Any],
     min_train_draws: int = DEFAULT_MIN_TRAIN_DRAWS,
+    allow_arbitrary_precision: bool = False,
 ) -> list[dict[str, Any]]:
     """Rank candidates for an older target using only strictly later historical rows.
 
@@ -443,7 +559,10 @@ def rank_candidates_retrospective(
         _fail("later historical reference is too short for reverse-time scoring.")
     if any(date.fromisoformat(row["date"]) <= cutoff for row in checked_history):
         _fail("later_history contains the target or an earlier draw.")
-    spec = validate_execution_spec(execution_spec)
+    spec = validate_execution_spec(
+        execution_spec,
+        allow_arbitrary_precision=allow_arbitrary_precision,
+    )
     return _rank_checked_history(
         checked_history,
         number_pool_size=number_pool_size,
@@ -460,6 +579,8 @@ def evaluate_holdout(
     number_pool_size: int,
     execution_spec: dict[str, Any],
     min_train_draws: int = DEFAULT_MIN_TRAIN_DRAWS,
+    allow_arbitrary_precision: bool = False,
+    history_context_limit: int | None = MAX_HISTORY_DRAWS,
 ) -> dict[str, Any]:
     """Evaluate a fixed specification on a separate chronological holdout.
 
@@ -478,13 +599,13 @@ def evaluate_holdout(
         discovery_history,
         pool_size=number_pool_size,
         field="discovery_history",
-        maximum=MAX_INPUT_HISTORY_DRAWS,
+        maximum=max(1, len(discovery_history)) if isinstance(discovery_history, list) else 1,
     )
     validation = _validate_rows(
         validation_draws,
         pool_size=number_pool_size,
         field="validation_draws",
-        maximum=MAX_VALIDATION_DRAWS,
+        maximum=max(1, len(validation_draws)) if isinstance(validation_draws, list) else 1,
     )
     if date.fromisoformat(discovery[-1]["date"]) >= date.fromisoformat(validation[0]["date"]):
         _fail("discovery history must end before the validation window begins.")
@@ -493,10 +614,23 @@ def evaluate_holdout(
     if len(discovery) < min_train_draws:
         _fail("discovery history is too short for the required initial training window.")
 
-    spec = validate_execution_spec(execution_spec)
+    spec = validate_execution_spec(
+        execution_spec,
+        allow_arbitrary_precision=allow_arbitrary_precision,
+    )
+    if history_context_limit is not None and (
+        type(history_context_limit) is not int
+        or history_context_limit < min_train_draws
+    ):
+        _fail("history context limit is outside the supported range.")
     scores: list[int] = []
     for index, target in enumerate(validation):
-        training = (discovery + validation[:index])[-MAX_HISTORY_DRAWS:]
+        full_training = discovery + validation[:index]
+        training = (
+            full_training
+            if history_context_limit is None
+            else full_training[-history_context_limit:]
+        )
         if len(training) < min_train_draws:
             _fail("a validation fold does not have enough earlier training draws.")
         ranked = rank_candidates(
@@ -504,6 +638,8 @@ def evaluate_holdout(
             cutoff_date=target["date"],
             number_pool_size=number_pool_size,
             execution_spec=spec,
+            allow_arbitrary_precision=allow_arbitrary_precision,
+            history_context_limit=history_context_limit,
         )
         selected = {item["number"] for item in ranked[:6]}
         scores.append(len(selected.intersection(target["numbers"])))
@@ -525,7 +661,7 @@ def evaluate_holdout(
         "validation_start_date": validation[0]["date"],
         "validation_end_date": validation[-1]["date"],
         "minimum_training_draws": min_train_draws,
-        "maximum_history_window_draws": MAX_HISTORY_DRAWS,
+        "maximum_history_window_draws": history_context_limit,
         "mean_hits_out_of_6": round(mean_hits, 6),
         "standard_error_of_mean_hits": (
             round(standard_error, 6) if standard_error is not None else None
@@ -560,6 +696,8 @@ def evaluate_time_ordered_cv(
     execution_spec: dict[str, Any],
     folds: int = 5,
     min_train_draws: int = DEFAULT_MIN_TRAIN_DRAWS,
+    allow_arbitrary_precision: bool = False,
+    history_context_limit: int | None = MAX_HISTORY_DRAWS,
 ) -> dict[str, Any]:
     """Evaluate one fixed specification over contiguous chronological folds."""
     if type(folds) is not int or folds < 2:
@@ -568,7 +706,7 @@ def evaluate_time_ordered_cv(
         validation_draws,
         pool_size=number_pool_size,
         field="validation_draws",
-        maximum=MAX_VALIDATION_DRAWS,
+        maximum=max(1, len(validation_draws)) if isinstance(validation_draws, list) else 1,
     )
     if folds > len(validation):
         _fail("cross-validation fold count exceeds the validation draw count.")
@@ -589,6 +727,8 @@ def evaluate_time_ordered_cv(
             number_pool_size=number_pool_size,
             execution_spec=execution_spec,
             min_train_draws=min_train_draws,
+            allow_arbitrary_precision=allow_arbitrary_precision,
+            history_context_limit=history_context_limit,
         )
         fold_reports.append({
             "fold": fold_index + 1,
@@ -632,16 +772,16 @@ def evaluate_reverse_retrospective_stress(
     cutoff_date: str,
     number_pool_size: int,
     execution_spec: dict[str, Any],
-    test_draw_count: int = MAX_VALIDATION_DRAWS,
+    test_draw_count: int | None = None,
     min_train_draws: int = DEFAULT_MIN_TRAIN_DRAWS,
     skip_recent_test_draws: int = 0,
 ) -> dict[str, Any]:
     """Run one reverse-time batch; skip_recent_test_draws enables contiguous batching."""
     if type(number_pool_size) is not int or number_pool_size not in ALLOWED_POOL_SIZES:
         _fail("only the 6-of-60 number pool is supported.")
-    if type(test_draw_count) is not int or not 1 <= test_draw_count <= MAX_VALIDATION_DRAWS:
-        _fail("reverse stress test draw count is outside the configured limit.")
-    if type(skip_recent_test_draws) is not int or not 0 <= skip_recent_test_draws <= MAX_INPUT_HISTORY_DRAWS:
+    if test_draw_count is not None and (type(test_draw_count) is not int or test_draw_count < 1):
+        _fail("reverse stress test draw count must be positive when supplied.")
+    if type(skip_recent_test_draws) is not int or skip_recent_test_draws < 0:
         _fail("reverse stress test offset is outside the configured range.")
     if type(min_train_draws) is not int or not 2 <= min_train_draws <= MAX_HISTORY_DRAWS:
         _fail("minimum training draws are outside the supported range.")
@@ -652,10 +792,14 @@ def evaluate_reverse_retrospective_stress(
         pre_target_history,
         pool_size=number_pool_size,
         field="pre_target_history",
-        maximum=MAX_INPUT_HISTORY_DRAWS,
+        maximum=max(1, len(pre_target_history)) if isinstance(pre_target_history, list) else 1,
     )
     if date.fromisoformat(checked[-1]["date"]) >= cutoff:
         _fail("pre-target history contains the isolated target or a later date.")
+    if test_draw_count is None:
+        test_draw_count = len(checked) - min_train_draws - skip_recent_test_draws
+    if test_draw_count < 1:
+        _fail("reverse stress test has no eligible historical targets.")
     if len(checked) < min_train_draws + test_draw_count + skip_recent_test_draws:
         _fail("not enough later historical rows for the requested reverse stress test batch.")
     spec = validate_execution_spec(execution_spec)
@@ -738,9 +882,16 @@ def evaluate_reverse_retrospective_stress(
     }
 
 
-def run_synthetic_contract_tests(execution_spec: dict[str, Any]) -> dict[str, Any]:
+def run_synthetic_contract_tests(
+    execution_spec: dict[str, Any],
+    *,
+    allow_arbitrary_precision: bool = False,
+) -> dict[str, Any]:
     """Execute a spec twice on deterministic synthetic 6-of-60 fixtures."""
-    spec = validate_execution_spec(execution_spec)
+    spec = validate_execution_spec(
+        execution_spec,
+        allow_arbitrary_precision=allow_arbitrary_precision,
+    )
     cases = ((60, RESEARCH_SCOPE_START),)
     checked_cases = 0
     total_ranked_values = 0
@@ -763,12 +914,14 @@ def run_synthetic_contract_tests(execution_spec: dict[str, Any]) -> dict[str, An
             cutoff_date=cutoff,
             number_pool_size=pool_size,
             execution_spec=spec,
+            allow_arbitrary_precision=allow_arbitrary_precision,
         )
         second = rank_candidates(
             rows,
             cutoff_date=cutoff,
             number_pool_size=pool_size,
             execution_spec=spec,
+            allow_arbitrary_precision=allow_arbitrary_precision,
         )
         if first != second:
             _fail("synthetic execution was not deterministic.")

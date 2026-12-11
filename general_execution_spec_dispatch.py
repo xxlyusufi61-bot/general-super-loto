@@ -23,27 +23,60 @@ def execution_spec_version(value: Any) -> int:
     return version
 
 
-def validate_execution_spec(value: Any) -> dict[str, Any]:
+def validate_execution_spec(
+    value: Any,
+    *,
+    allow_arbitrary_precision: bool = False,
+) -> dict[str, Any]:
     version = execution_spec_version(value)
     if version == 1:
-        return v1.validate_execution_spec(value)
+        return v1.validate_execution_spec(
+            value,
+            allow_arbitrary_precision=allow_arbitrary_precision,
+        )
+    if allow_arbitrary_precision:
+        raise ValueError("Arbitrary-precision literals are supported only by explicitly opted-in DSL v1 paths.")
     return v2.validate_execution_spec(value)
 
 
-def run_synthetic_contract_tests(value: Any) -> dict[str, Any]:
-    spec = validate_execution_spec(value)
+def run_synthetic_contract_tests(
+    value: Any,
+    *,
+    allow_arbitrary_precision: bool = False,
+) -> dict[str, Any]:
+    spec = validate_execution_spec(
+        value,
+        allow_arbitrary_precision=allow_arbitrary_precision,
+    )
     if spec["schema_version"] == 1:
-        return v1.run_synthetic_contract_tests(spec)
+        return v1.run_synthetic_contract_tests(
+            spec,
+            allow_arbitrary_precision=allow_arbitrary_precision,
+        )
     return v2.run_synthetic_contract_tests(spec)
 
 
-def execution_spec_direction(value: Any) -> str | None:
-    spec = validate_execution_spec(value)
+def execution_spec_direction(
+    value: Any,
+    *,
+    allow_arbitrary_precision: bool = False,
+) -> str | None:
+    spec = validate_execution_spec(
+        value,
+        allow_arbitrary_precision=allow_arbitrary_precision,
+    )
     if spec["schema_version"] == 1:
         return None
     return spec["direction"]
 
 
-def execution_spec_engine_version(value: Any) -> str:
-    spec = validate_execution_spec(value)
+def execution_spec_engine_version(
+    value: Any,
+    *,
+    allow_arbitrary_precision: bool = False,
+) -> str:
+    spec = validate_execution_spec(
+        value,
+        allow_arbitrary_precision=allow_arbitrary_precision,
+    )
     return v1.VERSION if spec["schema_version"] == 1 else v2.VERSION

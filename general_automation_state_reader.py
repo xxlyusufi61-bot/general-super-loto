@@ -24,8 +24,6 @@ import general_automation_state as contract
 
 API_ROOT = "https://api.github.com"
 USER_AGENT = "GENERAL-Automation-State-ReadOnly/1.0"
-MAX_API_RESPONSE_BYTES = 16 * 1024 * 1024
-MAX_OBJECT_BYTES = 8 * 1024 * 1024
 REPOSITORY_PATTERN = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
 
 
@@ -52,7 +50,7 @@ class GitHubStateStoreReader:
         self.timeout = float(timeout)
 
     def _get_json(self, route: str) -> Any:
-        """Perform one bounded HTTPS GET; no write-capable transport is exposed."""
+        """Perform one HTTPS GET with no application-level response-size ceiling; no write-capable transport is exposed."""
         if not isinstance(route, str) or route.startswith("/") or "://" in route:
             raise StateStoreReadError("invalid GitHub API route")
         request = urllib.request.Request(
@@ -69,15 +67,13 @@ class GitHubStateStoreReader:
             with urllib.request.urlopen(request, timeout=self.timeout) as response:
                 if getattr(response, "status", 200) != 200:
                     raise StateStoreReadError("GitHub API returned a non-success status")
-                raw = response.read(MAX_API_RESPONSE_BYTES + 1)
+                raw = response.read()
         except urllib.error.HTTPError as exc:
             raise StateStoreReadError(
                 "GitHub API read failed with HTTP " + str(exc.code)
             ) from None
         except (urllib.error.URLError, TimeoutError, OSError):
             raise StateStoreReadError("GitHub API read failed; no state was accepted") from None
-        if len(raw) > MAX_API_RESPONSE_BYTES:
-            raise StateStoreReadError("GitHub API response exceeded the safety size limit")
         try:
             value = json.loads(raw.decode("utf-8"))
         except (UnicodeError, json.JSONDecodeError):
@@ -122,8 +118,8 @@ class GitHubStateStoreReader:
         if value.get("sha") != blob_sha or value.get("encoding") != "base64":
             raise StateStoreReadError("Git blob identity or encoding mismatch")
         size = value.get("size")
-        if type(size) is not int or size < 0 or size > MAX_OBJECT_BYTES:
-            raise StateStoreReadError("Git blob size is invalid or exceeds the safety limit")
+        if type(size) is not int or size < 0:
+            raise StateStoreReadError("Git blob size is invalid")
         encoded = value.get("content")
         if not isinstance(encoded, str):
             raise StateStoreReadError("Git blob content is missing")
@@ -151,8 +147,8 @@ class GitHubStateStoreReader:
         if tree.get("sha") != tree_sha or tree.get("truncated") is not False:
             raise StateStoreReadError("state branch tree identity is invalid or truncated")
         raw_entries = tree.get("tree")
-        if not isinstance(raw_entries, list) or len(raw_entries) > 10000:
-            raise StateStoreReadError("state branch tree is missing or exceeds its entry limit")
+        if not isinstance(raw_entries, list):
+            raise StateStoreReadError("state branch tree is missing")
 
         allowed_paths = {
             "README.md",
@@ -234,8 +230,8 @@ class GitHubStateStoreReader:
         if tree.get("sha") != main_tree_sha or tree.get("truncated") is not False:
             raise StateStoreReadError("main branch tree identity is invalid or truncated")
         raw_entries = tree.get("tree")
-        if not isinstance(raw_entries, list) or len(raw_entries) > 10000:
-            raise StateStoreReadError("main branch tree is missing or exceeds its entry limit")
+        if not isinstance(raw_entries, list):
+            raise StateStoreReadError("main branch tree is missing")
 
         required_paths = set(contract.STATE_OBJECTS.values())
         main_files: dict[str, str] = {}

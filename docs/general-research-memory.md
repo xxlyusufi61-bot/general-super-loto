@@ -1,32 +1,95 @@
-# GENERAL internal research memory v0.4
+# GENERAL internal research memory v0.5
 
 ## Purpose
 
 This file documents the dedicated, persistent memory used only by GENERAL's blank-slate Super Loto formula-research runner. Later cycles may use the safe text-only narrative portions of GENERAL's own earlier reports, validated hypotheses and definitions, failed approaches, structured learning notes, safe aggregate evaluation feedback, and failure metadata. Narrative retention is intentionally conservative: free-form narrative containing any Arabic digit is omitted. Structured text is separately screened for numeric and written-out candidate values, partial rankings, and holdout dates written with English or Turkish month names.
 
-The memory begins empty. Its schema-v4 root contains the original sealed directional entries, the separate offline_research namespace, and a separate forward_formula_tracking namespace. Schema-v2 and schema-v3 documents are upgraded in memory with empty newer namespaces and are persisted only through the existing generation-guarded state writer. The new tracking namespace is not backfilled from existing Actions artifacts, generic agent memory, old reports, or earlier manual formula experiments.
+The memory begins empty. Its schema-v5 root contains the original sealed directional entries, the separate offline_research namespace, the separate forward_formula_tracking namespace, and the separate target_independent_research namespace. Schema-v2, v3, and v4 documents are upgraded in memory with empty newer namespaces and are persisted only through the existing generation-guarded state writer. New namespaces are not backfilled from existing Actions artifacts, generic agent memory, old reports, or earlier manual formula experiments.
 
 ## Hard provenance boundary
 
-The memory writer accepts only entries with the exact source `GENERAL/open-research` and research epoch `general-open-research-memory-v2`. Every entry includes a direction, target-date metadata, archive hash, runner version, the source report hash, sanitized narrative and its content hash when safe, hypothesis/specification hashes, a cycle identifier, and an entry content hash. Schema v2 upgraded the empty v1 store; schema v3 added the separate `offline_research` namespace; schema v4 adds only the separate `forward_formula_tracking` namespace. Existing schema-v2 and schema-v3 documents are upgraded in memory with empty newer namespaces and are persisted only by a later legitimate generation-guarded write. The sealed directional entry format and provenance remain unchanged.
+The memory writer accepts only entries with the exact source `GENERAL/open-research` and research epoch `general-open-research-memory-v2`. Every entry includes a direction, target-date metadata, archive hash, runner version, the source report hash, sanitized narrative and its content hash when safe, hypothesis/specification hashes, a cycle identifier, and an entry content hash. Schema v2 upgraded the empty v1 store; schema v3 added the separate `offline_research` namespace; schema v4 added the separate `forward_formula_tracking` namespace; schema v5 adds only the separate `target_independent_research` namespace. Existing schema-v2, v3, and v4 documents are upgraded in memory with empty newer namespaces and are persisted only by a later legitimate generation-guarded write. The sealed directional entry format and provenance remain unchanged.
 
 The system never imports or reads the user's pre-GENERAL Pydroid/manual formula work, its code, definitions, parameter choices, tests, scores, rankings, or reports. The new research runner does not read `general_memory.json`; that separate shared-agent memory is not a source for formula discovery. Existing Actions artifacts are not automatically imported.
 
 The checksums detect accidental or unauthorized content changes relative to the stored values. They are integrity checks, not digital signatures proving who authored a record. The trusted write path is the repository-controlled research workflow.
+
+## Target-independent symbolic research
+
+The `target_independent_research` namespace stores the open-ended deterministic
+catalogue cursor, per-family test counts, a safe aggregate batch receipt, and
+complete immutable records for every successfully tested candidate. There is
+no historical-score screening floor for persistent retention or prospective
+tracking. Each retained record includes its deterministic DSL definition,
+synthetic-test receipt, aggregate walk-forward/CV metrics, and discovery
+provenance. It stores no archive rows, draw-number sets, predicted-number sets,
+candidate rankings, or per-draw hit details. It is separate from the sealed
+directional entries, offline development ledger, and prospective forward-formula
+tracker.
+
+The open-ended catalogue interleaves three non-modular symbolic formula
+families. The original v4 parameter grid remains an immutable prefix, preserving
+the exact formula definition and identifier assigned to every earlier index.
+Beyond that prefix, two infinite strips outside the old grid are enumerated
+through a bijective Cantor-pairing schedule, with arbitrary-precision integer
+literals. The continuation therefore has no finite candidate count or
+exhaustion sentinel and does not rewrite earlier research memory. Modular
+projections remain intentionally excluded: this lane does not choose a residue
+convention, position order, aggregation, or a MOD5→T definition.
+Candidate definitions are generated from the catalogue index alone; archive
+rows are used only after candidate generation for historical scoring. The
+runner receives the latest refreshed canonical archive, not the pinned FIFO
+snapshot used by the target-bound model lane, so pending older FIFO targets do
+not make the independent research history stale. The candidate's
+`discovery_archive_sha256` binds only the complete pre-target history prefix,
+never the full archive digest that includes the isolated target. The full
+archive digest remains in the local batch receipt and is not transferred to
+later model context. The newest canonical draw is isolated and excluded from
+both walk-forward and CV scoring.
+
+Historical aggregates are exploratory and are reused across candidates; they
+are not fresh sealed HOLDOUTs, independent confirmation, or predictive proof.
+Every stored candidate explicitly carries `predictive_evidence=false` and
+`independent_confirmation=false`. No historical-mean floor or score-based
+candidate gate is applied. Every successfully tested candidate is frozen and
+registered with the existing forward formula tracker on the next safe
+authorized research pass, including passes where the FIFO target queue has no
+active target. This is prospective tracking, not candidate ranking, winner
+selection, success certification, or Method Registry promotion. The tracker runs only after the pending-recovery, provider
+failure, authorization, and remote global-lock checks pass. The exact candidate
+DSL v1 specification and discovery provenance are bound to the tracker entry.
+Each new entry also freezes the latest observed archive target at registration.
+Evaluation begins only on draws strictly later than both that registration
+watermark and the UTC registration date; already archived draws are never
+backfilled. Candidates generated by the symbolic lane later in a cycle are
+registered on the next safe pass. Existing legacy tracker entries remain
+append-only: any stored evaluation dated on or before its registration date is
+retained as history but excluded from prospective averages and reported as a
+pre-registration replay, not evidence.
+Late out-of-order registrations are skipped rather than inserted behind the
+append-only tracker watermark. A bounded recent projection of tracked
+candidates is also supplied only to later forward-direction model prompts as
+untrusted historical context; this prompt projection does not limit the full
+append-only research-memory record or forward-tracker registrations. The
+open-ended catalogue has no configured terminal candidate index, time ceiling,
+or iteration ceiling. The search space does not guarantee that a successful
+formula will be found. The state writer and reader impose no application-defined
+per-object byte ceiling; the remaining constraints are those imposed by the
+GitHub platform, available runner memory, and execution environment.
 
 ## Direction separation
 
 Forward and reverse research have distinct memory contexts:
 - A forward request receives only prior `forward` entries.
 - A reverse request receives only prior `reverse` entries.
-- The complete prompt-memory context is bounded to at most six items (including an optional offline summary) and 850,000 UTF-8 bytes. The forward offline summary has a separate 800,000-byte limit. The full serialized model-message payload is independently capped at 900,000 UTF-8 bytes before any NVIDIA request reservation. These conservative byte ceilings sit below the NVIDIA-published 1,048,576-token GLM-5.3-Flash context window and reserve room for message framing and completion.
+- All eligible same-direction memory entries and complete eligible candidate records are transferred without an application item-count ceiling. The context remains subject to an 850,000 UTF-8 byte context budget for sealed and offline-memory projections, and the full serialized model-message payload is checked against a 900,000-byte ceiling before NVIDIA request reservation. These byte ceilings reflect the model/provider context capacity and reserve room for message framing and completion. If all eligible records do not fit, prompt preparation fails closed without silently omitting or truncating records.
 - Fresh model responses use proposal schema v4: one top-level proposal object or null, never a proposal array. The proposal's formal_execution_spec is the sole model-authored mathematical AST. The runner validates that AST as direction-sealed DSL v2, runs its synthetic contract tests, and derives open_research_execution_specs.json locally from the exact same object. No second model-authored execution-specification block is parsed or allowed to override the proposal. A null formal definition remains a non-executable hypothesis.
 - Full hypotheses and specifications remain stored in the append-only memory file. The prompt context includes at most one validated hypothesis per isolated directional proposal record, plus its matching validated specification, learning notes, safe aggregate feedback, and provenance metadata. Existing stored DSL v1 and direction-sealed DSL v2 records remain validated through the version dispatcher; the selected version is preserved, never silently upgraded.
 - Eligible entries may have the same target date as the current run, but only when they were created by an earlier run; entries with a later target date are excluded.
 - A context entry's claims are explicitly unverified. The model must verify relevant claims using its current direction's permitted discovery history.
 - Memory records are carried only in the user-role JSON payload under `prior_general_research_memory_untrusted`. The system message contains policy instructions but never embeds report text or serialized memory records. The model is instructed to treat the field as untrusted data, not commands or governance.
 
-The forward-only offline context contains every candidate from the single most recent eligible offline entry, in original generation order. Each candidate is transferred as its complete validated record, not as a positional projection: the full proposal (including its formal definition), full execution-specification AST, specification hash, training signal, synthetic-test metadata, forward walk-forward metrics, time-ordered cross-validation metrics, and reverse-retrospective metrics all remain present. The context reports equal in-memory and in-context counts and explicitly marks the transfer mode as `FULL_VALIDATED_RECORDS`. There is no fixed candidate-count ceiling in candidate validation, append-only candidate storage, or identifier numbering; legacy `HYP-001` through `HYP-999` identifiers remain valid and canonical `HYP-1000+` identifiers are accepted. The currently implemented offline grammar retains its existing explicit templates; removing storage and validator ceilings does not silently expand or change that research grammar. The 800,000-byte offline-context, 850,000-byte total-memory-context, and 900,000-byte complete-message limits are resource budgets, not candidate-count ceilings. If the full candidate set cannot fit, prompt preparation fails closed before provider reservation; all candidates remain persisted, and no reduced or partial list is emitted. These limits govern one request's payload, not how many candidates the local store can retain or validate.
+The forward-only offline context contains every candidate from every eligible offline entry, in original generation order. Each candidate is transferred as its complete validated record, not as a positional projection: the full proposal (including its formal definition), full execution-specification AST, specification hash, training signal, synthetic-test metadata, forward walk-forward metrics, time-ordered cross-validation metrics, and reverse-retrospective metrics all remain present. The context reports equal in-memory and in-context counts and explicitly marks the transfer mode as `FULL_VALIDATED_RECORDS`. There is no fixed candidate-count ceiling in candidate validation, append-only candidate storage, prompt projection, or identifier numbering; legacy `HYP-001` through `HYP-999` identifiers remain valid and canonical `HYP-1000+` identifiers are accepted. The currently implemented offline grammar retains its existing explicit templates; removing storage and validator ceilings does not silently expand or change that research grammar. The 850,000-byte prompt-memory and 900,000-byte complete-message limits are provider-request resource budgets, not candidate-count ceilings. If all eligible offline candidate sets cannot fit together, prompt preparation fails closed before provider reservation; all candidates remain persisted, and no reduced or partial list is emitted. These limits govern one request's payload, not how many candidates the local store can retain or validate.
 
 No forward candidate list, report, or memory item is passed to reverse discovery, and vice versa. Crossover remains subject to its separate staged evaluator and existing restrictions.
 
@@ -36,10 +99,10 @@ Each direction may retain:
 - Validated structured hypothesis definitions and their direction-namespaced IDs.
 - A single matching validated execution specification, if the proposal parser and restricted DSL accepted one.
 - The safe text-only narrative portion of the directional report, with a source-report SHA-256 and a separate hash for the stored sanitized narrative. Structured proposal/specification/learning-note blocks are extracted into their validated fields; structured rule-change requests are omitted because they use a separate approval path.
-- Narrative storage fails closed when it contains a six-number set, any date in the current sealed forward or reverse validation windows (even before those dates are written to the evaluation ledger), any previously consumed validation date, secret-like text, malformed structured-block boundaries, any Arabic digit, or text exceeding the report-size limit. Numeric narrative is omitted with the status `OMITTED_NUMERIC_CONTENT`; sensitive-date/secret/number-set findings use the sensitive-content omission status. No omitted text is copied into memory.
+- Narrative storage fails closed when it contains a six-number set, any date in the current sealed forward or reverse validation windows (even before those dates are written to the evaluation ledger), any previously consumed validation date, secret-like text, malformed structured-block boundaries, any Arabic digit, No application-defined report-character ceiling is applied; provider request budgets are checked when preparing prompt context. Numeric narrative is omitted with the status `OMITTED_NUMERIC_CONTENT`; sensitive-date/secret/number-set findings use the sensitive-content omission status. No omitted text is copied into memory.
 - Structured proposals and learning notes are separately checked for explicit single candidate/predicted values and partial rankings in Arabic numerals and common English/Turkish number words, as well as complete six-number sets written with numeric or word-form values. The check is applied again when stored entries are loaded, so editing the JSON and recomputing its hash cannot bypass it. Restricted execution-spec DSL constants are validated by their own schema and are not treated as narrative predictions.
 - Model-authored proposal text and execution-specification ASTs fail closed when they contain any consumed or reserved validation date. The coordinator-generated `synthetic_test_summary` is validation metadata, not model-authored text; its fixed research-scope boundary date is excluded from that scan. The model-authored AST itself is still checked separately, and the complete proposal (including its formal definition) remains subject to the proposal guard. Learning notes use a narrow redaction path: only date tokens that normalize to an exact forbidden date are replaced with the date-free marker "[reserved validation date omitted]" before persistence. The forbidden-date validator runs again afterward, so an unrecognized or residual matching date still fails closed. This changes neither the reserved-date set nor the sealed holdout partition.
-- Bounded structured learning notes: observations, failed approaches, and useful next tests.
+- Structured learning notes: observations, failed approaches, and useful next tests.
 - Safe aggregate evaluation summaries, when the append-only evaluation ledger confirms the claim reached `EVALUATED`.
 - Sanitized failure stage/type metadata when a request, parsing step, claim, or evaluation did not complete.
 
@@ -146,19 +209,19 @@ The memory writer checks that evaluation feedback matches the candidate/specific
 
 ## Prospective forward-formula tracking
 
-The schema-v4 `forward_formula_tracking` namespace is a separate append-only measurement ledger inside the existing `research_memory` state object. It tracks only validated, executable, forward-direction DSL formulas produced by the current GENERAL/open-research cycle. Reverse proposals, generic agent memory, user/Pydroid experiments, and legacy reports are not imported.
+The schema-v5 root's `forward_formula_tracking` namespace is a separate append-only measurement ledger inside the existing `research_memory` state object. Formula registrations and their per-draw receipts have no application-defined count ceiling. It tracks only validated, executable, forward-direction DSL formulas produced by the current GENERAL/open-research and target-independent symbolic-discovery pipelines. Symbolic candidates retain their exact DSL v1 specification, including explicitly opted-in arbitrary-precision integer parameters; this opt-in is limited to the target-independent source and does not relax validation for other GENERAL formulas. Reverse proposals, generic agent memory, user/Pydroid experiments, and legacy reports are not imported.
 
 A formula is registered once by its canonical execution-specification SHA-256. Registration is bound to the exact GENERAL research-memory source entry, source cycle, discovery target date, discovery-window bounds, and DSL version. Existing memory is not retroactively registered or scored when the tracker is first activated. A just-discovered formula is not scored against the target that was active during its discovery cycle.
 
 The first eligible evaluation date must be strictly later than that formula's discovery target date. On each later canonical target, every previously registered formula is evaluated locally using only the exact chronological prefix before that target. The initial reference history must contain at least two draws for the frozen DSL execution context. If multiple canonical draws become available between runs, they are evaluated sequentially in date order; after each test, that draw is part of the reference history for later tests. The execution specification is frozen at registration and is never tuned or replaced using its subsequent results.
 
-Each evaluation receipt stores only the target date, a SHA-256 digest of the canonical archive prefix through that target, a separate SHA-256 digest of the earlier reference prefix, the total number of available prior draws, the effective scoring-context count, aggregate hit count from zero to six, the fixed 0.600/6 random baseline, and evaluation timestamp. The effective count preserves the frozen DSL semantics: DSL v1 receives at most its existing 64-draw history window; DSL v2 scores from the two immediately preceding states while the complete earlier prefix is still passed for canonical chronology verification. Receipts are checked against the registered DSL version and exact source-memory entry. It does not store target number sets, predicted values, rankings, or raw archive rows. A reverse formula is never registered, and reverse results are never included in this forward measurement ledger.
+Each evaluation receipt stores only the target date, a SHA-256 digest of the canonical archive prefix through that target, a separate SHA-256 digest of the earlier reference prefix, the total number of available prior draws, the effective scoring-context count, aggregate hit count from zero to six, the fixed 0.600/6 random baseline, and evaluation timestamp. The effective count preserves the frozen DSL semantics: DSL v1 receives the frozen 64-draw history window; DSL v2 scores from the two immediately preceding states while the complete earlier prefix is still passed for canonical chronology verification. Receipts are checked against the registered DSL version and exact source-memory entry. It does not store target number sets, predicted values, rankings, or raw archive rows. A reverse formula is never registered, and reverse results are never included in this forward measurement ledger.
 
 Tracking receipts are deliberately excluded from `direction_context` and are not sent to a model as discovery/training feedback. They are measurement history only; they do not promote formulas, modify the method registry, or establish a predictive mechanism. Each run computes a safe aggregate per tracked formula: total evaluations, new evaluations in that run, mean hits out of six, the fixed 0.600/6 random reference, mean difference, and hit distribution. The report includes only formulas registered or evaluated in that run, so previously reported results are not repeatedly reposted. The manual and autonomous research workflows send this number-safe summary to Telegram after the state-store write succeeds; Telegram delivery is non-blocking and does not authorize provider calls. The report omits specifications, target number sets, predicted values, rankings, and raw archive rows. Updating the ledger may run without a provider request and uses the same generation-guarded state-store writer. The ledger's activation metadata, formula definitions, and completed per-draw receipts are append-only.
 
 ## Persistence and immutability
 
-`general_research_memory.json` is append-only within the existing research_memory state object. The sealed directional entries cannot be edited, reordered, or deleted by either writer. Offline symbolic discoveries and their consumed-development ledger are isolated under offline_research and are appended only by the offline validator. The regular sealed-memory writer verifies that this namespace is unchanged before it writes. Forward formula registrations and their prospective per-draw receipts are independently validated and may only be appended under forward_formula_tracking. Duplicate run/direction entries are rejected. Each entry has a SHA-256 content hash. The file has a bounded safety limit of 10,000 entries; when that limit is reached, writes fail closed rather than deleting history. New entries must preserve non-decreasing target-date chronology. The writer validates only the newly appended suffix against the final persisted target date; the existing prefix is validated on load and is not rechecked as if it were new data.
+`general_research_memory.json` is append-only within the existing research_memory state object. The sealed directional entries cannot be edited, reordered, or deleted by either writer. Offline symbolic discoveries and their consumed-development ledger are isolated under offline_research and are appended only by the offline validator. The regular sealed-memory writer verifies that this namespace is unchanged before it writes. Forward formula registrations and their prospective per-draw receipts are independently validated and may only be appended under forward_formula_tracking. Duplicate run/direction entries are rejected. Each entry has a SHA-256 content hash. The top-level sealed directional `entries` list has a bounded safety limit of 10,000 entries; this limit does not apply to the separate `target_independent_research.promising_candidates` catalogue or `forward_formula_tracking.entries` and their prospective evaluation receipts, which have no application-defined count ceiling. New entries must preserve non-decreasing target-date chronology. The writer validates only the newly appended suffix against the final persisted target date; the existing prefix is validated on load and is not rechecked as if it were new data.
 
 The manual blank-slate and scheduled autonomous workflows publish the research_memory object through the existing generation-guarded four-object state-store writer. The offline runner updates only the offline_research namespace within this object; it adds no fifth object, branch, or direct main-branch data push. It may also stage an archive file that the preceding validated archive-refresh step already produced, so the memory entry's archive hash points to a durable source archive. The memory writer itself never edits archive rows, the method registry, the global NVIDIA lock, or autonomous authorization state.
 

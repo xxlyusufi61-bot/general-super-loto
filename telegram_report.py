@@ -789,6 +789,227 @@ def format_offline_research_messages(report, run_url="", branch="general-automat
 
 
 
+
+def _format_symbolic_parameter(value):
+    if isinstance(value, str):
+        if (
+            not value
+            or not value.isascii()
+            or not value.isdigit()
+            or (len(value) > 1 and value.startswith("0"))
+        ):
+            raise ValueError("Target-independent arbitrary-precision parameter is not canonical.")
+        return value
+    if type(value) not in {int, float} or not math.isfinite(float(value)):
+        raise ValueError("Target-independent formula parameter is not finite.")
+    if float(value).is_integer():
+        return str(int(value))
+    return format(float(value), ".17g")
+
+
+def _target_independent_formula_description(candidate):
+    family = candidate["family"]
+    parameters = candidate["parameters"]
+    scale = _format_symbolic_parameter(parameters["scale"])
+    weight_key = "distance_weight" if family == "distance_kernel" else "age_weight"
+    weight = _format_symbolic_parameter(parameters[weight_key])
+    distance = "abs(v-c)"
+    if family == "distance_kernel":
+        return f"SUM 1/({weight}*{distance}+{scale})"
+    if family == "recency_distance_kernel":
+        return f"SUM 1/(({distance}+1)*({weight}*age+{scale}))"
+    if family == "age_additive_distance_kernel":
+        return f"SUM 1/({distance}+{weight}*age+{scale})"
+    raise ValueError("Unknown target-independent symbolic formula family.")
+
+
+def format_target_independent_research_messages(
+    report, run_url="", branch="general-automation-state",
+    title="Hedef bağımsız sembolik araştırma",
+):
+    """Format number-safe target-independent symbolic research aggregates."""
+    required_false = (
+        "candidate_generation_used_archive_values",
+        "target_values_exposed_to_candidate_generation",
+        "target_or_future_rows_used_for_candidate_generation",
+        "automatic_candidate_selection",
+        "method_registry_modified",
+        "sealed_holdout_used",
+        "predictive_evidence",
+        "independent_confirmation",
+        "future_draw_validation_performed",
+        "active_target_numbers_used_for_scoring",
+        "active_target_numbers_exposed_to_candidate_generation",
+    )
+    from general_target_independent_research import (
+        CATALOGUE_VERSION,
+        VERSION,
+        _validate_candidate_record,
+    )
+    required_report_keys = {
+        "schema_version", "runner_version", "status", "catalogue_version",
+        "candidate_index_start", "candidate_index_end_exclusive",
+        "candidate_count", "total_candidates_tested", "catalogue_capacity",
+        "archive_sha256", "history_draw_count", "history_start_date", "history_end_date",
+        "test_start_date", "test_end_date", "isolated_target_date",
+        "test_draw_count", "random_baseline",
+        "candidate_generation_used_archive_values",
+        "target_values_exposed_to_candidate_generation",
+        "target_or_future_rows_used_for_candidate_generation",
+        "active_target_excluded_from_scoring",
+        "active_target_numbers_used_for_scoring",
+        "active_target_numbers_exposed_to_candidate_generation",
+        "candidate_selection", "automatic_candidate_selection",
+        "method_registry_modified", "sealed_holdout_used",
+        "predictive_evidence", "independent_confirmation",
+        "future_draw_validation_performed", "prospective_tracking_candidate_count",
+        "candidates", "interpretation",
+    }
+    if (
+        not isinstance(report, dict)
+        or set(report) != required_report_keys
+        or type(report.get("schema_version")) is not int
+        or report.get("schema_version") != 1
+        or report.get("runner_version") != VERSION
+        or report.get("catalogue_version") != CATALOGUE_VERSION
+        or report.get("status") != "COMPLETED_TARGET_INDEPENDENT_EXPLORATION"
+        or report.get("candidate_selection") != "NONE"
+        or report.get("random_baseline") != 0.6
+        or type(report.get("candidate_count")) is not int
+        or report["candidate_count"] < 1
+        or not isinstance(report.get("candidates"), list)
+        or report["candidate_count"] != len(report["candidates"])
+        or report.get("catalogue_capacity") != "UNBOUNDED"
+        or report.get("total_candidates_tested") != report.get("candidate_index_end_exclusive")
+        or not isinstance(report.get("interpretation"), str)
+    ):
+        raise ValueError("Target-independent research report failed its schema contract.")
+    for key in required_false:
+        if report.get(key) is not False:
+            raise ValueError("Target-independent report failed the " + key + " safety check.")
+    def canonical_report_day(field):
+        value = report.get(field)
+        if not isinstance(value, str):
+            raise ValueError("Target-independent report has invalid " + field + ".")
+        try:
+            parsed = date.fromisoformat(value)
+        except ValueError:
+            raise ValueError("Target-independent report has invalid " + field + ".") from None
+        if parsed.isoformat() != value:
+            raise ValueError("Target-independent report has non-canonical " + field + ".")
+        return parsed
+
+    history_start = canonical_report_day("history_start_date")
+    history_end = canonical_report_day("history_end_date")
+    test_start = canonical_report_day("test_start_date")
+    test_end = canonical_report_day("test_end_date")
+    isolated_target = canonical_report_day("isolated_target_date")
+    if (
+        report.get("active_target_excluded_from_scoring") is not True
+        or not history_start <= test_start <= test_end == history_end < isolated_target
+    ):
+        raise ValueError("Target-independent report did not exclude the isolated target from scoring.")
+    if (
+        type(report.get("history_draw_count")) is not int
+        or report["history_draw_count"] < 45
+        or type(report.get("test_draw_count")) is not int
+        or report["test_draw_count"] not in {report["history_draw_count"] - 40, min(30, report["history_draw_count"] - 40)}
+        or not isinstance(report.get("archive_sha256"), str)
+        or not re.fullmatch(r"[0-9a-f]{64}", report["archive_sha256"])
+    ):
+        raise ValueError("Target-independent report has invalid test-window metadata or archive digest.")
+    if (
+        type(report.get("candidate_index_start")) is not int
+        or type(report.get("candidate_index_end_exclusive")) is not int
+        or report["candidate_index_start"] < 0
+        or report["candidate_index_end_exclusive"] <= report["candidate_index_start"]
+        or report["candidate_index_end_exclusive"] - report["candidate_index_start"] != report["candidate_count"]
+        or type(report.get("prospective_tracking_candidate_count")) is not int
+        or report["prospective_tracking_candidate_count"] != report["candidate_count"]
+    ):
+        raise ValueError("Target-independent catalogue cursor or screening count is invalid.")
+    checked = [_validate_candidate_record(item) for item in report["candidates"]]
+    indices = [item["catalogue_index"] for item in checked]
+    if indices != list(range(report["candidate_index_start"], report["candidate_index_end_exclusive"])):
+        raise ValueError("Target-independent report candidate sequence is not contiguous.")
+    if any(
+        item["discovery_target_date"] != report["isolated_target_date"]
+        or item["discovery_window_start_date"] != report["history_start_date"]
+        or item["discovery_window_end_date"] != report["history_end_date"]
+        or item["discovery_window_draw_count"] != report["history_draw_count"]
+        or item["walk_forward"]["validation_draw_count"] != report["test_draw_count"]
+        or item["time_ordered_cross_validation"]["validation_draw_count"] != report["test_draw_count"]
+        for item in checked
+    ):
+        raise ValueError("Target-independent candidates do not share the exact report discovery window.")
+    if report["prospective_tracking_candidate_count"] != len(checked):
+        raise ValueError("Every target-independent candidate must be retained for prospective tracking.")
+    header = [
+        "✅ GENERAL — HEDEF BAĞIMSIZ FORMÜL ARAŞTIRMASI",
+        f"Durum: Sembolik araştırma turu tamamlandı | {len(checked)} yeni aday test edildi.",
+        f"Açık uçlu katalog: {report['candidate_index_end_exclusive']:,} aday değerlendirildi; önceden tanımlı toplam kapasite yok.",
+        f"Tarihsel değerlendirme: {report.get('test_draw_count')} kronolojik çekiliş, son test {report.get('test_end_date')} | İzole gün {report.get('isolated_target_date')} puanlamaya alınmadı | Rastgele 6/60: 0.600/6.",
+        "Formül üretimi arşiv sayılarından bağımsızdır; her formül açık uçlu parametre eşlemesinden türetilmiştir.",
+        "Geçmiş walk-forward sonuçları keşif amaçlı karşılaştırmadır. Aynı tarihsel aralık formüller arasında yeniden kullanılmıştır; bağımsız holdout değildir.",
+        "Gelecek çekiliş doğrulaması yapılmadı. Başarı, tahmin üstünlüğü veya 6/6 kanıtı iddia edilmiyor.",
+        f"İleriye dönük takip: Bu turda test edilen {report['prospective_tracking_candidate_count']} adayın tamamı sonraki güvenli geçişte kaydedilecek.",
+        "Nihai kazanan seçimi/otomatik terfi: YOK | Method Registry değişikliği: YOK.",
+        "",
+        "Bu turda test edilen adaylar (sıralama değildir):",
+    ]
+    footer = []
+    if branch:
+        footer.append("Dal: " + branch)
+    if run_url:
+        footer.append("GitHub Actions: " + run_url)
+
+    candidate_lines = []
+    for item in checked:
+        metrics = item["walk_forward"]
+        cv = item["time_ordered_cross_validation"]
+        formula = _target_independent_formula_description(item)
+        candidate_lines.append(
+            f"{item['candidate_id']} · {item['family']} · Skor(c)={formula} · "
+            f"walk-forward {metrics['mean_hits_out_of_6']:.3f}/6 "
+            f"(SE {metrics['standard_error_of_mean_hits']:.3f}) · "
+            f"5-kat CV {cv['mean_hits_out_of_6']:.3f}/6 · "
+            f"6/6: {metrics['six_hit_count']} · test: {metrics['validation_draw_count']}"
+        )
+
+    messages = []
+    current = list(header)
+    current_count = 0
+
+    def finalize(lines):
+        message = "\\n".join(lines + footer)
+        if len(message) > 3800:
+            raise ValueError("A target-independent Telegram page exceeds the safe message limit.")
+        messages.append(message)
+
+    for line in candidate_lines:
+        proposed = current + [line]
+        if len("\\n".join(proposed + footer)) <= 3800:
+            current = proposed
+            current_count += 1
+            continue
+        if current_count == 0:
+            raise ValueError("A target-independent formula line cannot fit in a Telegram page.")
+        finalize(current)
+        current = [
+            "✅ GENERAL — HEDEF BAĞIMSIZ FORMÜL ARAŞTIRMASI (devam)",
+            f"Açık uçlu katalog: {report['candidate_index_end_exclusive']:,} aday değerlendirildi; önceden tanımlı toplam kapasite yok.",
+            "Önceki ve bu sayfadaki sonuçlar keşif amaçlıdır; bağımsız holdout veya başarı kanıtı değildir.",
+            "Bu turda test edilen adaylar (sıralama değildir):",
+            line,
+        ]
+        current_count = 1
+        if len("\\n".join(current + footer)) > 3800:
+            raise ValueError("A target-independent continuation page exceeds the safe message limit.")
+    finalize(current)
+    return messages
+
+
+
 def format_forward_formula_tracking_messages(
     report, run_url="", branch="general-automation-state",
     title="İleriye dönük formül ölçümü",
@@ -797,7 +1018,8 @@ def format_forward_formula_tracking_messages(
     required = {
         "schema_version", "purpose", "status", "active_target_date",
         "activation_target_date", "updated", "registered_formula_count",
-        "tracked_formula_count", "new_forward_draw_evaluations",
+        "skipped_out_of_order_candidate_count", "tracked_formula_count",
+        "new_forward_draw_evaluations",
         "reverse_formulas_tracked", "formula_summaries",
         "notification_recommended", "target_numbers_stored",
         "predicted_numbers_stored", "target_values_sent_to_model",
@@ -838,8 +1060,8 @@ def format_forward_formula_tracking_messages(
     if activation_target > active_target:
         raise ValueError("Forward formula-tracking activation is after the active target.")
     for field in (
-        "registered_formula_count", "tracked_formula_count",
-        "new_forward_draw_evaluations",
+        "registered_formula_count", "skipped_out_of_order_candidate_count",
+        "tracked_formula_count", "new_forward_draw_evaluations",
     ):
         if type(report[field]) is not int or report[field] < 0:
             raise ValueError(field + " is invalid.")
@@ -853,7 +1075,8 @@ def format_forward_formula_tracking_messages(
     if report["notification_recommended"] is not True:
         raise ValueError("Forward formula-tracking report has no new result to notify.")
     expected_summary_keys = {
-        "formula_id", "source_entry_id", "discovery_target_date",
+        "formula_id", "source", "source_entry_id", "discovery_target_date",
+        "registration_date", "pre_registration_evaluation_count",
         "evaluation_count", "newly_registered_this_run",
         "new_evaluations_this_run", "first_evaluated_date", "last_evaluated_date",
         "mean_hits_out_of_6", "uniform_random_expected_hits_out_of_6",
@@ -871,9 +1094,20 @@ def format_forward_formula_tracking_messages(
         if formula_id in seen_ids:
             raise ValueError("Forward formula identifiers must be unique.")
         seen_ids.add(formula_id)
+        if item["source"] not in {
+            "GENERAL/open-research",
+            "GENERAL/target-independent-symbolic-discovery",
+        }:
+            raise ValueError("Forward formula source provenance is invalid.")
         if type(item["source_entry_id"]) is not int or item["source_entry_id"] < 1:
             raise ValueError("Forward formula source identifier is invalid.")
         discovery_day = canonical_day(item["discovery_target_date"], "formula discovery date")
+        registration_day = canonical_day(item["registration_date"], "formula registration date")
+        if registration_day < discovery_day:
+            raise ValueError("Forward formula registration date predates discovery.")
+        pre_registration_count = item["pre_registration_evaluation_count"]
+        if type(pre_registration_count) is not int or pre_registration_count < 0:
+            raise ValueError("Pre-registration evaluation count is invalid.")
         count = item["evaluation_count"]
         new_count = item["new_evaluations_this_run"]
         if type(count) is not int or count < 0 or type(new_count) is not int or not 0 <= new_count <= count:
@@ -885,9 +1119,11 @@ def format_forward_formula_tracking_messages(
         if item["newly_registered_this_run"] and (
             count != 0
             or new_count != 0
-            or item["discovery_target_date"] != report["active_target_date"]
+            or registration_day < active_target
         ):
-            raise ValueError("A newly registered formula cannot have same-run forward test results.")
+            raise ValueError(
+                "A newly registered formula must be untested and registered no earlier than the active archive target."
+            )
         distribution = item["hit_distribution"]
         if (
             not isinstance(distribution, dict)
@@ -911,8 +1147,8 @@ def format_forward_formula_tracking_messages(
                 raise ValueError("Forward formula aggregate metric is invalid.")
             first_day = canonical_day(item["first_evaluated_date"], "first evaluation date")
             last_day = canonical_day(item["last_evaluated_date"], "last evaluation date")
-            if not (discovery_day < first_day <= last_day <= active_target):
-                raise ValueError("Forward formula evaluation dates violate discovery chronology.")
+            if not (discovery_day <= registration_day < first_day <= last_day <= active_target):
+                raise ValueError("Forward formula evaluation dates violate registration chronology.")
         if count > 0:
             distribution_mean = sum(
                 value * distribution[str(value)] for value in range(7)
@@ -941,15 +1177,23 @@ def format_forward_formula_tracking_messages(
             "📊 GENERAL: " + title,
             "Hedef tarihi: " + report["active_target_date"],
             "Yeni formül kaydı: " + str(report["registered_formula_count"]),
+            "Sıra dışı gecikmiş aday (eklenmedi): " + str(report["skipped_out_of_order_candidate_count"]),
             "Yeni ileriye dönük test: " + str(report["new_forward_draw_evaluations"]),
             "Takipteki formül: " + str(report["tracked_formula_count"]),
         ]
         for item in chunk:
             lines.append("")
             lines.append("Formül kimliği: " + item["formula_id"][:12])
+            lines.append("Kaynak: " + item["source"])
             lines.append("Keşif hedefi: " + item["discovery_target_date"])
+            lines.append("Kayıt tarihi (UTC): " + item["registration_date"])
+            if item["pre_registration_evaluation_count"] > 0:
+                lines.append(
+                    "Kayıt öncesi arşiv tekrarı (prospektif kanıt sayılmadı): "
+                    + str(item["pre_registration_evaluation_count"])
+                )
             if item["evaluation_count"] == 0:
-                lines.append("İleriye dönük test henüz yok; sonraki uygun çekiliş bekleniyor.")
+                lines.append("Prospektif test henüz yok; sonraki kayıt-sonrası çekiliş bekleniyor.")
             else:
                 lines.append(
                     "Test: " + str(item["evaluation_count"])
@@ -1095,7 +1339,7 @@ def main():
     parser.add_argument("--status", required=True)
     parser.add_argument("--run-url", default="")
     parser.add_argument("--branch", default="")
-    parser.add_argument("--kind", choices=["status", "candidates", "walkforward", "research", "offline", "chronological", "forward-tracking"], default="status")
+    parser.add_argument("--kind", choices=["status", "candidates", "walkforward", "research", "offline", "chronological", "forward-tracking", "target-independent"], default="status")
     parser.add_argument("--report-log")
     parser.add_argument(
         "--non-blocking-delivery",
@@ -1107,13 +1351,13 @@ def main():
     )
     args = parser.parse_args()
     if args.non_blocking_delivery and not (
-        args.kind in {"offline", "chronological", "forward-tracking"} and args.status.lower() == "success"
+        args.kind in {"offline", "chronological", "forward-tracking", "target-independent"} and args.status.lower() == "success"
     ):
         parser.error(
-            "--non-blocking-delivery is only valid for successful offline, chronological, or forward-tracking reports."
+            "--non-blocking-delivery is only valid for successful offline, chronological, forward-tracking, or target-independent reports."
         )
     report = read_report(args.report_log)
-    if args.status.lower() == "success" and args.kind in ("candidates", "walkforward", "research", "offline", "chronological", "forward-tracking") and report is None:
+    if args.status.lower() == "success" and args.kind in ("candidates", "walkforward", "research", "offline", "chronological", "forward-tracking", "target-independent") and report is None:
         raise SystemExit("Telegram raporu gönderilemedi: toplu değerlendirme raporu okunamadı.")
     if args.kind == "research" and args.status.lower() == "success":
         messages = format_research_messages(report, args.run_url, args.branch, args.title)
@@ -1123,6 +1367,8 @@ def main():
         messages = format_chronological_walkforward_messages(report, args.run_url, args.branch, args.title)
     elif args.kind == "forward-tracking" and args.status.lower() == "success":
         messages = format_forward_formula_tracking_messages(report, args.run_url, args.branch, args.title)
+    elif args.kind == "target-independent" and args.status.lower() == "success":
+        messages = format_target_independent_research_messages(report, args.run_url, args.branch, args.title)
     else:
         messages = [format_message(args.title, args.status, args.run_url, args.branch, args.kind, report)]
     token = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()

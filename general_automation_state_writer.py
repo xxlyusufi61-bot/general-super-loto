@@ -33,8 +33,6 @@ WRITABLE_OBJECTS = (
     "research_memory",
 )
 USER_AGENT = "GENERAL-Automation-State-Writer/1.0"
-MAX_API_RESPONSE_BYTES = 8 * 1024 * 1024
-MAX_OBJECT_BYTES = 8 * 1024 * 1024
 API_ROOT = "https://api.github.com"
 
 
@@ -85,8 +83,6 @@ def validate_domain_documents(
             if not isinstance(value, dict):
                 raise StateStoreWriteError("state object root must be a JSON object")
             content = _canonical_json(value)
-            if len(content.encode("utf-8")) > MAX_OBJECT_BYTES:
-                raise StateStoreWriteError("state object exceeds the configured size limit")
             (root / contract.STATE_OBJECTS[key]).write_text(
                 content, encoding="utf-8"
             )
@@ -161,7 +157,7 @@ class GitHubStateStoreWriter:
             with urllib.request.urlopen(request, timeout=self.timeout) as response:
                 if getattr(response, "status", 200) not in {200, 201}:
                     raise StateStoreWriteError("GitHub returned an unexpected write status")
-                raw = response.read(MAX_API_RESPONSE_BYTES + 1)
+                raw = response.read()
         except urllib.error.HTTPError as exc:
             if method == "PATCH" and exc.code in {409, 422}:
                 raise StateStoreWriteConflict(
@@ -176,8 +172,6 @@ class GitHubStateStoreWriter:
                     "state branch ref update outcome is unknown; inspect the branch before retrying"
                 ) from None
             raise StateStoreWriteError("GitHub state-store write connection failed") from None
-        if len(raw) > MAX_API_RESPONSE_BYTES:
-            raise StateStoreWriteError("GitHub write response exceeded the safety size limit")
         try:
             value = json.loads(raw.decode("utf-8"))
         except (UnicodeError, json.JSONDecodeError):
@@ -218,8 +212,6 @@ class GitHubStateStoreWriter:
         for key in WRITABLE_OBJECTS:
             path = root / contract.STATE_OBJECTS[key]
             content = _canonical_json(snapshot["documents"][key])
-            if len(content.encode("utf-8")) > MAX_OBJECT_BYTES:
-                raise StateStoreWriteError("state object exceeds the configured size limit")
             temp_name = None
             try:
                 with tempfile.NamedTemporaryFile(
@@ -281,8 +273,6 @@ class GitHubStateStoreWriter:
         for key, content in updates.items():
             if not isinstance(content, str):
                 raise StateStoreWriteError("state update content must be UTF-8 text")
-            if len(content.encode("utf-8")) > MAX_OBJECT_BYTES:
-                raise StateStoreWriteError("state object exceeds the configured size limit")
             value = contract.validate_state_document(key, content)
             parsed_updates[key] = (value, content)
 

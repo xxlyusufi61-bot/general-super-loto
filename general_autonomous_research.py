@@ -222,10 +222,10 @@ def validate_state(value: Any) -> dict[str, Any]:
 
     attempts = value.get("attempts")
     events = value.get("events")
-    if not isinstance(attempts, list) or len(attempts) > 10000:
-        raise AutonomousResearchError("Attempt ledger is not a valid bounded list.")
-    if not isinstance(events, list) or len(events) > 20000:
-        raise AutonomousResearchError("Event ledger is not a valid bounded list.")
+    if not isinstance(attempts, list):
+        raise AutonomousResearchError("Attempt ledger is not a valid list.")
+    if not isinstance(events, list):
+        raise AutonomousResearchError("Event ledger is not a valid list.")
 
     attempt_ids: set[str] = set()
     attempt_dates: list[str] = []
@@ -287,8 +287,8 @@ def validate_state(value: Any) -> dict[str, Any]:
     attempt_by_id = {item["attempt_id"]: item for item in attempts}
 
     target_evaluations = value.get("target_evaluations")
-    if not isinstance(target_evaluations, list) or len(target_evaluations) > 100_000:
-        raise AutonomousResearchError("Private local target-evaluation history is not a bounded list.")
+    if not isinstance(target_evaluations, list):
+        raise AutonomousResearchError("Private local target-evaluation history is not a list.")
     try:
         target_evaluation_ledger.validate_ledger({
             "schema_version": target_evaluation_ledger.SCHEMA_VERSION,
@@ -309,8 +309,8 @@ def validate_state(value: Any) -> dict[str, Any]:
             raise AutonomousResearchError("Private local target result does not match a recorded scheduler attempt.")
 
     recovery_history = value.get("recovery_history")
-    if not isinstance(recovery_history, list) or len(recovery_history) > 256:
-        raise AutonomousResearchError("Recovery journal is not a valid bounded list.")
+    if not isinstance(recovery_history, list):
+        raise AutonomousResearchError("Recovery journal is not a valid list.")
     recovery_ids: set[str] = set()
     recovered_attempt_ids: set[str] = set()
     required_recovery = {
@@ -598,8 +598,8 @@ def validate_state(value: Any) -> dict[str, Any]:
             raise AutonomousResearchError("Cycle #55 manual retry authorization digest does not match its immutable metadata.")
 
     workflow_retry_history = value.get("workflow_retry_history")
-    if not isinstance(workflow_retry_history, list) or len(workflow_retry_history) > 10000:
-        raise AutonomousResearchError("Workflow retry journal is not a valid bounded list.")
+    if not isinstance(workflow_retry_history, list):
+        raise AutonomousResearchError("Workflow retry journal is not a valid list.")
     attempt_by_id = {item["attempt_id"]: item for item in attempts}
     attempt_position = {item["attempt_id"]: index for index, item in enumerate(attempts)}
     workflow_retry_by_prior_attempt: dict[str, dict[str, Any]] = {}

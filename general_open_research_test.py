@@ -5,7 +5,7 @@ import tempfile
 import types
 import unittest
 from importlib.util import find_spec
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
@@ -542,7 +542,7 @@ class OpenResearchIsolationTests(unittest.TestCase):
             compact_payload["prior_general_research_memory_untrusted"], compact_memory
         )
 
-    def test_prompt_payload_preserves_all_64_complete_candidate_records(self):
+    def test_prompt_payload_preserves_more_than_sixty_four_complete_candidate_records(self):
         target, train = research.isolate_pre_target(self.rows)
         candidates = [
             {
@@ -558,15 +558,15 @@ class OpenResearchIsolationTests(unittest.TestCase):
                 "time_ordered_cross_validation": {"predictive_claim": False},
                 "reverse_retrospective_only": {"predictive_evidence": False},
             }
-            for index in range(64)
+            for index in range(65)
         ]
         memory_context = [{
             "direction": "forward",
             "source": "GENERAL/offline-symbolic-discovery",
             "candidate_transfer_mode": "FULL_VALIDATED_RECORDS",
             "candidates": candidates,
-            "candidates_in_memory": 64,
-            "candidates_in_context": 64,
+            "candidates_in_memory": 65,
+            "candidates_in_context": 65,
             "candidate_context_truncated": False,
             "candidate_selection": "NONE",
             "automatic_candidate_selection": False,
@@ -577,9 +577,100 @@ class OpenResearchIsolationTests(unittest.TestCase):
         payload = json.loads(messages[1]["content"])
         carried = payload["prior_general_research_memory_untrusted"][0]
         self.assertEqual(carried["candidates"], candidates)
-        self.assertEqual(len(carried["candidates"]), 64)
+        self.assertEqual(len(carried["candidates"]), 65)
         self.assertEqual(carried["candidate_transfer_mode"], "FULL_VALIDATED_RECORDS")
         self.assertFalse(carried["candidate_context_truncated"])
+
+    def test_target_independent_candidates_are_forward_only_and_pre_target(self):
+        import general_target_independent_research as target_independent
+
+        target, train = research.isolate_pre_target(self.rows)
+        candidate = target_independent.candidate_at(0)
+        candidate.update({
+            "synthetic_tests": {
+                "status": "PASS",
+                "synthetic_cases": 3,
+                "ranked_values_checked": 60,
+            },
+            "walk_forward": {
+                "validation_draw_count": 30,
+                "mean_hits_out_of_6": 1.2,
+                "standard_error_of_mean_hits": 0.1,
+                "uniform_random_expected_hits_out_of_6": 0.6,
+                "zero_hit_count": 1,
+                "six_hit_count": 0,
+                "predictive_evidence": False,
+                "independent_confirmation": False,
+            },
+            "time_ordered_cross_validation": {
+                "fold_count": 5,
+                "validation_draw_count": 30,
+                "mean_hits_out_of_6": 1.2,
+                "uniform_random_expected_hits_out_of_6": 0.6,
+                "predictive_evidence": False,
+                "independent_confirmation": False,
+            },
+            "discovery_target_date": (date.fromisoformat(target) - date.resolution).isoformat(),
+            "discovery_archive_sha256": "a" * 64,
+            "discovery_window_start_date": "2020-08-02",
+            "discovery_window_end_date": (date.fromisoformat(target) - 2 * date.resolution).isoformat(),
+            "discovery_window_draw_count": 100,
+            "discovered_at_utc": datetime.combine(
+                date.fromisoformat(target) - date.resolution,
+                datetime.min.time(),
+                tzinfo=timezone.utc,
+            ).isoformat(),
+        })
+        context = [{
+            "context_schema_version": 1,
+            "prior_target_date": candidate["discovery_target_date"],
+            "prior_recorded_at_utc": candidate["discovered_at_utc"],
+            "for_target_date": target,
+            "package_start_date": None,
+            "source": "GENERAL/target-independent-symbolic-discovery",
+            "direction": "forward",
+            "status": "EXPLORATORY_ONLY",
+            "candidate_selection": "NONE",
+            "candidate_transfer_mode": "FULL_GENERATION_ORDER",
+            "candidates_in_memory": 1,
+            "candidates_in_context": 1,
+            "candidate_context_truncated": False,
+            "candidates": [candidate],
+            "predictive_evidence": False,
+            "independent_confirmation": False,
+            "interpretation": (
+                "These are complete frozen symbolic candidates transferred only as prior forward-direction "
+                "research context. The projection includes the most recently generated records, not the "
+                "highest-scoring records; its order is not a ranking. Their walk-forward and CV results reuse "
+                "historical discovery data and are not predictive evidence or independent confirmation. "
+                "Do not promote them or call them successful. Current-target and post-target values were not "
+                "used to generate their definitions."
+            ),
+            "holdout_reuse": (
+                "FORBIDDEN; historical metrics are exploratory feedback only. Any future validation must "
+                "use a strictly later draw after the candidate discovery date."
+            ),
+        }]
+        messages = research.build_messages(
+            target, train, direction="forward", prior_memory=context
+        )
+        payload = json.loads(messages[1]["content"])
+        carried = payload["prior_general_research_memory_untrusted"][0]
+        self.assertEqual(carried["source"], "GENERAL/target-independent-symbolic-discovery")
+        self.assertEqual(carried["candidates"], [candidate])
+        self.assertFalse(carried["predictive_evidence"])
+
+        unsafe = json.loads(json.dumps(context))
+        unsafe[0]["candidates"][0]["discovery_target_date"] = target
+        with self.assertRaisesRegex(ValueError, "not strictly pre-target"):
+            research.build_messages(
+                target, train, direction="forward", prior_memory=unsafe
+            )
+
+        with self.assertRaisesRegex(ValueError, "another direction"):
+            research.build_messages(
+                target, train, direction="reverse", prior_memory=context
+            )
 
     def test_offline_candidate_record_with_missing_execution_spec_is_rejected(self):
         target, train = research.isolate_pre_target(self.rows)
@@ -1961,8 +2052,8 @@ class OpenResearchWorkflowRegressionTests(unittest.TestCase):
         finish_success = self._workflow_step(workflow, "Record successful evaluation outcome")
         self.assertIn("steps.frozen_recovery.outputs.recovery_available == 'true'", finish_success)
 
-        pending_check = self._workflow_step(workflow, "Detect pending sealed claim before offline discovery")
-        self.assertIn("general_sealed_evaluation.py pending-claim", pending_check)
+        pending_check = self._workflow_step(workflow, "Detect pending sealed claim before any offline research")
+        self.assertIn("general_sealed_evaluation.py pending-claim-state", pending_check)
         offline_step = self._workflow_step(workflow, "Run bounded offline hypothesis discovery and evaluation")
         self.assertIn("steps.pending_claim_check.outputs.pending_claim != 'true'", offline_step)
         claim_step = self._workflow_step(workflow, "Create the frozen sealed evaluation claim")

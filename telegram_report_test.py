@@ -11,10 +11,12 @@ from pathlib import Path
 from unittest.mock import patch
 
 import telegram_report
+import general_target_independent_research as target_independent
 from telegram_report import (
     format_message,
     format_forward_formula_tracking_messages,
     format_offline_research_messages,
+    format_target_independent_research_messages,
     format_research_messages,
     read_report,
 )
@@ -22,6 +24,158 @@ from general_hypothesis_proposals import _render_expression
 
 
 class TelegramReportTests(unittest.TestCase):
+    def _target_independent_report_fixture(self):
+        candidate = target_independent.candidate_at(0)
+        candidate.update({
+            "synthetic_tests": {
+                "status": "PASS",
+                "synthetic_cases": 8,
+                "ranked_values_checked": 60,
+            },
+            "walk_forward": {
+                "validation_draw_count": 30,
+                "mean_hits_out_of_6": 0.7,
+                "standard_error_of_mean_hits": 0.1,
+                "uniform_random_expected_hits_out_of_6": 0.6,
+                "zero_hit_count": 10,
+                "six_hit_count": 0,
+                "predictive_evidence": False,
+                "independent_confirmation": False,
+            },
+            "time_ordered_cross_validation": {
+                "fold_count": 5,
+                "validation_draw_count": 30,
+                "mean_hits_out_of_6": 0.65,
+                "uniform_random_expected_hits_out_of_6": 0.6,
+                "predictive_evidence": False,
+                "independent_confirmation": False,
+            },
+            "discovery_target_date": "2026-12-01",
+            "discovery_archive_sha256": "a" * 64,
+            "discovery_window_start_date": "2020-08-02",
+            "discovery_window_end_date": "2026-11-28",
+            "discovery_window_draw_count": 1000,
+            "discovered_at_utc": "2026-12-10T21:00:00+00:00",
+        })
+        return {
+            "schema_version": 1,
+            "runner_version": target_independent.VERSION,
+            "catalogue_version": target_independent.CATALOGUE_VERSION,
+            "status": "COMPLETED_TARGET_INDEPENDENT_EXPLORATION",
+            "candidate_index_start": 0,
+            "candidate_index_end_exclusive": 1,
+            "candidate_count": 1,
+            "total_candidates_tested": 1,
+            "catalogue_capacity": "UNBOUNDED",
+            "archive_sha256": "a" * 64,
+            "history_draw_count": 1000,
+            "history_start_date": "2020-08-02",
+            "history_end_date": "2026-11-28",
+            "test_start_date": "2026-10-01",
+            "test_end_date": "2026-11-28",
+            "isolated_target_date": "2026-12-01",
+            "active_target_excluded_from_scoring": True,
+            "active_target_numbers_used_for_scoring": False,
+            "active_target_numbers_exposed_to_candidate_generation": False,
+            "test_draw_count": 30,
+            "random_baseline": 0.6,
+            "candidate_generation_used_archive_values": False,
+            "target_values_exposed_to_candidate_generation": False,
+            "target_or_future_rows_used_for_candidate_generation": False,
+            "candidate_selection": "NONE",
+            "automatic_candidate_selection": False,
+            "method_registry_modified": False,
+            "sealed_holdout_used": False,
+            "predictive_evidence": False,
+            "independent_confirmation": False,
+            "future_draw_validation_performed": False,
+            "prospective_tracking_candidate_count": 1,
+            "candidates": [candidate],
+            "interpretation": "Historical metrics are exploratory only; future validation remains required.",
+        }
+
+    def test_target_independent_report_is_number_safe_and_exploratory(self):
+        messages = format_target_independent_research_messages(
+            self._target_independent_report_fixture(),
+            "https://github.com/example/run",
+            "general-automation-state",
+        )
+        self.assertEqual(len(messages), 1)
+        self.assertIn("HEDEF BAĞIMSIZ", messages[0])
+        self.assertIn("Skor(c)=SUM 1/(1*abs(v-c)+1)", messages[0])
+        self.assertIn("walk-forward 0.700/6", messages[0])
+        self.assertIn("5-kat CV 0.650/6", messages[0])
+        self.assertIn("bağımsız holdout değildir", messages[0])
+        self.assertIn("Gelecek çekiliş doğrulaması yapılmadı", messages[0])
+        self.assertIn("İzole gün 2026-12-01 puanlamaya alınmadı", messages[0])
+        self.assertNotIn('"numbers"', messages[0])
+        self.assertNotIn('"predicted_numbers"', messages[0])
+        self.assertNotIn('"execution_spec"', messages[0])
+
+    def test_target_independent_telegram_formatter_accepts_arbitrary_precision_parameters(self):
+        candidate = target_independent.candidate_at(10 ** 100)
+        expression = telegram_report._target_independent_formula_description(candidate)
+        self.assertIn(candidate["parameters"]["scale"], expression)
+        weight_key = (
+            "distance_weight"
+            if candidate["family"] == "distance_kernel"
+            else "age_weight"
+        )
+        self.assertIn(candidate["parameters"][weight_key], expression)
+
+    def test_target_independent_report_paginates_maximum_sixty_four_candidate_batch(self):
+        report = self._target_independent_report_fixture()
+        template = report["candidates"][0]
+        candidates = []
+        for index in range(164, 228):
+            candidate = target_independent.candidate_at(index)
+            candidate.update({
+                "synthetic_tests": copy.deepcopy(template["synthetic_tests"]),
+                "walk_forward": copy.deepcopy(template["walk_forward"]),
+                "time_ordered_cross_validation": copy.deepcopy(
+                    template["time_ordered_cross_validation"]
+                ),
+                "discovery_target_date": template["discovery_target_date"],
+                "discovery_archive_sha256": template["discovery_archive_sha256"],
+                "discovery_window_start_date": template["discovery_window_start_date"],
+                "discovery_window_end_date": template["discovery_window_end_date"],
+                "discovery_window_draw_count": template["discovery_window_draw_count"],
+                "discovered_at_utc": template["discovered_at_utc"],
+            })
+            candidates.append(candidate)
+        report.update({
+            "candidate_index_start": 164,
+            "candidate_index_end_exclusive": 228,
+            "candidate_count": 64,
+            "total_candidates_tested": 228,
+            "prospective_tracking_candidate_count": 64,
+            "candidates": candidates,
+        })
+        messages = format_target_independent_research_messages(report)
+        self.assertGreater(len(messages), 1)
+        self.assertTrue(all(len(message) <= 3800 for message in messages))
+        self.assertIn("devam", messages[1])
+        self.assertIn("6/6 kanıtı iddia edilmiyor", messages[0])
+
+    def test_target_independent_report_rejects_scoring_of_the_isolated_target(self):
+        report = self._target_independent_report_fixture()
+        report["test_end_date"] = report["isolated_target_date"]
+        with self.assertRaisesRegex(ValueError, "exclude the isolated target"):
+            format_target_independent_research_messages(report)
+        report = self._target_independent_report_fixture()
+        report["active_target_excluded_from_scoring"] = False
+        with self.assertRaisesRegex(ValueError, "exclude the isolated target"):
+            format_target_independent_research_messages(report)
+    def test_target_independent_report_rejects_any_predictive_claim_or_exposure(self):
+        report = self._target_independent_report_fixture()
+        report["predictive_evidence"] = True
+        with self.assertRaisesRegex(ValueError, "predictive_evidence"):
+            format_target_independent_research_messages(report)
+        report = self._target_independent_report_fixture()
+        report["target_values_exposed_to_candidate_generation"] = True
+        with self.assertRaisesRegex(ValueError, "target_values_exposed"):
+            format_target_independent_research_messages(report)
+
     def _forward_tracking_fixture(self):
         return {
             "schema_version": 1,
@@ -31,14 +185,18 @@ class TelegramReportTests(unittest.TestCase):
             "active_target_date": "2026-12-05",
             "activation_target_date": "2026-12-01",
             "registered_formula_count": 1,
+            "skipped_out_of_order_candidate_count": 0,
             "tracked_formula_count": 2,
             "new_forward_draw_evaluations": 2,
             "reverse_formulas_tracked": 0,
             "formula_summaries": [
                 {
                     "formula_id": "a" * 64,
+                    "source": "GENERAL/target-independent-symbolic-discovery",
                     "source_entry_id": 7,
                     "discovery_target_date": "2026-12-05",
+                    "registration_date": "2026-12-05",
+                    "pre_registration_evaluation_count": 0,
                     "evaluation_count": 0,
                     "newly_registered_this_run": True,
                     "new_evaluations_this_run": 0,
@@ -54,8 +212,11 @@ class TelegramReportTests(unittest.TestCase):
                 },
                 {
                     "formula_id": "b" * 64,
+                    "source": "GENERAL/open-research",
                     "source_entry_id": 8,
                     "discovery_target_date": "2026-12-01",
+                    "registration_date": "2026-12-02",
+                    "pre_registration_evaluation_count": 1,
                     "evaluation_count": 2,
                     "newly_registered_this_run": False,
                     "new_evaluations_this_run": 2,
@@ -92,12 +253,40 @@ class TelegramReportTests(unittest.TestCase):
         self.assertIn("Ortalama isabet: 2.000/6", message)
         self.assertIn("Rastgele referans: 0.600/6", message)
         self.assertIn("Yeni ileriye dönük test: 2", message)
+        self.assertIn("Kaynak: GENERAL/target-independent-symbolic-discovery", message)
+        self.assertIn("Kayıt öncesi arşiv tekrarı (prospektif kanıt sayılmadı): 1", message)
         self.assertIn("Ters yön formülleri", message)
         self.assertIn("tahmin üstünlüğü", message)
         self.assertNotIn('"numbers"', message)
         self.assertNotIn('"predicted_numbers"', message)
         self.assertNotIn('"execution_spec"', message)
         self.assertNotIn("a" * 64, message)
+
+    def test_forward_formula_tracking_message_rejects_invalid_skipped_candidate_count(self):
+        report = self._forward_tracking_fixture()
+        report["skipped_out_of_order_candidate_count"] = -1
+        with self.assertRaisesRegex(ValueError, "skipped_out_of_order_candidate_count"):
+            format_forward_formula_tracking_messages(report)
+
+    def test_forward_formula_tracking_message_accepts_late_registration_of_frozen_candidate(self):
+        report = self._forward_tracking_fixture()
+        report["formula_summaries"][0]["discovery_target_date"] = "2026-11-20"
+        report["formula_summaries"][0]["registration_date"] = "2026-12-05"
+        messages = format_forward_formula_tracking_messages(report)
+        self.assertIn("Keşif hedefi: 2026-11-20", messages[0])
+        self.assertIn("Kayıt tarihi (UTC): 2026-12-05", messages[0])
+
+    def test_forward_formula_tracking_message_rejects_pre_registration_scoring(self):
+        report = self._forward_tracking_fixture()
+        report["formula_summaries"][1]["registration_date"] = "2026-12-04"
+        with self.assertRaisesRegex(ValueError, "registration chronology"):
+            format_forward_formula_tracking_messages(report)
+
+    def test_forward_formula_tracking_message_rejects_unknown_source(self):
+        report = self._forward_tracking_fixture()
+        report["formula_summaries"][0]["source"] = "user/manual-formula"
+        with self.assertRaisesRegex(ValueError, "source provenance"):
+            format_forward_formula_tracking_messages(report)
 
     def test_forward_formula_tracking_message_fails_closed_on_target_exposure(self):
         report = self._forward_tracking_fixture()
@@ -433,6 +622,8 @@ class TelegramReportTests(unittest.TestCase):
             ("offline", "cancelled"),
             ("forward-tracking", "failure"),
             ("forward-tracking", "cancelled"),
+            ("target-independent", "failure"),
+            ("target-independent", "cancelled"),
         )
         for kind, status in invalid_combinations:
             with self.subTest(kind=kind, status=status):
@@ -454,7 +645,7 @@ class TelegramReportTests(unittest.TestCase):
                             telegram_report.main()
                     self.assertEqual(raised.exception.code, 2)
                     self.assertIn(
-                        "--non-blocking-delivery is only valid for successful offline, chronological, or forward-tracking reports.",
+                        "--non-blocking-delivery is only valid for successful offline, chronological, forward-tracking, or target-independent reports.",
                         stderr.getvalue(),
                     )
                     send.assert_not_called()

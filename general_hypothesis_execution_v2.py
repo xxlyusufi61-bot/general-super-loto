@@ -22,8 +22,6 @@ MAX_AST_NODES = 64
 MAX_AST_DEPTH = 12
 MAX_ABS_LITERAL = 100_000
 MAX_ABS_SCORE = 1_000_000_000
-MAX_INPUT_HISTORY_DRAWS = 10_000
-MAX_VALIDATION_DRAWS = 30
 DEFAULT_MIN_TRAIN_DRAWS = 40
 NUMERIC_BINARY_OPS = {"add", "sub", "mul", "div", "min", "max"}
 COMPARISON_OPS = {"eq", "ne", "lt", "lte", "gt", "gte"}
@@ -316,7 +314,7 @@ def rank_candidates_for_pair(
     if canonical_history is None:
         _fail("canonical_history is required for production candidate ranking.")
     checked_canonical = _validate_rows(
-        canonical_history, field="canonical_history", maximum=MAX_INPUT_HISTORY_DRAWS
+        canonical_history, field="canonical_history", maximum=max(1, len(canonical_history)) if isinstance(canonical_history, list) else 1
     )
     if spec["direction"] == "forward":
         if any(date.fromisoformat(row["date"]) >= target for row in checked_canonical):
@@ -371,13 +369,13 @@ def evaluate_holdout(
     """Forward walk-forward scoring; each target C is hidden from its A/B inputs."""
     if type(number_pool_size) is not int or number_pool_size not in ALLOWED_POOL_SIZES:
         _fail("only the 6-of-60 number pool is supported.")
-    if type(min_train_draws) is not int or not 2 <= min_train_draws <= MAX_INPUT_HISTORY_DRAWS:
+    if type(min_train_draws) is not int or min_train_draws < 2:
         _fail("minimum training draws are outside the supported range.")
     cutoff = _canonical_date(cutoff_date, "cutoff_date")
     if cutoff < RESEARCH_SCOPE_START:
         _fail("validation cutoff is before the active research scope.")
-    discovery = _validate_rows(discovery_history, field="discovery_history", maximum=MAX_INPUT_HISTORY_DRAWS)
-    validation = _validate_rows(validation_draws, field="validation_draws", maximum=MAX_VALIDATION_DRAWS)
+    discovery = _validate_rows(discovery_history, field="discovery_history", maximum=max(1, len(discovery_history)) if isinstance(discovery_history, list) else 1)
+    validation = _validate_rows(validation_draws, field="validation_draws", maximum=max(1, len(validation_draws)) if isinstance(validation_draws, list) else 1)
     if date.fromisoformat(discovery[-1]["date"]) >= date.fromisoformat(validation[0]["date"]):
         _fail("discovery history must end before the validation window begins.")
     if date.fromisoformat(validation[-1]["date"]) >= cutoff:
@@ -390,7 +388,7 @@ def evaluate_holdout(
     if canonical_history is None:
         _fail("canonical_history is required for forward production evaluation.")
     canonical = _validate_rows(
-        canonical_history, field="canonical_history", maximum=MAX_INPUT_HISTORY_DRAWS
+        canonical_history, field="canonical_history", maximum=max(1, len(canonical_history)) if isinstance(canonical_history, list) else 1
     )
     if date.fromisoformat(canonical[-1]["date"]) >= cutoff:
         _fail("forward canonical history contains the isolated target or a later draw.")
@@ -465,7 +463,7 @@ def evaluate_time_ordered_cv(
     """Evaluate fixed v2 expression on contiguous time-ordered folds without shuffling."""
     if type(folds) is not int or folds < 2:
         _fail("cross-validation requires at least two folds.")
-    checked_validation = _validate_rows(validation_draws, field="validation_draws", maximum=MAX_VALIDATION_DRAWS)
+    checked_validation = _validate_rows(validation_draws, field="validation_draws", maximum=max(1, len(validation_draws)) if isinstance(validation_draws, list) else 1)
     if folds > len(checked_validation):
         _fail("cross-validation fold count exceeds the validation draw count.")
     base_size, extra = divmod(len(checked_validation), folds)
@@ -524,18 +522,18 @@ def rank_candidates_retrospective(
     """Reverse-only diagnostic bound to the canonical next two B/C rows."""
     if type(number_pool_size) is not int or number_pool_size not in ALLOWED_POOL_SIZES:
         _fail("only the 6-of-60 number pool is supported.")
-    if type(min_train_draws) is not int or not 2 <= min_train_draws <= MAX_INPUT_HISTORY_DRAWS:
+    if type(min_train_draws) is not int or min_train_draws < 2:
         _fail("minimum later-history draws are outside the supported range.")
     target = _canonical_date(target_date, "target_date")
     if target < RESEARCH_SCOPE_START:
         _fail("retrospective target is before the active research scope.")
-    checked = _validate_rows(later_history, field="later_history", maximum=MAX_INPUT_HISTORY_DRAWS)
+    checked = _validate_rows(later_history, field="later_history", maximum=max(1, len(later_history)) if isinstance(later_history, list) else 1)
     if len(checked) < min_train_draws:
         _fail("later historical reference is too short for reverse-time scoring.")
     if any(date.fromisoformat(row["date"]) <= target for row in checked):
         _fail("later_history contains the target or an earlier draw.")
     canonical = _validate_rows(
-        canonical_history, field="canonical_history", maximum=MAX_INPUT_HISTORY_DRAWS
+        canonical_history, field="canonical_history", maximum=max(1, len(canonical_history)) if isinstance(canonical_history, list) else 1
     )
     if any(date.fromisoformat(row["date"]) <= target for row in canonical):
         _fail("reverse canonical context must contain only rows strictly after hidden target A.")
@@ -565,10 +563,10 @@ def _reverse_eligible_targets(
 ) -> tuple[list[tuple[dict[str, Any], list[dict[str, Any]], int]], dict[str, int]]:
     """Bind reverse targets to their true next two canonical rows without bridging gaps."""
     available = _validate_rows(
-        available_history, field="available_reverse_history", maximum=MAX_INPUT_HISTORY_DRAWS
+        available_history, field="available_reverse_history", maximum=max(1, len(available_history)) if isinstance(available_history, list) else 1
     )
     canonical = _validate_rows(
-        canonical_history, field="canonical_reverse_history", maximum=MAX_INPUT_HISTORY_DRAWS
+        canonical_history, field="canonical_reverse_history", maximum=max(1, len(canonical_history)) if isinstance(canonical_history, list) else 1
     )
     canonical_by_date = {row["date"]: row for row in canonical}
     available_by_date = {row["date"]: row for row in available}
@@ -616,7 +614,7 @@ def reverse_eligible_target_count(
     min_train_draws: int = DEFAULT_MIN_TRAIN_DRAWS,
 ) -> int:
     """Count reverse targets with sufficient later history and two valid adjacent B/C rows."""
-    if type(min_train_draws) is not int or not 2 <= min_train_draws <= MAX_INPUT_HISTORY_DRAWS:
+    if type(min_train_draws) is not int or min_train_draws < 2:
         _fail("minimum later-history draws are outside the supported range.")
     if not isinstance(excluded_dates, (set, list, tuple)) or any(
         not isinstance(day, str) for day in excluded_dates
@@ -645,9 +643,9 @@ def evaluate_reverse_retrospective_stress(
     """Run newest-to-oldest reverse tests using true later archive neighbours only."""
     if type(number_pool_size) is not int or number_pool_size not in ALLOWED_POOL_SIZES:
         _fail("only the 6-of-60 number pool is supported.")
-    if type(min_train_draws) is not int or not 2 <= min_train_draws <= MAX_INPUT_HISTORY_DRAWS:
+    if type(min_train_draws) is not int or min_train_draws < 2:
         _fail("minimum later-history draws are outside the supported range.")
-    if type(test_draw_count) is not int or not 1 <= test_draw_count <= MAX_VALIDATION_DRAWS:
+    if type(test_draw_count) is not int or test_draw_count < 1:
         _fail("reverse test draw count is outside the supported range.")
     if type(skip_recent_test_draws) is not int or skip_recent_test_draws < 0:
         _fail("reverse skip count must be a non-negative integer.")
@@ -656,11 +654,11 @@ def evaluate_reverse_retrospective_stress(
     ):
         _fail("excluded_dates must contain date strings.")
     cutoff = _canonical_date(cutoff_date, "cutoff_date")
-    checked = _validate_rows(history, field="history", maximum=MAX_INPUT_HISTORY_DRAWS)
+    checked = _validate_rows(history, field="history", maximum=max(1, len(history)) if isinstance(history, list) else 1)
     if canonical_history is None:
         _fail("canonical_history is required for reverse production evaluation.")
     canonical = _validate_rows(
-        canonical_history, field="canonical_history", maximum=MAX_INPUT_HISTORY_DRAWS
+        canonical_history, field="canonical_history", maximum=max(1, len(canonical_history)) if isinstance(canonical_history, list) else 1
     )
     if date.fromisoformat(canonical[-1]["date"]) >= cutoff:
         _fail("reverse stress canonical history contains the isolated target or a later date.")

@@ -35,7 +35,6 @@ DEVELOPMENT_WINDOW_DRAWS = 10
 CV_FOLDS = 5
 # The explicit template catalogue defines today's search grammar. Candidate
 # generation, validation, storage, and evaluation apply no count-based ceiling.
-MAX_MEMORY_ENTRIES = 10000
 SOURCE = "GENERAL/offline-symbolic-discovery"
 PURPOSE = (
     "Append-only memory and development-date consumption ledger for GENERAL's "
@@ -285,7 +284,7 @@ def generate_hypotheses(training_history: list[dict[str, Any]]) -> list[dict[str
         training_history,
         pool_size=60,
         field="offline_discovery_history",
-        maximum=engine.MAX_INPUT_HISTORY_DRAWS,
+        maximum=max(1, len(training_history)),
     )
     if len(checked) < MIN_TRAIN_DRAWS:
         raise OfflineResearchError("At least two canonical historical draws are required for hypothesis generation.")
@@ -405,19 +404,19 @@ def evaluate_hypotheses(
         training_history,
         pool_size=60,
         field="offline_training_history",
-        maximum=engine.MAX_INPUT_HISTORY_DRAWS,
+        maximum=max(1, len(training_history)),
     )
     validation = engine._validate_rows(
         development_draws,
         pool_size=60,
         field="offline_development_draws",
-        maximum=engine.MAX_VALIDATION_DRAWS,
+        maximum=max(1, len(development_draws)),
     )
     pre_target = engine._validate_rows(
         pre_target_discovery_history,
         pool_size=60,
         field="offline_pre_target_discovery_history",
-        maximum=engine.MAX_INPUT_HISTORY_DRAWS,
+        maximum=max(1, len(pre_target_discovery_history)),
     )
     if len(training) < MIN_TRAIN_DRAWS:
         raise OfflineResearchError("Development split leaves fewer than two training draws.")
@@ -477,7 +476,7 @@ def evaluate_hypotheses(
             cutoff_date=target,
             number_pool_size=60,
             execution_spec=spec,
-            test_draw_count=min(DEVELOPMENT_WINDOW_DRAWS, engine.MAX_VALIDATION_DRAWS),
+            test_draw_count=DEVELOPMENT_WINDOW_DRAWS,
             min_train_draws=MIN_TRAIN_DRAWS,
         )
         if cross_validation.get("current_isolated_target_included") is not False:
@@ -697,9 +696,7 @@ def validate_memory_document(payload: Any) -> dict[str, Any]:
         or payload.get("schema_version") != MEMORY_SCHEMA_VERSION
         or payload.get("purpose") != PURPOSE
         or not isinstance(payload.get("entries"), list)
-        or len(payload["entries"]) > MAX_MEMORY_ENTRIES
         or not isinstance(payload.get("consumed_development_windows"), list)
-        or len(payload["consumed_development_windows"]) > MAX_MEMORY_ENTRIES
     ):
         raise OfflineResearchError("Offline memory root schema is invalid; failing closed.")
     if len(payload["entries"]) != len(payload["consumed_development_windows"]):

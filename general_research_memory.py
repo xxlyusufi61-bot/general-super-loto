@@ -1,10 +1,11 @@
-"""Append-only GENERAL research memory with sealed and offline namespaces.
+"""Append-only GENERAL research memory with sealed, offline, and target-independent namespaces.
 
 The sealed directional writer retains its claim/ledger binding and cannot modify
-the isolated offline_research namespace. The offline symbolic runner may append
-only to that namespace through this module and the existing generation-guarded
-research_memory state object. Neither path imports legacy formulas or raw archive
-rows into model context, and consumed draw rows are never copied into memory.
+either exploratory namespace. The offline symbolic and target-independent
+runners may append only to their own namespaces through this module and the
+existing generation-guarded research_memory state object. Neither path imports
+legacy formulas or raw archive rows into model context, and consumed draw rows
+are never copied into memory.
 """
 from __future__ import annotations
 
@@ -30,7 +31,7 @@ from general_execution_spec_dispatch import (
 )
 
 VERSION = "0.3.0"
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 PROJECT = "GENERAL Super Loto"
 RESEARCH_EPOCH = "general-open-research-memory-v2"
 RESEARCH_SCOPE_START = date(2020, 8, 2)
@@ -50,17 +51,11 @@ LEDGER_PATH = Path("general_evaluation_ledger.json")
 LESSONS_START = "<RESEARCH_LEARNING_NOTES_JSON>"
 LESSONS_END = "</RESEARCH_LEARNING_NOTES_JSON>"
 LESSON_KEYS = {"observations", "failed_approaches", "next_tests"}
-MAX_LESSON_ITEMS = 6
-MAX_LESSON_CHARS = 700
-MAX_CONTEXT_ENTRIES = 6
 # Conservative UTF-8 byte budgets. The active NVIDIA GLM-5.3-Flash endpoint
 # documents a 1,048,576-token context window; byte counts are a conservative
 # upper bound on tokenizer tokens. The final full-message guard reserves
 # additional room for request framing and the 8,192-token completion.
 MAX_CONTEXT_BYTES = 850_000
-MAX_OFFLINE_CONTEXT_BYTES = 800_000
-MAX_REPORT_CHARS = 9000
-MAX_ENTRIES = 10000
 HEX64 = re.compile(r"^[0-9a-f]{64}$")
 REPORT_DATE_PATTERN = re.compile(
     r"(?<![0-9])(?:\d{4}[-/]\d{2}[-/]\d{2}|\d{1,2}[./]\d{1,2}[./]\d{4}|\d{1,2}/\d{1,2}/\d{4})(?![0-9])"
@@ -638,6 +633,7 @@ def empty_memory() -> dict[str, Any]:
     # existing research_memory state object. It is not a fifth state-store object.
     from general_offline_hypothesis_discovery import empty_memory as empty_offline_memory
     from general_formula_forward_tracker import empty_tracking_document
+    from general_target_independent_research import empty_memory as empty_target_independent_memory
     return {
         "schema_version": SCHEMA_VERSION,
         "project": PROJECT,
@@ -651,6 +647,7 @@ def empty_memory() -> dict[str, Any]:
         "entries": [],
         "offline_research": empty_offline_memory(),
         "forward_formula_tracking": empty_tracking_document(),
+        "target_independent_research": empty_target_independent_memory(),
     }
 
 
@@ -727,7 +724,7 @@ def _validate_entry(entry: Any, expected_id: int) -> dict[str, Any]:
     if report_content_status == "STORED":
         if (
             not isinstance(report_content, str)
-            or not 1 <= len(report_content) <= MAX_REPORT_CHARS
+            or not report_content
             or entry["research_report_content_sha256"] != _sha(report_content.encode("utf-8"))
         ):
             raise ResearchMemoryError("Stored research-report content or its hash is invalid.")
@@ -813,9 +810,9 @@ def _validate_entry(entry: Any, expected_id: int) -> dict[str, Any]:
     if not isinstance(entry["learning_notes"], dict) or set(entry["learning_notes"]) != LESSON_KEYS:
         raise ResearchMemoryError("Stored learning notes are invalid.")
     for note_list in entry["learning_notes"].values():
-        if not isinstance(note_list, list) or len(note_list) > MAX_LESSON_ITEMS:
+        if not isinstance(note_list, list):
             raise ResearchMemoryError("Stored learning-note lists are invalid.")
-        if any(not isinstance(note, str) or not 5 <= len(note.strip()) <= MAX_LESSON_CHARS for note in note_list):
+        if any(not isinstance(note, str) or len(note.strip()) < 5 for note in note_list):
             raise ResearchMemoryError("Stored learning-note items are invalid.")
     _reject_number_values(entry["learning_notes"], "Stored learning notes")
     _reject_candidate_value_references(entry["learning_notes"], "Stored learning notes")
@@ -840,7 +837,7 @@ def _validate_entry(entry: Any, expected_id: int) -> dict[str, Any]:
             or feedback.get("spec_sha256") is None
         ):
             raise ResearchMemoryError("Evaluation feedback is not bound to this direction's frozen candidate.")
-        if not isinstance(feedback.get("interpretation"), str) or len(feedback["interpretation"]) > 300:
+        if not isinstance(feedback.get("interpretation"), str):
             raise ResearchMemoryError("Evaluation feedback interpretation is invalid.")
         for metric_group in ("holdout", "cross_validation"):
             group = feedback.get(metric_group)
@@ -855,7 +852,7 @@ def _validate_entry(entry: Any, expected_id: int) -> dict[str, Any]:
                             not isinstance(key, str)
                             or len(key) > 12
                             or type(count) is not int
-                            or not 0 <= count <= 10000
+                            or count < 0
                             for key, count in metric_value.items()
                         )
                     ):
@@ -988,23 +985,33 @@ def load_memory(path: str | Path = MEMORY_PATH) -> dict[str, Any]:
         raise ResearchMemoryError("Research-memory file could not be read as valid UTF-8 JSON.") from None
     legacy_keys = {"schema_version", "project", "research_epoch", "purpose", "entries"}
     schema3_keys = legacy_keys | {"offline_research"}
-    current_keys = schema3_keys | {"forward_formula_tracking"}
+    schema4_keys = schema3_keys | {"forward_formula_tracking"}
+    current_keys = schema4_keys | {"target_independent_research"}
     if not isinstance(payload, dict):
         raise ResearchMemoryError("Research-memory file has an invalid schema; failing closed.")
-    # Older schema-v2/v3 state is upgraded in memory only. The next legitimate
-    # generation-guarded research_memory write persists schema v4.
+    # Schema-v2/v3/v4 state is upgraded in memory only. The next legitimate
+    # generation-guarded research_memory write persists schema v5.
     if payload.get("schema_version") == 2 and set(payload) == legacy_keys:
         payload = dict(payload)
         payload["schema_version"] = SCHEMA_VERSION
         from general_offline_hypothesis_discovery import empty_memory as empty_offline_memory
         from general_formula_forward_tracker import empty_tracking_document
+        from general_target_independent_research import empty_memory as empty_target_independent_memory
         payload["offline_research"] = empty_offline_memory()
         payload["forward_formula_tracking"] = empty_tracking_document()
+        payload["target_independent_research"] = empty_target_independent_memory()
     elif payload.get("schema_version") == 3 and set(payload) == schema3_keys:
         payload = dict(payload)
         payload["schema_version"] = SCHEMA_VERSION
         from general_formula_forward_tracker import empty_tracking_document
+        from general_target_independent_research import empty_memory as empty_target_independent_memory
         payload["forward_formula_tracking"] = empty_tracking_document()
+        payload["target_independent_research"] = empty_target_independent_memory()
+    elif payload.get("schema_version") == 4 and set(payload) == schema4_keys:
+        payload = dict(payload)
+        payload["schema_version"] = SCHEMA_VERSION
+        from general_target_independent_research import empty_memory as empty_target_independent_memory
+        payload["target_independent_research"] = empty_target_independent_memory()
     if (
         set(payload) != current_keys
         or type(payload.get("schema_version")) is not int
@@ -1013,14 +1020,15 @@ def load_memory(path: str | Path = MEMORY_PATH) -> dict[str, Any]:
         or payload.get("research_epoch") != RESEARCH_EPOCH
         or not isinstance(payload.get("purpose"), str)
         or not isinstance(payload.get("entries"), list)
-        or len(payload["entries"]) > MAX_ENTRIES
     ):
         raise ResearchMemoryError("Research-memory file has an invalid schema; failing closed.")
     from general_offline_hypothesis_discovery import validate_memory_document
     from general_formula_forward_tracker import validate_tracking_document
+    from general_target_independent_research import validate_memory_document as validate_target_independent_memory
     try:
         validate_memory_document(payload["offline_research"])
         validate_tracking_document(payload["forward_formula_tracking"])
+        validate_target_independent_memory(payload["target_independent_research"])
     except Exception as exc:
         raise ResearchMemoryError(
             "A GENERAL research-memory namespace failed its independent validator: "
@@ -1039,7 +1047,11 @@ def load_memory(path: str | Path = MEMORY_PATH) -> dict[str, Any]:
         previous_target = current_target
     from general_formula_forward_tracker import validate_tracking_sources
     try:
-        validate_tracking_sources(payload["forward_formula_tracking"], payload["entries"])
+        validate_tracking_sources(
+            payload["forward_formula_tracking"],
+            payload["entries"],
+            payload["target_independent_research"],
+        )
     except Exception as exc:
         raise ResearchMemoryError(
             "Forward formula tracking provenance failed its GENERAL-memory binding: "
@@ -1087,6 +1099,104 @@ def append_offline_research_memory(
     }
 
 
+def append_target_independent_research_memory(
+    updated_research: dict[str, Any],
+    *,
+    path: str | Path = MEMORY_PATH,
+) -> dict[str, Any]:
+    """Append exactly one target-independent catalogue batch to the existing state object."""
+    from general_target_independent_research import validate_memory_document
+    current = load_memory(path)
+    previous = current["target_independent_research"]
+    # Check cursor monotonicity before deep validation so a rewind/missing
+    # receipt is rejected as an append violation, not mistaken for a new valid
+    # empty document.
+    raw_last = updated_research.get("last_batch") if isinstance(updated_research, dict) else None
+    raw_cursor = updated_research.get("next_candidate_index") if isinstance(updated_research, dict) else None
+    if (
+        not isinstance(raw_last, dict)
+        or type(raw_cursor) is not int
+        or raw_last.get("start_index") != previous["next_candidate_index"]
+        or raw_last.get("end_index") != raw_cursor
+        or raw_cursor <= previous["next_candidate_index"]
+    ):
+        raise ResearchMemoryError(
+            "Target-independent learning must advance exactly one append-only catalogue batch."
+        )
+    checked = validate_memory_document(updated_research)
+    last = checked.get("last_batch")
+    old_last = previous.get("last_batch")
+    if (
+        last is None
+        or last["start_index"] != previous["next_candidate_index"]
+        or last["end_index"] != checked["next_candidate_index"]
+        or checked["next_candidate_index"] <= previous["next_candidate_index"]
+        or checked["total_candidates_tested"] - previous["total_candidates_tested"] != last["candidate_count"]
+        or checked["total_batches"] != previous["total_batches"] + 1
+        or checked["promising_candidates"][:len(previous["promising_candidates"])]
+            != previous["promising_candidates"]
+        or any(
+            checked["family_test_counts"][family] < previous["family_test_counts"][family]
+            for family in checked["family_test_counts"]
+        )
+    ):
+        raise ResearchMemoryError(
+            "Target-independent learning must advance exactly one append-only catalogue batch."
+        )
+    new_candidates = checked["promising_candidates"][len(previous["promising_candidates"]):]
+    if len(new_candidates) != last["candidate_count"]:
+        raise ResearchMemoryError(
+            "Every successfully tested target-independent candidate must be retained in the append-only catalogue."
+        )
+    if any(
+        not (
+            last["start_index"] <= candidate["catalogue_index"] < last["end_index"]
+            and candidate["discovery_target_date"] == last["isolated_target_date"]
+            and candidate["discovery_archive_sha256"] == last["discovery_archive_sha256"]
+            and candidate["discovery_window_start_date"] == last["history_start_date"]
+            and candidate["discovery_window_end_date"] == last["history_end_date"]
+            and candidate["discovery_window_draw_count"] == last["discovery_window_draw_count"]
+            and candidate["discovered_at_utc"] == last["created_at_utc"]
+        )
+        for candidate in new_candidates
+    ):
+        raise ResearchMemoryError(
+            "New symbolic candidates do not match the exact target, prefix, and batch receipt."
+        )
+    if any(
+        checked["family_test_counts"][family] - previous["family_test_counts"][family]
+        != last["family_test_counts"][family]
+        for family in checked["family_test_counts"]
+    ):
+        raise ResearchMemoryError(
+            "Target-independent family counters do not match the exact appended batch."
+        )
+    if old_last is not None and last["start_index"] != old_last["end_index"]:
+        raise ResearchMemoryError("Target-independent catalogue batches must be contiguous.")
+    updated = dict(current)
+    updated["target_independent_research"] = checked
+    target = Path(path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    temporary = target.with_name(target.name + ".tmp")
+    temporary.write_text(
+        json.dumps(updated, ensure_ascii=False, indent=2, allow_nan=False) + "\n",
+        encoding="utf-8",
+    )
+    verified = load_memory(temporary)
+    if verified != updated:
+        raise ResearchMemoryError("Target-independent research append failed read-back validation.")
+    temporary.replace(target)
+    return {
+        "status": "APPENDED",
+        "total_candidates_tested": checked["total_candidates_tested"],
+        "total_batches": checked["total_batches"],
+        "promising_candidates": len(checked["promising_candidates"]),
+        "sealed_entries_unchanged": True,
+        "offline_entries_unchanged": True,
+        "forward_tracking_unchanged": True,
+    }
+
+
 def _parse_learning_notes(report: str) -> dict[str, list[str]]:
     empty = {key: [] for key in LESSON_KEYS}
     if report.count(LESSONS_START) == 0 and report.count(LESSONS_END) == 0:
@@ -1108,12 +1218,12 @@ def _parse_learning_notes(report: str) -> dict[str, list[str]]:
     result: dict[str, list[str]] = {}
     for key in LESSON_KEYS:
         items = value[key]
-        if not isinstance(items, list) or len(items) > MAX_LESSON_ITEMS:
+        if not isinstance(items, list):
             raise ResearchMemoryError("Learning-notes " + key + " list is invalid.")
         checked = []
         for item in items:
-            if not isinstance(item, str) or not 5 <= len(item.strip()) <= MAX_LESSON_CHARS:
-                raise ResearchMemoryError("Learning-notes items must be bounded text.")
+            if not isinstance(item, str) or len(item.strip()) < 5:
+                raise ResearchMemoryError("Learning-notes items must be non-empty text.")
             checked.append(item.strip())
         result[key] = checked
     _reject_number_values(result, "Learning-notes block")
@@ -1135,9 +1245,6 @@ def _sanitize_research_report(
     if not isinstance(report, str):
         return None, "OMITTED_UNSUPPORTED_FORMAT"
     normalized = report.replace("\r\n", "\n").replace("\r", "\n")
-    if len(normalized) > MAX_REPORT_CHARS:
-        return None, "OMITTED_SIZE_LIMIT"
-
     blocks = (
         ("<RULE_CHANGE_REQUEST_JSON>", "</RULE_CHANGE_REQUEST_JSON>",
          "[Structured rule-change request omitted from research memory; separate approval path applies.]"),
@@ -1206,7 +1313,7 @@ def _safe_metric_summary(value: Any) -> dict[str, Any]:
                 isinstance(key, str)
                 and len(key) <= 12
                 and type(count) is int
-                and 0 <= count <= 10000
+                and count >= 0
             ):
                 safe_distribution[key] = count
         if safe_distribution:
@@ -1748,8 +1855,6 @@ def record_cycle(
         additions.append(entry)
     if not additions:
         return {"status": "NO_DIRECTIONAL_RECORDS", "entries_added": 0}
-    if len(memory["entries"]) + len(additions) > MAX_ENTRIES:
-        raise ResearchMemoryError("Research memory reached its safety limit; no entries were written.")
     memory["entries"].extend(additions)
     _write_memory(memory, memory_path)
     return {
@@ -1878,8 +1983,11 @@ def _write_memory(memory: dict[str, Any], path: str | Path) -> None:
         memory.keys() != checked.keys()
         or memory["entries"][:len(checked["entries"])] != checked["entries"]
         or memory["offline_research"] != checked["offline_research"]
+        or memory["target_independent_research"] != checked["target_independent_research"]
     ):
-        raise ResearchMemoryError("Memory update is not append-only; sealed entries or the offline namespace changed.")
+        raise ResearchMemoryError(
+            "Memory update is not append-only; sealed, offline, or target-independent research changed."
+        )
     from general_formula_forward_tracker import is_append_only_update
     if not is_append_only_update(
         checked["forward_formula_tracking"], memory["forward_formula_tracking"]
@@ -1887,7 +1995,11 @@ def _write_memory(memory: dict[str, Any], path: str | Path) -> None:
         raise ResearchMemoryError("Forward formula tracking may only be extended append-only.")
     from general_formula_forward_tracker import validate_tracking_sources
     try:
-        validate_tracking_sources(memory["forward_formula_tracking"], memory["entries"])
+        validate_tracking_sources(
+            memory["forward_formula_tracking"],
+            memory["entries"],
+            memory["target_independent_research"],
+        )
     except Exception as exc:
         raise ResearchMemoryError(
             "Forward formula tracking update lacks an exact GENERAL source-memory entry: "
@@ -1940,44 +2052,81 @@ def update_forward_formula_tracking(
 
 
 def _compact_proposal(proposal: dict[str, Any]) -> dict[str, Any]:
-    """Keep the useful mathematical core while bounding prompt size."""
-    limits = {
-        "proposed_family": 180,
-        "hypothesis": 420,
-        "exact_definition": 850,
-        "inputs": 280,
-        "output_rule": 420,
-        "parameter_policy": 280,
-        "selection_policy": 280,
-        "falsification_criterion": 280,
-    }
-    compact = {
-        "hypothesis_id": proposal["hypothesis_id"],
-        "discovery_direction": proposal["discovery_direction"],
-        "truncated_fields": [],
-    }
-    for key, limit in limits.items():
-        value = proposal.get(key)
-        if isinstance(value, str) and len(value) > limit:
-            compact[key] = value[:limit - 16] + " [TRUNCATED]"
-            compact["truncated_fields"].append(key)
-        else:
-            compact[key] = value
-    risks = proposal.get("known_risks", [])
-    compact["known_risks"] = []
-    for item in risks[:2]:
-        if not isinstance(item, str):
+    """Preserve the complete validated proposal; the provider byte budget is enforced later."""
+    return dict(proposal)
+
+
+def _target_independent_context_item(
+    target_independent: dict[str, Any],
+    target_date: date,
+    package_start_date: str | None,
+    now: datetime,
+) -> dict[str, Any] | None:
+    """Project recent frozen symbolic candidates into a later forward-only prompt."""
+    from general_target_independent_research import _validate_candidate_record
+
+    eligible = []
+    for candidate in target_independent["promising_candidates"]:
+        _validate_candidate_record(candidate)
+        discovery_date = date.fromisoformat(candidate["discovery_target_date"])
+        if discovery_date >= target_date:
             continue
-        if len(item) > 160:
-            compact["known_risks"].append(item[:144] + " [TRUNCATED]")
-            compact["truncated_fields"].append("known_risks")
-        else:
-            compact["known_risks"].append(item)
-    compact["evaluation_protocols"] = list(proposal.get("evaluation_protocols", []))
-    return compact
+        if package_start_date is not None and candidate["discovery_target_date"] >= package_start_date:
+            continue
+        discovered_at = _validate_timestamp(candidate["discovered_at_utc"])
+        if (
+            discovered_at >= now
+            or discovered_at.date() >= target_date
+            or (
+                package_start_date is not None
+                and discovered_at.date().isoformat() >= package_start_date
+            )
+        ):
+            continue
+        eligible.append(candidate)
+    if not eligible:
+        return None
 
-
-
+    # Transfer every eligible candidate in catalogue generation order. The
+    # provider byte budget is the only context-size guard; if the complete set
+    # cannot fit, fail closed rather than silently dropping candidates.
+    selected = eligible
+    context = {
+        "context_schema_version": 1,
+        "prior_target_date": selected[-1]["discovery_target_date"],
+        "prior_recorded_at_utc": selected[-1]["discovered_at_utc"],
+        "for_target_date": target_date.isoformat(),
+        "package_start_date": package_start_date,
+        "source": "GENERAL/target-independent-symbolic-discovery",
+        "direction": "forward",
+        "status": "EXPLORATORY_ONLY",
+        "candidate_selection": "NONE",
+        "candidate_transfer_mode": "FULL_GENERATION_ORDER",
+        "candidates_in_memory": len(eligible),
+        "candidates_in_context": len(selected),
+        "candidate_context_truncated": len(selected) < len(eligible),
+        "candidates": selected,
+        "predictive_evidence": False,
+        "independent_confirmation": False,
+        "interpretation": (
+            "These are complete frozen symbolic candidates transferred only as prior forward-direction "
+            "research context. The projection includes the most recently generated records, not the "
+            "highest-scoring records; its order is not a ranking. Their walk-forward and CV results reuse "
+            "historical discovery data and are not predictive evidence or independent confirmation. "
+            "Do not promote them or call them successful. Current-target and post-target values were not "
+            "used to generate their definitions."
+        ),
+        "holdout_reuse": (
+            "FORBIDDEN; historical metrics are exploratory feedback only. Any future validation must "
+            "use a strictly later draw after the candidate discovery date."
+        ),
+    }
+    _reject_number_values(context, "Target-independent forward context")
+    if len(_canonical([context])) > MAX_CONTEXT_BYTES:
+        raise ResearchMemoryError(
+            "Target-independent candidate context exceeds its byte budget; no partial context was emitted."
+        )
+    return context
 
 
 def direction_context(
@@ -1985,10 +2134,9 @@ def direction_context(
     target_date: str,
     *,
     memory_path: str | Path = MEMORY_PATH,
-    limit: int = MAX_CONTEXT_ENTRIES,
     package_start_date: str | None = None,
 ) -> list[dict[str, Any]]:
-    """Return bounded same-direction GENERAL history and forward-only offline learning."""
+    """Return all eligible same-direction GENERAL history and forward-only offline learning."""
     if direction not in {"forward", "reverse"}:
         raise ResearchMemoryError("Direction must be forward or reverse.")
     try:
@@ -1997,13 +2145,33 @@ def direction_context(
         raise ResearchMemoryError("Current target date is invalid.") from None
     if current_target.isoformat() != target_date:
         raise ResearchMemoryError("Current target date is not canonical.")
-    if type(limit) is not int or not 1 <= limit <= MAX_CONTEXT_ENTRIES:
-        raise ResearchMemoryError("Research-memory context limit is invalid.")
     if package_start_date is not None:
         package_start_date = date.fromisoformat(package_start_date).isoformat()
     memory = load_memory(memory_path)
     now = datetime.now(timezone.utc)
     context = []
+
+    # Target-independent symbolic candidates are eligible only in later
+    # forward research. Their own discovery target and every package start
+    # boundary must be strictly earlier than the current forward target.
+    if direction == "forward":
+        # Some isolated unit fixtures intentionally model only the older
+        # directional/offline namespaces. A missing optional symbolic namespace
+        # is equivalent to an empty catalogue; persisted production memory is
+        # still schema-validated by load_memory before this point.
+        if "target_independent_research" in memory:
+            target_independent_state = memory["target_independent_research"]
+        else:
+            from general_target_independent_research import empty_memory as empty_target_independent_memory
+            target_independent_state = empty_target_independent_memory()
+        target_independent_context = _target_independent_context_item(
+            target_independent_state,
+            current_target,
+            package_start_date,
+            now,
+        )
+        if target_independent_context is not None:
+            context.append(target_independent_context)
 
     # The offline symbolic namespace is forward-only. In V3 it is eligible
     # only when both its discovery interval and every consumed development date
@@ -2013,7 +2181,7 @@ def direction_context(
             item["cycle_id"]: item
             for item in memory["offline_research"].get("consumed_development_windows", [])
         }
-        for offline_entry in reversed(memory["offline_research"]["entries"]):
+        for offline_entry in memory["offline_research"]["entries"]:
             if date.fromisoformat(offline_entry["target_date"]) > current_target:
                 continue
             if _validate_timestamp(offline_entry["created_at_utc"]) >= now:
@@ -2081,17 +2249,18 @@ def direction_context(
             }
             _reject_number_values(offline_context, "Offline directional context")
             offline_size = len(_canonical([offline_context]))
-            if offline_size > MAX_OFFLINE_CONTEXT_BYTES:
-                raise ResearchMemoryError(
-                    "Complete offline candidate context exceeds its dedicated byte budget; "
-                    "all candidates were retained and no prompt context was emitted."
-                )
             if offline_size > MAX_CONTEXT_BYTES:
                 raise ResearchMemoryError(
-                    "Offline development provenance exceeds the bounded forward context."
+                    "Complete offline candidate context exceeds the provider byte budget; "
+                    "all candidates were retained and no prompt context was emitted."
                 )
-            context.append(offline_context)
-            break
+            candidate_context = context + [offline_context]
+            if len(_canonical(candidate_context)) > MAX_CONTEXT_BYTES:
+                raise ResearchMemoryError(
+                    "Complete same-direction offline context exceeds the provider byte budget; "
+                    "all eligible records were retained and no partial context was emitted."
+                )
+            context = candidate_context
 
     entries = [
         item for item in memory["entries"]
@@ -2139,8 +2308,11 @@ def direction_context(
         }
         _reject_number_values(compact, "Directional context")
         candidate_context = context + [compact]
-        if len(candidate_context) > limit or len(_canonical(candidate_context)) > MAX_CONTEXT_BYTES:
-            continue
+        if len(_canonical(candidate_context)) > MAX_CONTEXT_BYTES:
+            raise ResearchMemoryError(
+                "Complete directional research context exceeds the provider byte budget; "
+                "all eligible records were retained and no partial context was emitted."
+            )
         context = candidate_context
     return context
 

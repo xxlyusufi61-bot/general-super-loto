@@ -1,6 +1,9 @@
+import io
 import json
 import tempfile
 import unittest
+from contextlib import redirect_stdout
+from unittest.mock import patch
 from datetime import date, timedelta
 from pathlib import Path
 
@@ -75,6 +78,131 @@ def assert_no_draw_number_sets(test_case, value):
     elif isinstance(value, list):
         for nested in value:
             assert_no_draw_number_sets(test_case, nested)
+
+
+class PendingClaimStateTests(unittest.TestCase):
+    def test_any_claimed_ledger_entry_blocks_offline_research_even_without_active_archive_match(self):
+        self.assertFalse(sealed.ledger_has_pending_claim({"entries": []}))
+        claimed = {
+            "entries": [
+                {"claim_id": "a" * 64, "state": "CLAIMED"},
+            ]
+        }
+        self.assertTrue(sealed.ledger_has_pending_claim(claimed))
+
+    def test_exposed_v3_package_also_blocks_target_independent_offline_research(self):
+        reserved = {
+            "entries": [],
+            "discovery_exposures": [{
+                "kind": "RESEARCH_PACKAGE",
+                "exposure_id": "b" * 64,
+            }],
+        }
+        self.assertFalse(sealed.ledger_has_pending_claim(reserved))
+        exposed = {
+            "entries": [],
+            "discovery_exposures": [
+                {
+                    "kind": "RESEARCH_PACKAGE",
+                    "exposure_id": "b" * 64,
+                },
+                {
+                    "kind": "RESEARCH_PACKAGE_STATUS",
+                    "exposure_id": "b" * 64,
+                    "state": "EXPOSED",
+                },
+            ],
+        }
+        self.assertTrue(sealed.ledger_has_pending_claim(exposed))
+        evaluated = {
+            "entries": [],
+            "discovery_exposures": [
+                {
+                    "kind": "RESEARCH_PACKAGE",
+                    "exposure_id": "b" * 64,
+                },
+                {
+                    "kind": "RESEARCH_PACKAGE_STATUS",
+                    "exposure_id": "b" * 64,
+                    "state": "EXPOSED",
+                },
+                {
+                    "kind": "RESEARCH_PACKAGE_STATUS",
+                    "exposure_id": "b" * 64,
+                    "state": "EVALUATED",
+                },
+            ],
+        }
+        self.assertFalse(sealed.ledger_has_pending_claim(evaluated))
+
+    def test_nonterminal_or_multiple_claimed_entries_fail_closed(self):
+        invalid_ledgers = (
+            {
+                "entries": [
+                    {"claim_id": "a" * 64, "state": "CLAIMED"},
+                    {"claim_id": "b" * 64, "state": "EVALUATED"},
+                ]
+            },
+            {
+                "entries": [
+                    {"claim_id": "a" * 64, "state": "CLAIMED"},
+                    {"claim_id": "b" * 64, "state": "CLAIMED"},
+                ]
+            },
+        )
+        for ledger in invalid_ledgers:
+            with self.subTest(ledger=ledger):
+                with self.assertRaisesRegex(
+                    sealed.SealedEvaluationError,
+                    "manual recovery is required",
+                ):
+                    sealed.ledger_has_pending_claim(ledger)
+
+    def test_pending_claim_cli_writes_real_newline_separated_github_outputs(self):
+        with tempfile.TemporaryDirectory() as temp:
+            output = Path(temp) / "github-output"
+            pending = {
+                "claim_id": "c" * 64,
+                "target_date": "2026-12-10",
+            }
+            with patch.object(
+                sealed,
+                "pending_claim_for_archive",
+                return_value=pending,
+            ), redirect_stdout(io.StringIO()):
+                self.assertEqual(
+                    sealed.main([
+                        "pending-claim",
+                        "--archive", "unused-archive.json",
+                        "--github-output", str(output),
+                    ]),
+                    0,
+                )
+            self.assertEqual(
+                output.read_text(encoding="utf-8"),
+                "pending_claim=true\npending_claim_id=" + ("c" * 64) + "\n",
+            )
+
+    def test_pending_claim_state_cli_writes_a_real_github_output_line(self):
+        with tempfile.TemporaryDirectory() as temp:
+            output = Path(temp) / "github-output"
+            with patch.object(
+                sealed,
+                "load_ledger",
+                return_value={"entries": []},
+            ), redirect_stdout(io.StringIO()):
+                self.assertEqual(
+                    sealed.main([
+                        "pending-claim-state",
+                        "--ledger", "unused-ledger.json",
+                        "--github-output", str(output),
+                    ]),
+                    0,
+                )
+            self.assertEqual(
+                output.read_text(encoding="utf-8"),
+                "pending_claim=false\n",
+            )
 
 
 class SealedEvaluationTests(unittest.TestCase):

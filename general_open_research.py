@@ -464,6 +464,91 @@ def build_messages(
                     "Offline candidate context is incomplete or contains a partial/duplicate record; "
                     "no candidate set was sent."
                 )
+        elif item.get("source") == "GENERAL/target-independent-symbolic-discovery":
+            import general_target_independent_research as target_independent
+            context_keys = {
+                "context_schema_version", "prior_target_date", "prior_recorded_at_utc",
+                "for_target_date", "package_start_date", "source", "direction",
+                "status", "candidate_selection", "candidate_transfer_mode",
+                "candidates_in_memory", "candidates_in_context",
+                "candidate_context_truncated", "candidates", "predictive_evidence",
+                "independent_confirmation", "interpretation", "holdout_reuse",
+            }
+            candidates = item.get("candidates")
+            candidate_ids = []
+            candidate_indices = []
+            valid_records = isinstance(candidates, list) and bool(candidates)
+            if valid_records:
+                for candidate in candidates:
+                    try:
+                        target_independent._validate_candidate_record(candidate)
+                    except Exception:
+                        valid_records = False
+                        break
+                    candidate_id = candidate.get("candidate_id")
+                    if not isinstance(candidate_id, str) or not candidate_id:
+                        valid_records = False
+                        break
+                    candidate_ids.append(candidate_id)
+                    candidate_indices.append(candidate["catalogue_index"])
+            try:
+                context_target = date.fromisoformat(item["for_target_date"])
+                package_start = (
+                    date.fromisoformat(item["package_start_date"])
+                    if item.get("package_start_date") is not None else None
+                )
+            except (KeyError, TypeError, ValueError):
+                raise ValueError("Target-independent context has invalid forward target chronology.") from None
+            if (
+                set(item) != context_keys
+                or item.get("context_schema_version") != 1
+                or item.get("source") != "GENERAL/target-independent-symbolic-discovery"
+                or item.get("direction") != "forward"
+                or item.get("status") != "EXPLORATORY_ONLY"
+                or context_target.isoformat() != item.get("for_target_date")
+                or context_target.isoformat() != target
+                or (
+                    package_start is not None
+                    and package_start.isoformat() != item.get("package_start_date")
+                )
+                or item.get("candidate_transfer_mode") != "FULL_GENERATION_ORDER"
+                or not valid_records
+                or len(candidate_ids) != len(set(candidate_ids))
+                or candidate_indices != sorted(set(candidate_indices))
+                or item.get("prior_target_date") != candidates[-1].get("discovery_target_date")
+                or item.get("prior_recorded_at_utc") != candidates[-1].get("discovered_at_utc")
+                or type(item.get("candidates_in_memory")) is not int
+                or type(item.get("candidates_in_context")) is not int
+                or item["candidates_in_memory"] < item["candidates_in_context"]
+                or item["candidates_in_context"] != len(candidates)
+                or not candidates
+                or type(item.get("candidate_context_truncated")) is not bool
+                or item["candidate_context_truncated"] != (
+                    item["candidates_in_memory"] != item["candidates_in_context"]
+                )
+                or item.get("candidate_selection") != "NONE"
+                or item.get("predictive_evidence") is not False
+                or item.get("independent_confirmation") is not False
+                or any(
+                    date.fromisoformat(candidate["discovery_target_date"]) >= context_target
+                    or datetime.fromisoformat(
+                        candidate["discovered_at_utc"].replace("Z", "+00:00")
+                    ).date() >= context_target
+                    or (
+                        package_start is not None
+                        and (
+                            date.fromisoformat(candidate["discovery_target_date"]) >= package_start
+                            or datetime.fromisoformat(
+                                candidate["discovered_at_utc"].replace("Z", "+00:00")
+                            ).date() >= package_start
+                        )
+                    )
+                    for candidate in candidates
+                )
+            ):
+                raise ValueError(
+                    "Target-independent candidate context is incomplete, duplicated, or not strictly pre-target."
+                )
     if prior_memory:
         system += (
             "\nPRIOR GENERAL-INTERNAL RESEARCH MEMORY POLICY (SAME DIRECTION ONLY):\n"
@@ -477,7 +562,16 @@ def build_messages(
             "formulas; their consumed development metrics are historical context only. In that record, the "
             "each candidate is a complete validated record. Preserve its proposal, exact DSL AST, "
             "specification hash, training signal, synthetic-test metadata, and all forward/CV/reverse "
-            "metrics. Candidates remain in original generation order and do not imply ranking or automatic selection. Current proposals and the "
+            "metrics. Candidates remain in original generation order and do not imply ranking or automatic selection. "
+            "Records sourced from GENERAL/target-independent-symbolic-discovery are a separate forward-only "
+            "catalogue of frozen local DSL candidates. Their historical walk-forward and CV metrics are "
+            "exploratory feedback only, not predictive evidence, independent confirmation, or a ranking. "
+            "They are transferred by recent catalogue generation order, not historical score. Do not treat "
+            "them as approved formulas, do not promote them, and do not copy their legacy DSL AST into a "
+            "different DSL schema. Use them only as prior research ideas; any new executable proposal must be "
+            "re-derived exactly in the current direction's permitted DSL and pass all coordinator checks. "
+            "A candidate may be tested prospectively only on a strictly later draw, never on its own "
+            "discovery target or any earlier draw. Current proposals and the "
             "frozen candidate must still be ordered using only this run's discovery data; never rank a "
             "candidate using prior holdout scores. Verify claims against only this direction's permitted "
             "discovery data. For this later target, historical rows from prior HOLDOUTs and offline-development windows are ordinary pre-target discovery inputs; their old scores remain historical feedback and must never be described as fresh "

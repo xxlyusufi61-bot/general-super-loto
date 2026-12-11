@@ -690,8 +690,9 @@ class DirectionalMemoryContextTests(unittest.TestCase):
         payload = memory.empty_memory()
         payload["entries"] = [valid, overlapping]
         with tempfile.TemporaryDirectory() as directory:
+            import json
             path = Path(directory) / "memory.json"
-            write_json(path, payload)
+            path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
             context = memory.direction_context(
                 "forward", "2026-11-26",
                 memory_path=path,
@@ -720,13 +721,13 @@ class DirectionalMemoryContextTests(unittest.TestCase):
         self.assertEqual(reverse[0]["direction"], "reverse")
         self.assertNotIn("2026-11-05", [item["prior_target_date"] for item in forward])
 
-    def test_large_memory_entry_is_compacted_without_discarding_all_feedback(self):
+    def test_large_memory_entry_and_learning_notes_are_preserved_without_truncation(self):
         entry = sample_entry("forward", 1, "2026-11-04")
         entry["proposals"][0]["proposed_family"] = "A" * 1800
         entry["learning_notes"] = {
-            "observations": ["An observation with enough detail. " * 15],
-            "failed_approaches": ["A failed approach with enough detail. " * 15],
-            "next_tests": ["A next test with enough detail. " * 15],
+            "observations": ["An observation with enough detail. " * 30 for _ in range(8)],
+            "failed_approaches": ["A failed approach with enough detail. " * 30 for _ in range(8)],
+            "next_tests": ["A next test with enough detail. " * 30 for _ in range(8)],
         }
         entry["content_sha256"] = _hash_entry(entry)
         with tempfile.TemporaryDirectory() as directory:
@@ -738,9 +739,9 @@ class DirectionalMemoryContextTests(unittest.TestCase):
         self.assertEqual(len(context), 1)
         self.assertEqual(context[0]["proposals_in_memory"], 1)
         self.assertEqual(len(context[0]["hypotheses"]), 1)
-        self.assertLessEqual(len(context[0]["hypotheses"][0]["proposed_family"]), 180)
-        self.assertIn("proposed_family", context[0]["hypotheses"][0]["truncated_fields"])
-        self.assertIn("[TRUNCATED]", context[0]["hypotheses"][0]["proposed_family"])
+        self.assertEqual(len(context[0]["hypotheses"][0]["proposed_family"]), 1800)
+        self.assertNotIn("truncated_fields", context[0]["hypotheses"][0])
+        self.assertEqual(context[0]["learning_notes"], entry["learning_notes"])
         self.assertLessEqual(len(memory._canonical(context)), memory.MAX_CONTEXT_BYTES)
 
     def test_offline_context_keeps_every_candidate_and_prior_directional_history(self):
@@ -848,7 +849,7 @@ class DirectionalMemoryContextTests(unittest.TestCase):
         ))
         self.assertLessEqual(
             len(memory._canonical([offline_context])),
-            memory.MAX_OFFLINE_CONTEXT_BYTES,
+            memory.MAX_CONTEXT_BYTES,
         )
         self.assertLessEqual(
             len(memory._canonical(forward_context)),
@@ -938,7 +939,7 @@ class DirectionalMemoryContextTests(unittest.TestCase):
         self.assertTrue(all("execution_spec" in candidate for candidate in offline_context["candidates"]))
         self.assertLessEqual(
             len(memory._canonical([offline_context])),
-            memory.MAX_OFFLINE_CONTEXT_BYTES,
+            memory.MAX_CONTEXT_BYTES,
         )
 
     def test_offline_context_over_budget_fails_closed_without_partial_candidate_list(self):
@@ -946,7 +947,7 @@ class DirectionalMemoryContextTests(unittest.TestCase):
             "hypothesis_id": "HYP-001",
             "family": "large synthetic family",
             "template_id": "large-template",
-            "proposal": {"exact_definition": "x" * (memory.MAX_OFFLINE_CONTEXT_BYTES + 100)},
+            "proposal": {"exact_definition": "x" * (memory.MAX_CONTEXT_BYTES + 100)},
             "specification_sha256": "a" * 64,
             "training_signal": {},
             "synthetic_tests": {},
@@ -964,6 +965,262 @@ class DirectionalMemoryContextTests(unittest.TestCase):
         with patch.object(memory, "load_memory", return_value=synthetic_memory):
             with self.assertRaisesRegex(memory.ResearchMemoryError, "byte budget"):
                 memory.direction_context("forward", "2026-11-11")
+
+    def test_target_independent_candidates_are_forward_only_and_strictly_pre_target(self):
+        import general_target_independent_research as target_independent
+
+        candidate = target_independent.candidate_at(0)
+        candidate.update({
+            "synthetic_tests": {
+                "status": "PASS",
+                "synthetic_cases": 3,
+                "ranked_values_checked": 60,
+            },
+            "walk_forward": {
+                "validation_draw_count": 30,
+                "mean_hits_out_of_6": 1.2,
+                "standard_error_of_mean_hits": 0.1,
+                "uniform_random_expected_hits_out_of_6": 0.6,
+                "zero_hit_count": 1,
+                "six_hit_count": 0,
+                "predictive_evidence": False,
+                "independent_confirmation": False,
+            },
+            "time_ordered_cross_validation": {
+                "fold_count": 5,
+                "validation_draw_count": 30,
+                "mean_hits_out_of_6": 1.2,
+                "uniform_random_expected_hits_out_of_6": 0.6,
+                "predictive_evidence": False,
+                "independent_confirmation": False,
+            },
+            "discovery_target_date": "2026-12-03",
+            "discovery_archive_sha256": "a" * 64,
+            "discovery_window_start_date": "2020-08-02",
+            "discovery_window_end_date": "2026-12-01",
+            "discovery_window_draw_count": 1000,
+            "discovered_at_utc": "2026-12-04T00:00:00+00:00",
+        })
+        target_independent._validate_candidate_record(candidate)
+
+        payload = memory.empty_memory()
+        namespace = payload["target_independent_research"]
+        namespace["next_candidate_index"] = 1
+        namespace["total_candidates_tested"] = 1
+        namespace["total_batches"] = 1
+        namespace["family_test_counts"][candidate["family"]] = 1
+        namespace["promising_candidates"] = [candidate]
+        namespace["last_batch"] = {
+            "start_index": 0,
+            "end_index": 1,
+            "candidate_count": 1,
+            "archive_sha256": "a" * 64,
+            "discovery_archive_sha256": "a" * 64,
+            "discovery_window_draw_count": 1000,
+            "family_test_counts": {
+                family: 1 if family == candidate["family"] else 0
+                for family in target_independent.FAMILIES
+            },
+            "history_start_date": "2020-08-02",
+            "history_end_date": "2026-12-01",
+            "test_start_date": "2026-10-01",
+            "test_end_date": "2026-12-01",
+            "isolated_target_date": "2026-12-03",
+            "test_draw_count": 30,
+            "mean_hits_out_of_6": 1.2,
+            "random_baseline": 0.6,
+            "created_at_utc": datetime.now(timezone.utc).isoformat(),
+            "candidate_generation_used_archive_values": False,
+            "active_target_excluded_from_scoring": True,
+            "active_target_numbers_used_for_scoring": False,
+            "candidate_selection": "NONE",
+            "predictive_evidence": False,
+        }
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "memory.json"
+            write_json(path, payload)
+            forward = memory.direction_context(
+                "forward",
+                "2026-12-10",
+                memory_path=path,
+                package_start_date="2026-12-08",
+            )
+            reverse = memory.direction_context(
+                "reverse",
+                "2026-12-10",
+                memory_path=path,
+                package_start_date="2026-12-08",
+            )
+            same_target = memory.direction_context(
+                "forward",
+                "2026-12-03",
+                memory_path=path,
+            )
+            overlapping_package = memory.direction_context(
+                "forward",
+                "2026-12-10",
+                memory_path=path,
+                package_start_date="2026-12-03",
+            )
+
+        self.assertEqual(len(forward), 1)
+        self.assertEqual(
+            forward[0]["source"],
+            "GENERAL/target-independent-symbolic-discovery",
+        )
+        self.assertEqual(forward[0]["candidates_in_context"], 1)
+        self.assertEqual(forward[0]["candidates"][0]["candidate_id"], candidate["candidate_id"])
+        self.assertFalse(forward[0]["predictive_evidence"])
+        self.assertEqual(reverse, [])
+        self.assertEqual(same_target, [])
+        self.assertEqual(overlapping_package, [])
+
+    def test_target_independent_context_has_no_sixty_four_candidate_ceiling(self):
+        import general_target_independent_research as target_independent
+
+        candidates = []
+        for index in range(65):
+            candidate = target_independent.candidate_at(index)
+            candidate.update({
+                "synthetic_tests": {
+                    "status": "PASS",
+                    "synthetic_cases": 3,
+                    "ranked_values_checked": 60,
+                },
+                "walk_forward": {
+                    "validation_draw_count": 960,
+                    "mean_hits_out_of_6": 1.2,
+                    "standard_error_of_mean_hits": 0.1,
+                    "uniform_random_expected_hits_out_of_6": 0.6,
+                    "zero_hit_count": 100,
+                    "six_hit_count": 0,
+                    "predictive_evidence": False,
+                    "independent_confirmation": False,
+                },
+                "time_ordered_cross_validation": {
+                    "fold_count": 5,
+                    "validation_draw_count": 960,
+                    "mean_hits_out_of_6": 1.2,
+                    "uniform_random_expected_hits_out_of_6": 0.6,
+                    "predictive_evidence": False,
+                    "independent_confirmation": False,
+                },
+                "discovery_target_date": "2026-12-03",
+                "discovery_archive_sha256": "a" * 64,
+                "discovery_window_start_date": "2020-08-02",
+                "discovery_window_end_date": "2026-12-01",
+                "discovery_window_draw_count": 1000,
+                "discovered_at_utc": "2026-12-04T00:00:00+00:00",
+            })
+            candidates.append(candidate)
+
+        state = target_independent.empty_memory()
+        state["promising_candidates"] = candidates
+        context = memory._target_independent_context_item(
+            state,
+            date(2026, 12, 10),
+            None,
+            datetime(2026, 12, 11, tzinfo=timezone.utc),
+        )
+        self.assertIsNotNone(context)
+        self.assertEqual(len(context["candidates"]), 65)
+        self.assertEqual(context["candidates_in_memory"], 65)
+        self.assertEqual(context["candidates_in_context"], 65)
+        self.assertFalse(context["candidate_context_truncated"])
+        self.assertEqual(context["candidate_transfer_mode"], "FULL_GENERATION_ORDER")
+
+    def test_target_independent_append_rejects_a_batch_that_drops_tested_candidates(self):
+        import general_target_independent_research as target_independent
+
+        payload = memory.empty_memory()
+        namespace = copy.deepcopy(payload["target_independent_research"])
+        candidate = target_independent.candidate_at(0)
+        candidate.update({
+            "synthetic_tests": {
+                "status": "PASS",
+                "synthetic_cases": 3,
+                "ranked_values_checked": 60,
+            },
+            "walk_forward": {
+                "validation_draw_count": 30,
+                "mean_hits_out_of_6": 1.2,
+                "standard_error_of_mean_hits": 0.1,
+                "uniform_random_expected_hits_out_of_6": 0.6,
+                "zero_hit_count": 1,
+                "six_hit_count": 0,
+                "predictive_evidence": False,
+                "independent_confirmation": False,
+            },
+            "time_ordered_cross_validation": {
+                "fold_count": 5,
+                "validation_draw_count": 30,
+                "mean_hits_out_of_6": 1.2,
+                "uniform_random_expected_hits_out_of_6": 0.6,
+                "predictive_evidence": False,
+                "independent_confirmation": False,
+            },
+            "discovery_target_date": "2026-12-03",
+            "discovery_archive_sha256": "a" * 64,
+            "discovery_window_start_date": "2020-08-02",
+            "discovery_window_end_date": "2026-12-01",
+            "discovery_window_draw_count": 1000,
+            "discovered_at_utc": "2026-12-04T00:00:00+00:00",
+        })
+        namespace.update({
+            "next_candidate_index": 2,
+            "total_candidates_tested": 2,
+            "total_batches": 1,
+            "family_test_counts": {
+                "distance_kernel": 1,
+                "recency_distance_kernel": 1,
+                "age_additive_distance_kernel": 0,
+            },
+            # Deliberately omit catalogue index 1, although this batch claims
+            # that both indices 0 and 1 were successfully tested.
+            "promising_candidates": [candidate],
+            "last_batch": {
+                "start_index": 0,
+                "end_index": 2,
+                "candidate_count": 2,
+                "archive_sha256": "a" * 64,
+                "discovery_archive_sha256": "a" * 64,
+                "discovery_window_draw_count": 1000,
+                "family_test_counts": {
+                    "distance_kernel": 1,
+                    "recency_distance_kernel": 1,
+                    "age_additive_distance_kernel": 0,
+                },
+                "history_start_date": "2020-08-02",
+                "history_end_date": "2026-12-01",
+                "test_start_date": "2026-10-01",
+                "test_end_date": "2026-12-01",
+                "isolated_target_date": "2026-12-03",
+                "test_draw_count": 30,
+                "mean_hits_out_of_6": 1.2,
+                "random_baseline": 0.6,
+                "created_at_utc": "2026-12-04T00:00:00+00:00",
+                "candidate_generation_used_archive_values": False,
+                "active_target_excluded_from_scoring": True,
+                "active_target_numbers_used_for_scoring": False,
+                "candidate_selection": "NONE",
+                "predictive_evidence": False,
+            },
+        })
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "memory.json"
+            write_json(path, payload)
+            original = path.read_bytes()
+            with self.assertRaisesRegex(
+                memory.ResearchMemoryError,
+                "Every successfully tested target-independent candidate must be retained",
+            ):
+                memory.append_target_independent_research_memory(
+                    namespace,
+                    path=path,
+                )
+            self.assertEqual(path.read_bytes(), original)
 
     def test_direction_context_refuses_invalid_direction(self):
         with self.assertRaisesRegex(memory.ResearchMemoryError, "Direction"):
@@ -1904,17 +2161,19 @@ class AutonomousResearchMemoryIntegrationTests(unittest.TestCase):
 
 
 
-    def test_schema_v3_memory_reads_as_schema_v4_without_mutating_the_file(self):
+    def test_schema_v3_memory_reads_as_schema_v5_without_mutating_the_file(self):
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp) / "research-memory.json"
             legacy = memory.empty_memory()
             legacy.pop("forward_formula_tracking")
+            legacy.pop("target_independent_research")
             legacy["schema_version"] = 3
             original = json.dumps(legacy, ensure_ascii=False, indent=2) + "\n"
             path.write_text(original, encoding="utf-8")
             loaded = memory.load_memory(path)
-            self.assertEqual(loaded["schema_version"], 4)
+            self.assertEqual(loaded["schema_version"], 5)
             self.assertEqual(loaded["forward_formula_tracking"]["entries"], [])
+            self.assertEqual(loaded["target_independent_research"]["next_candidate_index"], 0)
             self.assertEqual(path.read_text(encoding="utf-8"), original)
 
     def test_forward_formula_tracking_updates_are_generation_store_append_only(self):
@@ -1942,19 +2201,33 @@ class AutonomousResearchMemoryIntegrationTests(unittest.TestCase):
             ):
                 memory.update_forward_formula_tracking(tampered, path=path)
 
-    def test_schema_v2_memory_reads_as_schema_v4_without_mutating_the_file(self):
+    def test_schema_v2_memory_reads_as_schema_v5_without_mutating_the_file(self):
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp) / "research-memory.json"
             legacy = memory.empty_memory()
             legacy.pop("offline_research")
             legacy.pop("forward_formula_tracking")
+            legacy.pop("target_independent_research")
             legacy["schema_version"] = 2
             original = json.dumps(legacy, ensure_ascii=False, indent=2) + "\n"
             path.write_text(original, encoding="utf-8")
             loaded = memory.load_memory(path)
-            self.assertEqual(loaded["schema_version"], 4)
+            self.assertEqual(loaded["schema_version"], 5)
             self.assertEqual(loaded["offline_research"]["entries"], [])
             self.assertEqual(loaded["forward_formula_tracking"]["entries"], [])
+            self.assertEqual(path.read_text(encoding="utf-8"), original)
+
+    def test_schema_v4_memory_reads_as_schema_v5_without_mutating_the_file(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "research-memory.json"
+            legacy = memory.empty_memory()
+            legacy.pop("target_independent_research")
+            legacy["schema_version"] = 4
+            original = json.dumps(legacy, ensure_ascii=False, indent=2) + "\n"
+            path.write_text(original, encoding="utf-8")
+            loaded = memory.load_memory(path)
+            self.assertEqual(loaded["schema_version"], 5)
+            self.assertEqual(loaded["target_independent_research"]["next_candidate_index"], 0)
             self.assertEqual(path.read_text(encoding="utf-8"), original)
 
     def test_combined_research_memory_rejects_duplicate_root_keys(self):

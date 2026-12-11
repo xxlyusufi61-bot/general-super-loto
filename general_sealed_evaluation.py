@@ -30,7 +30,6 @@ from general_execution_spec_dispatch import (
 from general_hypothesis_execution import (
     VERSION as ENGINE_VERSION,
     MAX_HISTORY_DRAWS,
-    MAX_VALIDATION_DRAWS,
     evaluate_holdout,
     rank_candidates,
     rank_candidates_retrospective,
@@ -708,7 +707,6 @@ def load_ledger(path: str | Path) -> dict[str, Any]:
         or payload.get("schema_version") != LEDGER_SCHEMA_VERSION
         or not isinstance(payload.get("purpose"), str)
         or not isinstance(payload.get("entries"), list)
-        or len(payload["entries"]) > 10000
         or ("discovery_exposures" in payload and not isinstance(payload["discovery_exposures"], list))
     ):
         raise SealedEvaluationError("Evaluation ledger has an invalid schema; failing closed.")
@@ -773,7 +771,7 @@ def load_ledger(path: str | Path) -> dict[str, Any]:
         seen_claims.add(claim_id)
         used_dates.update(parsed_dates)
     exposures = payload.get("discovery_exposures", [])
-    if not isinstance(exposures, list) or len(exposures) > 100000:
+    if not isinstance(exposures, list):
         raise SealedEvaluationError("Discovery exposure ledger exceeds its bounded schema.")
     seen_ids: set[str] = set()
     seen_package_ids: set[str] = set()
@@ -909,8 +907,6 @@ def load_ledger(path: str | Path) -> dict[str, Any]:
             seen_package_attempts.add(package_attempt_key)
             base_by_id[exposure_id] = item
             states[exposure_id] = "RESERVED"
-    if len(exposures) > 100000:
-        raise SealedEvaluationError("Discovery exposure ledger exceeds its bounded append-only size.")
     for entry in payload["entries"]:
         if entry.get("partition_version", LEGACY_PARTITION_VERSION) != UNSEEN_PARTITION_VERSION:
             continue
@@ -1361,6 +1357,50 @@ def _pending_claim_with_split(
         ):
             raise SealedEvaluationError("Pending claim frozen specification hash is invalid.")
     return entry, split
+
+
+def ledger_has_pending_claim(ledger: dict[str, Any]) -> bool:
+    """Block offline research for unresolved sealed claims or exposed V3 packages."""
+    if (
+        not isinstance(ledger, dict)
+        or not isinstance(ledger.get("entries"), list)
+        or not isinstance(ledger.get("discovery_exposures", []), list)
+    ):
+        raise SealedEvaluationError("Evaluation ledger is unavailable for pending-recovery inspection.")
+    pending_indices = [
+        index for index, entry in enumerate(ledger["entries"])
+        if isinstance(entry, dict) and entry.get("state") == "CLAIMED"
+    ]
+    if pending_indices and (
+        len(pending_indices) != 1
+        or pending_indices[0] != len(ledger["entries"]) - 1
+    ):
+        raise SealedEvaluationError(
+            "A sealed claim remains pending outside the unique final ledger entry; manual recovery is required."
+        )
+    if pending_indices:
+        return True
+
+    # A V3 package may have been exposed to research without its sealed claim
+    # being finalized. That state also requires exact recovery and must not be
+    # bypassed merely because the archive's latest target has since advanced.
+    exposure_states: dict[str, str] = {}
+    for item in ledger.get("discovery_exposures", []):
+        if not isinstance(item, dict):
+            raise SealedEvaluationError("Discovery exposure ledger is malformed.")
+        kind = item.get("kind")
+        exposure_id = item.get("exposure_id")
+        if not isinstance(exposure_id, str) or not exposure_id:
+            raise SealedEvaluationError("Discovery exposure identity is malformed.")
+        if kind == "RESEARCH_PACKAGE":
+            exposure_states[exposure_id] = "RESERVED"
+        elif kind == "RESEARCH_PACKAGE_STATUS":
+            if exposure_id not in exposure_states or item.get("state") not in {
+                "EXPOSED", "CLAIMED", "EVALUATED", "RELEASED",
+            }:
+                raise SealedEvaluationError("Research package lifecycle state is malformed.")
+            exposure_states[exposure_id] = item["state"]
+    return any(state in {"EXPOSED", "CLAIMED"} for state in exposure_states.values())
 
 
 def pending_claim_for_archive(
@@ -2024,7 +2064,7 @@ def _evaluate_full_reverse_history_v2(
     first_test_date = last_test_date = previous_batch_last_date = None
 
     while offset < eligible_count:
-        batch_size = min(MAX_VALIDATION_DRAWS, eligible_count - offset)
+        batch_size = eligible_count - offset
         batch = execution_v2.evaluate_reverse_retrospective_stress(
             available_history,
             cutoff_date=cutoff_date,
@@ -2162,7 +2202,7 @@ def _evaluate_full_reverse_history(
     previous_batch_last_date = None
 
     while offset < eligible_count:
-        batch_size = min(MAX_VALIDATION_DRAWS, eligible_count - offset)
+        batch_size = eligible_count - offset
         if execution_spec_version(execution_spec) == 2:
             batch = execution_v2.evaluate_reverse_retrospective_stress(
                 pre_target_history,
@@ -2983,6 +3023,12 @@ def main(argv: list[str] | None = None) -> int:
     pending.add_argument("--archive", type=Path, required=True)
     pending.add_argument("--ledger", type=Path, default=Path("general_evaluation_ledger.json"))
     pending.add_argument("--github-output", type=str, default=None)
+    pending_state = sub.add_parser(
+        "pending-claim-state",
+        help="Check for any unresolved CLAIMED ledger entry, independent of the active archive.",
+    )
+    pending_state.add_argument("--ledger", type=Path, default=Path("general_evaluation_ledger.json"))
+    pending_state.add_argument("--github-output", type=str, default=None)
     run = sub.add_parser("evaluate", help="Run only a previously persisted one-shot claim.")
     run.add_argument("--claim-id", required=True)
     run.add_argument("--ledger", type=Path, default=Path("general_evaluation_ledger.json"))
@@ -3008,6 +3054,16 @@ def main(argv: list[str] | None = None) -> int:
                     stream.write("pending_claim=" + ("true" if pending_entry is not None else "false") + "\n")
                     if pending_entry is not None:
                         stream.write("pending_claim_id=" + pending_entry["claim_id"] + "\n")
+        elif args.command == "pending-claim-state":
+            pending_claim = ledger_has_pending_claim(load_ledger(args.ledger))
+            result = {
+                "status": "PENDING_SEALED_RECOVERY" if pending_claim else "NO_PENDING_SEALED_RECOVERY",
+                "pending_claim": pending_claim,
+                "numbers_stored": False,
+            }
+            if args.github_output:
+                with Path(args.github_output).open("a", encoding="utf-8") as stream:
+                    stream.write("pending_claim=" + ("true" if pending_claim else "false") + "\n")
         elif args.command == "claim":
             result = create_claim(
                 args.archive, args.ledger, args.proposals, args.specs,

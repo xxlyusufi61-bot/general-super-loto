@@ -248,7 +248,6 @@ jobs:
       started_at_utc: ${{ steps.continuation_plan.outputs.started_at_utc }}
       next_iteration: ${{ steps.continuation_plan.outputs.next_iteration }}
     runs-on: ubuntu-latest
-    timeout-minutes: 60
     permissions:
       contents: read
       actions: read
@@ -337,17 +336,24 @@ jobs:
         if: ${{ steps.target_admission.outputs.active_available == 'true' && (steps.target_admission.outputs.state_updated != 'true' || steps.persist_target_admission.outcome == 'success') }}
         run: echo "active_available=true" >> "$GITHUB_OUTPUT"
 
+      - name: Preserve the refreshed canonical archive for independent research and tracking
+        id: canonical_archive_snapshot
+        if: ${{ needs.archive-refresh.result == 'success' }}
+        run: |
+          test -s super_loto_archive.json
+          cp -- super_loto_archive.json "$RUNNER_TEMP/general-canonical-super-loto-archive.json"
+
       - name: Materialize the pinned active-target snapshot for offline mathematical research
         id: offline_materialize
         if: ${{ steps.active_ready.outputs.active_available == 'true' }}
         run: |
           python3 general_autonomous_research.py queue-materialize \
             --output super_loto_archive.json
-      - name: Detect pending sealed claim before offline discovery
+      - name: Detect pending sealed claim before any offline research
         id: pending_claim_check
-        if: ${{ steps.active_ready.outputs.active_available == 'true' }}
+        if: ${{ always() && needs.archive-refresh.result == 'success' }}
         run: |
-          python3 general_sealed_evaluation.py pending-claim --archive super_loto_archive.json --ledger general_evaluation_ledger.json --github-output "$GITHUB_OUTPUT"
+          python3 general_sealed_evaluation.py pending-claim-state --ledger general_evaluation_ledger.json --github-output "$GITHUB_OUTPUT"
           cat "$GITHUB_OUTPUT"
       - name: Run bounded offline hypothesis discovery and evaluation
         id: offline_discovery
@@ -706,12 +712,39 @@ jobs:
           fi
           echo "Research memory is staged for the dedicated state-store commit."
 
+      - name: Verify no NVIDIA request failed or had uncertain delivery before offline research
+        id: target_independent_provider_gate
+        if: ${{ always() }}
+        run: |
+          provider_research_allowed=true
+          for request_label in forward reverse forward_critique between_draws unlabelled; do
+            if [ -f "/tmp/general_nvidia_api_attempted_${request_label}" ] && [ ! -f "/tmp/general_nvidia_api_succeeded_${request_label}" ]; then
+              provider_research_allowed=false
+            fi
+          done
+          echo "provider_research_allowed=$provider_research_allowed" >> "$GITHUB_OUTPUT"
+          if [ "$provider_research_allowed" != "true" ]; then
+            echo "Target-independent autonomous research is paused because at least one NVIDIA request did not complete successfully."
+          fi
+      - name: Recheck global NVIDIA safety lock before target-independent offline research
+        id: target_independent_guard
+        if: ${{ always() && steps.target_independent_provider_gate.outputs.provider_research_allowed == 'true' && steps.status.outputs.authorized == 'true' && steps.status.outputs.lock_clear == 'true' && env.GENERAL_NVIDIA_GUARD_PASSED == '1' && steps.research.outcome != 'failure' }}
+        continue-on-error: true
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GENERAL_DEFAULT_BRANCH: main
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: python3 general_nvidia_guard.py check
+
       - name: Evaluate prior GENERAL formulas on later chronological draws and register this cycle's formula
         id: forward_formula_tracking
-        if: ${{ always() && steps.active_ready.outputs.active_available == 'true' && steps.research_memory.outcome == 'success' }}
+        if: ${{ always() && needs.archive-refresh.result == 'success' && steps.canonical_archive_snapshot.outcome == 'success' && steps.status.outputs.authorized == 'true' && steps.status.outputs.lock_clear == 'true' && env.GENERAL_NVIDIA_GUARD_PASSED == '1' && steps.target_independent_provider_gate.outputs.provider_research_allowed == 'true' && steps.target_independent_guard.outcome == 'success' && steps.canonical_archive_snapshot.outcome == 'success' && steps.pending_claim_check.outcome == 'success' && steps.pending_claim_check.outputs.pending_claim != 'true' && steps.persist_target_admission.outcome != 'failure' && steps.persist_offline_memory.outcome != 'failure' && steps.persist_attempt.outcome != 'failure' && steps.frozen_recovery.outcome != 'failure' && steps.frozen_recovery.outputs.recovery_required != 'true' && steps.offline_discovery.outcome != 'failure' && steps.persist_claim_snapshot.outcome != 'failure' && steps.sealed_claim.outcome != 'failure' && steps.persist_claim.outcome != 'failure' && steps.evaluation.outcome != 'failure' && steps.persist_eval.outcome != 'failure' && steps.target_evaluation.outcome != 'failure' && steps.research.outcome != 'failure' && steps.research_memory.outcome != 'failure' && ((steps.active_ready.outputs.active_available == 'true' && steps.research_memory.outcome == 'success') || (steps.active_ready.outputs.active_available != 'true' && steps.attempt_reservation.outputs.attempt_id == '')) }}
         run: |
           python3 general_formula_forward_tracker.py process \
-            --archive super_loto_archive.json \
+            --archive "$RUNNER_TEMP/general-canonical-super-loto-archive.json" \
+            --source-archive super_loto_archive.json \
             --memory general_research_memory.json \
             --run-id "$GITHUB_RUN_ID" \
             --run-attempt "$GITHUB_RUN_ATTEMPT" \
@@ -721,7 +754,7 @@ jobs:
 
       - name: Persist forward formula tracking when no research attempt was reserved
         id: persist_forward_tracking
-        if: ${{ always() && steps.active_ready.outputs.active_available == 'true' && steps.attempt_reservation.outputs.attempt_id == '' && steps.forward_formula_tracking.outcome == 'success' && steps.forward_formula_tracking.outputs.forward_tracking_updated == 'true' }}
+        if: ${{ always() && steps.attempt_reservation.outputs.attempt_id == '' && steps.forward_formula_tracking.outcome == 'success' && steps.forward_formula_tracking.outputs.forward_tracking_updated == 'true' }}
         uses: ./.github/actions/publish-automation-state
         with:
           app_client_id: ${{ vars.GENERAL_AUTOMATION_STATE_WRITER_APP_CLIENT_ID }}
@@ -844,6 +877,67 @@ jobs:
           objects: ${{ steps.forward_formula_tracking.outcome == 'success' && 'autonomous_research_state research_memory evaluation_ledger' || 'autonomous_research_state evaluation_ledger' }}
           message: "Persist V4 full-history research outcome and sanitized memory"
 
+      - name: Run target-independent continuous symbolic exploration
+        id: target_independent_research
+        if: ${{ always() && needs.archive-refresh.result == 'success' && steps.canonical_archive_snapshot.outcome == 'success' && steps.target_independent_provider_gate.outputs.provider_research_allowed == 'true' && steps.target_independent_guard.outcome == 'success' && steps.research.outcome != 'failure' && steps.finish_failed.outcome == 'skipped' && steps.pending_claim_check.outcome == 'success' && steps.pending_claim_check.outputs.pending_claim != 'true' && steps.persist_target_admission.outcome != 'failure' && steps.persist_offline_memory.outcome != 'failure' && steps.persist_forward_tracking.outcome != 'failure' && steps.persist_final_state.outcome != 'failure' && steps.research_memory.outcome != 'failure' && steps.forward_formula_tracking.outcome != 'failure' && steps.offline_discovery.outcome != 'failure' }}
+        continue-on-error: true
+        run: |
+          python3 general_target_independent_research.py run \
+            --archive "$RUNNER_TEMP/general-canonical-super-loto-archive.json" \
+            --memory general_research_memory.json \
+            --report general_target_independent_research_report.json \
+            --github-output "$GITHUB_OUTPUT"
+          cat "$GITHUB_OUTPUT"
+
+      - name: Persist target-independent research learning
+        id: persist_target_independent_memory
+        if: ${{ steps.target_independent_research.outcome == 'success' && steps.target_independent_research.outputs.target_independent_status == 'COMPLETED_TARGET_INDEPENDENT_EXPLORATION' && steps.target_independent_research.outputs.target_independent_candidate_count != '0' }}
+        uses: ./.github/actions/publish-automation-state
+        with:
+          app_client_id: ${{ vars.GENERAL_AUTOMATION_STATE_WRITER_APP_CLIENT_ID }}
+          private_key: ${{ secrets.GENERAL_AUTOMATION_STATE_WRITER_APP_PRIVATE_KEY }}
+          writers_validated: ${{ vars.GENERAL_SCOPED_WRITERS_VALIDATED }}
+          expected_generation: ${{ steps.persist_final_state.outputs.generation || steps.persist_forward_tracking.outputs.generation || steps.persist_offline_memory.outputs.generation || steps.persist_target_admission.outputs.generation || steps.state_bootstrap.outputs.generation }}
+          objects: research_memory
+          message: "Append target-independent symbolic research batch"
+
+      - name: Send target-independent formula and test summary to Telegram
+        id: telegram_target_independent
+        if: ${{ steps.persist_target_independent_memory.outcome == 'success' }}
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: |
+          python3 telegram_report.py \
+            --title "GENERAL hedef bağımsız sembolik araştırma" \
+            --status success \
+            --branch general-automation-state \
+            --run-url "https://github.com/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
+            --kind target-independent \
+            --report-log general_target_independent_research_report.json
+
+      - name: Notify Telegram after target-independent research failure
+        id: telegram_target_independent_failure
+        if: ${{ always() && (steps.target_independent_research.outcome == 'failure' || steps.persist_target_independent_memory.outcome == 'failure' || steps.telegram_target_independent.outcome == 'failure') }}
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: |
+          python3 telegram_report.py \
+            --title "GENERAL hedef bağımsız araştırma başarısız" \
+            --status failure \
+            --branch general-automation-state \
+            --run-url "https://github.com/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+
+      - name: Upload target-independent research artifact
+        if: ${{ always() && steps.target_independent_research.outcome != 'skipped' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: general-target-independent-research-${{ github.run_id }}
+          path: general_target_independent_research_report.json
+          if-no-files-found: ignore
+          retention-days: 30
+
       - name: Send separate forward and reverse Telegram reports
         id: telegram_success
         if: ${{ steps.evaluation.outcome == 'success' && steps.target_evaluation.outcome == 'success' && steps.forward_formula_tracking.outcome == 'success' && steps.persist_final_state.outcome == 'success' }}
@@ -919,7 +1013,7 @@ jobs:
           retention-days: 30
 
       - name: Notify Telegram after forward formula tracking failure without a reserved research attempt
-        if: ${{ always() && steps.active_ready.outputs.active_available == 'true' && steps.attempt_reservation.outputs.attempt_id == '' && steps.forward_formula_tracking.outcome == 'failure' }}
+        if: ${{ always() && steps.attempt_reservation.outputs.attempt_id == '' && steps.forward_formula_tracking.outcome == 'failure' }}
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
@@ -967,19 +1061,45 @@ jobs:
           STARTED_AT_UTC: ${{ steps.continuous_context.outputs.started_at_utc }}
           ITERATION: ${{ steps.continuous_context.outputs.iteration }}
           PARENT_RUN_ID: ${{ steps.continuous_context.outputs.parent_run_id }}
-          RESEARCH_ATTEMPT_MADE: ${{ steps.attempt_reservation.outputs.attempt_id != '' && 'true' || 'false' }}
           SUCCESS_REPORT_OUTCOME: ${{ steps.telegram_success.outcome }}
           NO_CANDIDATE_REPORT_OUTCOME: ${{ steps.telegram_no_candidate.outcome }}
           FAILURE_REPORT_OUTCOME: ${{ steps.telegram_failure.outcome }}
           DISCOVERY_ONLY_REPORT_OUTCOME: ${{ steps.telegram_discovery_only.outcome }}
+          TARGET_RESEARCH_ATTEMPT_MADE: ${{ steps.attempt_reservation.outputs.attempt_id != '' && 'true' || 'false' }}
+          TARGET_INDEPENDENT_RUN_OUTCOME: ${{ steps.target_independent_research.outcome }}
+          TARGET_INDEPENDENT_STATUS: ${{ steps.target_independent_research.outputs.target_independent_status }}
+          TARGET_INDEPENDENT_CANDIDATE_COUNT: ${{ steps.target_independent_research.outputs.target_independent_candidate_count }}
+          TARGET_INDEPENDENT_REPORT_OUTCOME: ${{ steps.telegram_target_independent.outcome }}
         run: |
           set -euo pipefail
-          report_delivered=false
-          if [ "$SUCCESS_REPORT_OUTCOME" = "success" ] \
-            || [ "$NO_CANDIDATE_REPORT_OUTCOME" = "success" ] \
-            || [ "$FAILURE_REPORT_OUTCOME" = "success" ] \
-            || [ "$DISCOVERY_ONLY_REPORT_OUTCOME" = "success" ]; then
-            report_delivered=true
+          research_attempt_made=false
+          report_delivered=true
+          target_report_delivered=false
+          if [ "$TARGET_RESEARCH_ATTEMPT_MADE" = "true" ]; then
+            research_attempt_made=true
+            if [ "$SUCCESS_REPORT_OUTCOME" = "success" ] \
+              || [ "$NO_CANDIDATE_REPORT_OUTCOME" = "success" ] \
+              || [ "$FAILURE_REPORT_OUTCOME" = "success" ] \
+              || [ "$DISCOVERY_ONLY_REPORT_OUTCOME" = "success" ]; then
+              target_report_delivered=true
+            fi
+            if [ "$target_report_delivered" != "true" ]; then
+              report_delivered=false
+            fi
+          fi
+          if [ "$TARGET_INDEPENDENT_RUN_OUTCOME" = "failure" ]; then
+            research_attempt_made=true
+            report_delivered=false
+          elif [ "$TARGET_INDEPENDENT_RUN_OUTCOME" = "success" ] \
+            && [ "$TARGET_INDEPENDENT_STATUS" = "COMPLETED_TARGET_INDEPENDENT_EXPLORATION" ] \
+            && [ "${TARGET_INDEPENDENT_CANDIDATE_COUNT:-0}" -gt 0 ]; then
+            research_attempt_made=true
+            if [ "$TARGET_INDEPENDENT_REPORT_OUTCOME" != "success" ]; then
+              report_delivered=false
+            fi
+          fi
+          if [ "$research_attempt_made" != "true" ]; then
+            report_delivered=false
           fi
           python3 general_continuous_research.py plan-next \
             --event "$EVENT_NAME" \
@@ -993,7 +1113,7 @@ jobs:
             --iteration "$ITERATION" \
             --parent-run-id "$PARENT_RUN_ID" \
             --report-delivered "$report_delivered" \
-            --research-attempt-made "$RESEARCH_ATTEMPT_MADE" \
+            --research-attempt-made "$research_attempt_made" \
             --github-output "$GITHUB_OUTPUT"
       - name: Report why the continuous research session stopped
         if: ${{ always() && steps.continuation_plan.outcome == 'success' && steps.continuation_plan.outputs.continue_enabled != 'true' && steps.continuation_plan.outputs.stop_reason != '' && steps.continuation_plan.outputs.stop_reason != 'NO_EXECUTABLE_HYPOTHESIS' && steps.continuation_plan.outputs.stop_reason != 'TELEGRAM_REPORT_NOT_CONFIRMED' && steps.skipped_global_lock.outcome == 'skipped' }}

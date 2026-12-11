@@ -28,6 +28,8 @@ import general_autonomous_research as autonomous
 import general_automation_state_writer as state_writer
 import general_nvidia_guard as nvidia
 import general_target_queue as target_queue
+import general_research_memory as research_memory
+import general_target_independent_research as target_independent_research
 
 REPOSITORY = "xxlyusufi61-bot/general-super-loto"
 WORKFLOW_FILE = "general-autonomous-research.yml"
@@ -363,6 +365,36 @@ def _safe_status_code(value: Any, fallback: str) -> str:
     return rendered[:80] or fallback
 
 
+def _target_independent_catalogue_available(
+    memory_path: str | Path,
+    archive_path: str | Path,
+    ledger_path: str | Path | None = None,
+) -> bool:
+    """Fail closed for pending sealed recovery, invalid memory, or an unusable archive."""
+    try:
+        import general_sealed_evaluation as sealed_evaluation
+
+        memory = research_memory.load_memory(memory_path)
+        namespace = memory.get("target_independent_research")
+        effective_ledger_path = (
+            Path(ledger_path)
+            if ledger_path is not None
+            else Path(archive_path).with_name("general_evaluation_ledger.json")
+        )
+        ledger = sealed_evaluation.load_ledger(effective_ledger_path)
+        if sealed_evaluation.ledger_has_pending_claim(ledger):
+            return False
+        return (
+            target_independent_research.catalogue_available(namespace)
+            and target_independent_research.sufficient_pre_target_history(archive_path)
+        )
+    except Exception as exc:
+        raise ContinuousResearchError(
+            "Target-independent research memory could not be validated: "
+            + type(exc).__name__
+        ) from None
+
+
 def _read_only_next_cycle_probe(
     *,
     repository: str,
@@ -391,12 +423,6 @@ def _read_only_next_cycle_probe(
             encoding="utf-8",
         )
 
-        authorization = autonomous.authorization_status(state)
-        if not authorization["authorized"]:
-            return False, "AUTONOMOUS_AUTHORIZATION_INACTIVE"
-        if lock_state.get("locked") is not False:
-            return False, "GLOBAL_NVIDIA_LOCK_ACTIVE"
-
         attempts = state["attempts"]
         last_attempt = attempts[-1] if attempts else None
         last_event = None
@@ -415,6 +441,29 @@ def _read_only_next_cycle_probe(
                 "RESEARCH_CAPTURED_UNEVALUATED",
             }:
                 return False, "LAST_ATTEMPT_NOT_TERMINAL"
+
+        # Target-independent symbolic work is strictly offline. It may keep
+        # progressing when there is no eligible FIFO target or the provider
+        # budget is exhausted. Authorization and the global safety lock remain
+        # hard gates for all autonomous research.
+        independent_available = _target_independent_catalogue_available(
+            root / "general_research_memory.json",
+            archive_path,
+            ledger_path,
+        )
+        if not independent_available:
+            independent_reason = "TARGET_INDEPENDENT_RESEARCH_BLOCKED"
+        else:
+            independent_reason = "TARGET_INDEPENDENT_RESEARCH_AVAILABLE"
+
+        # The free-only authorization and global safety lock remain hard
+        # gates for the complete autonomous research session, including offline
+        # candidate exploration after a provider failure or uncertain response.
+        authorization = autonomous.authorization_status(state)
+        if not authorization["authorized"]:
+            return False, "AUTONOMOUS_AUTHORIZATION_INACTIVE"
+        if lock_state.get("locked") is not False:
+            return False, "GLOBAL_NVIDIA_LOCK_ACTIVE"
 
         # The existing scheduler is the authority for retries, manual-unlock
         # rules, the per-target failed-attempt ceiling, frozen-claim recovery,
@@ -436,7 +485,15 @@ def _read_only_next_cycle_probe(
             os.chdir(original_cwd)
 
         if plan.get("eligible") is not True:
-            return False, _safe_status_code(plan.get("status"), "NEXT_CYCLE_NOT_ELIGIBLE")
+            status = _safe_status_code(plan.get("status"), "NEXT_CYCLE_NOT_ELIGIBLE")
+            offline_safe_terminal_statuses = {
+                "TARGET_ALREADY_COMPLETED",
+                "WAITING_FOR_FRESH_SEALED_WINDOWS",
+                "WAITING_FOR_NEW_LATEST_DRAW",
+            }
+            if independent_available and status in offline_safe_terminal_statuses:
+                return True, independent_reason
+            return False, status
 
         # A persisted CLAIMED sealed interval already has its exact candidates,
         # archive snapshot, and holdout dates. The next run can finish this
@@ -456,7 +513,9 @@ def _read_only_next_cycle_probe(
             retry_mode=plan.get("retryable") is True,
         )
         if not capacity:
-            return False, capacity_reason
+            return (True, independent_reason) if independent_available else (
+                False, capacity_reason
+            )
         return True, "NEXT_CYCLE_ELIGIBLE"
 
 

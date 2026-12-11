@@ -107,7 +107,7 @@ class OfflineHypothesisDiscoveryTests(unittest.TestCase):
                 self.assertFalse(candidate["reverse_retrospective_only"]["predictive_evidence"])
             combined = combined_memory.load_memory(memory_path)
             self.assertEqual(combined["entries"], [])
-            self.assertEqual(combined["schema_version"], 4)
+            self.assertEqual(combined["schema_version"], 5)
             self.assertIn("offline_research", combined)
             memory = offline.load_memory(memory_path)
             self.assertEqual(len(memory["entries"]), 1)
@@ -318,7 +318,7 @@ class OfflineHypothesisDiscoveryTests(unittest.TestCase):
             self.assertEqual(reloaded["entries"][0]["candidates"][-1]["hypothesis_id"], "HYP-1005")
             with self.assertRaisesRegex(
                 combined_memory.ResearchMemoryError,
-                "exceeds its dedicated byte budget",
+                "exceeds the provider byte budget",
             ):
                 combined_memory.direction_context(
                     "forward", result["target_date"], memory_path=memory_path

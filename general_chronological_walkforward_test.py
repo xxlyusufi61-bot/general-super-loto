@@ -102,7 +102,7 @@ class FullHistoryChronologicalWalkForwardTests(unittest.TestCase):
             rows,
             pool_size=60,
             field="optimized_walkforward_test",
-            maximum=engine.MAX_INPUT_HISTORY_DRAWS,
+            maximum=max(1, len(rows)),
         )
         actual = wf._training_rankings(checked)
         templates = discovery._candidate_templates()
