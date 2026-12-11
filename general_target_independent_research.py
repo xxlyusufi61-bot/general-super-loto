@@ -181,7 +181,7 @@ def candidate_at(index: int) -> dict[str, Any]:
         "schema_version": 1,
         "score_expression": _kernel_expression(family, parameter, distance_weight),
     }
-    checked = engine.validate_execution_spec(spec)
+    checked = engine.validate_execution_spec(spec, allow_arbitrary_precision=True)
     return {
         "candidate_id": candidate_id,
         "catalogue_index": index,
@@ -557,6 +557,7 @@ def _evaluate_candidate(
         execution_spec=spec,
         folds=5,
         min_train_draws=MIN_TRAIN_DRAWS,
+        allow_arbitrary_precision=True,
     )
     if (
         cross_validation.get("status") != "EVALUATED"
@@ -667,7 +668,10 @@ def run_cycle(
     batch_created_at_utc = datetime.now(timezone.utc).isoformat()
     for candidate in batch:
         spec = candidate["execution_spec"]
-        synthetic = engine.run_synthetic_contract_tests(spec)
+        synthetic = engine.run_synthetic_contract_tests(
+            spec,
+            allow_arbitrary_precision=True,
+        )
         if synthetic.get("status") != "PASS":
             raise TargetIndependentResearchError("A generated candidate failed its deterministic synthetic contract.")
         metrics, cv_metrics = _evaluate_candidate(research_rows, spec)
