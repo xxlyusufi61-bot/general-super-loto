@@ -3055,9 +3055,9 @@ def main(argv: list[str] | None = None) -> int:
             }
             if args.github_output:
                 with Path(args.github_output).open("a", encoding="utf-8") as stream:
-                    stream.write("pending_claim=" + ("true" if pending_entry is not None else "false") + "\\n")
+                    stream.write("pending_claim=" + ("true" if pending_entry is not None else "false") + "\n")
                     if pending_entry is not None:
-                        stream.write("pending_claim_id=" + pending_entry["claim_id"] + "\\n")
+                        stream.write("pending_claim_id=" + pending_entry["claim_id"] + "\n")
         elif args.command == "pending-claim-state":
             pending_claim = ledger_has_pending_claim(load_ledger(args.ledger))
             result = {
@@ -3067,7 +3067,7 @@ def main(argv: list[str] | None = None) -> int:
             }
             if args.github_output:
                 with Path(args.github_output).open("a", encoding="utf-8") as stream:
-                    stream.write("pending_claim=" + ("true" if pending_claim else "false") + "\\n")
+                    stream.write("pending_claim=" + ("true" if pending_claim else "false") + "\n")
         elif args.command == "claim":
             result = create_claim(
                 args.archive, args.ledger, args.proposals, args.specs,
