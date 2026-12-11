@@ -21,8 +21,7 @@ MAX_AST_DEPTH = 8
 MAX_ABS_LITERAL = 100_000
 MAX_ABS_SCORE = 1_000_000_000
 MAX_HISTORY_DRAWS = 64
-MAX_INPUT_HISTORY_DRAWS = 10_000
-MAX_VALIDATION_DRAWS = 30
+DEFAULT_REVERSE_STRESS_DRAWS = 30
 DEFAULT_MIN_TRAIN_DRAWS = 40
 RESEARCH_SCOPE_START = date(2020, 8, 2)
 
@@ -622,7 +621,7 @@ def evaluate_holdout(
     )
     if history_context_limit is not None and (
         type(history_context_limit) is not int
-        or not min_train_draws <= history_context_limit <= MAX_INPUT_HISTORY_DRAWS
+        or history_context_limit < min_train_draws
     ):
         _fail("history context limit is outside the supported range.")
     scores: list[int] = []
@@ -774,16 +773,16 @@ def evaluate_reverse_retrospective_stress(
     cutoff_date: str,
     number_pool_size: int,
     execution_spec: dict[str, Any],
-    test_draw_count: int = MAX_VALIDATION_DRAWS,
+    test_draw_count: int = DEFAULT_REVERSE_STRESS_DRAWS,
     min_train_draws: int = DEFAULT_MIN_TRAIN_DRAWS,
     skip_recent_test_draws: int = 0,
 ) -> dict[str, Any]:
     """Run one reverse-time batch; skip_recent_test_draws enables contiguous batching."""
     if type(number_pool_size) is not int or number_pool_size not in ALLOWED_POOL_SIZES:
         _fail("only the 6-of-60 number pool is supported.")
-    if type(test_draw_count) is not int or not 1 <= test_draw_count <= MAX_VALIDATION_DRAWS:
+    if type(test_draw_count) is not int or test_draw_count < 1:
         _fail("reverse stress test draw count is outside the configured limit.")
-    if type(skip_recent_test_draws) is not int or not 0 <= skip_recent_test_draws <= MAX_INPUT_HISTORY_DRAWS:
+    if type(skip_recent_test_draws) is not int or skip_recent_test_draws < 0:
         _fail("reverse stress test offset is outside the configured range.")
     if type(min_train_draws) is not int or not 2 <= min_train_draws <= MAX_HISTORY_DRAWS:
         _fail("minimum training draws are outside the supported range.")
@@ -794,7 +793,7 @@ def evaluate_reverse_retrospective_stress(
         pre_target_history,
         pool_size=number_pool_size,
         field="pre_target_history",
-        maximum=MAX_INPUT_HISTORY_DRAWS,
+        maximum=max(1, len(pre_target_history)) if isinstance(pre_target_history, list) else 1,
     )
     if date.fromisoformat(checked[-1]["date"]) >= cutoff:
         _fail("pre-target history contains the isolated target or a later date.")
