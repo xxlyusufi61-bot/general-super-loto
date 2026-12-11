@@ -505,7 +505,7 @@ def rank_candidates(
         _fail("scoring cutoff is before the active research scope.")
     if history_context_limit is not None and (
         type(history_context_limit) is not int
-        or not 2 <= history_context_limit <= MAX_INPUT_HISTORY_DRAWS
+        or history_context_limit < 2
     ):
         _fail("history context limit is outside the supported range.")
     checked_history = _validate_rows(
