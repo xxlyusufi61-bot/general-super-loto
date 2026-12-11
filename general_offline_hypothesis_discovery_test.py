@@ -318,7 +318,7 @@ class OfflineHypothesisDiscoveryTests(unittest.TestCase):
             self.assertEqual(reloaded["entries"][0]["candidates"][-1]["hypothesis_id"], "HYP-1005")
             with self.assertRaisesRegex(
                 combined_memory.ResearchMemoryError,
-                "exceeds its dedicated byte budget",
+                "exceeds the provider byte budget",
             ):
                 combined_memory.direction_context(
                     "forward", result["target_date"], memory_path=memory_path
