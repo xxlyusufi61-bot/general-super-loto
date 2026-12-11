@@ -378,6 +378,39 @@ class TargetIndependentResearchTests(unittest.TestCase):
                 "candidate_selection": "NONE",
                 "predictive_evidence": False,
             }
+            retained = research.candidate_at(0)
+            retained.update({
+                "discovery_target_date": isolated_target_date,
+                "discovery_archive_sha256": "b" * 64,
+                "discovery_window_start_date": history_rows[0]["date"],
+                "discovery_window_end_date": history_rows[-1]["date"],
+                "discovery_window_draw_count": len(history_rows),
+                "discovered_at_utc": updated["last_batch"]["created_at_utc"],
+                "synthetic_tests": {
+                    "status": "PASS",
+                    "synthetic_cases": 1,
+                    "ranked_values_checked": 60,
+                },
+                "walk_forward": {
+                    "validation_draw_count": 30,
+                    "mean_hits_out_of_6": 0.6,
+                    "standard_error_of_mean_hits": 0.1,
+                    "uniform_random_expected_hits_out_of_6": 0.6,
+                    "zero_hit_count": 0,
+                    "six_hit_count": 0,
+                    "predictive_evidence": False,
+                    "independent_confirmation": False,
+                },
+                "time_ordered_cross_validation": {
+                    "fold_count": 5,
+                    "validation_draw_count": 30,
+                    "mean_hits_out_of_6": 0.6,
+                    "uniform_random_expected_hits_out_of_6": 0.6,
+                    "predictive_evidence": False,
+                    "independent_confirmation": False,
+                },
+            })
+            updated["promising_candidates"].append(retained)
             research_memory.append_target_independent_research_memory(updated, path=path)
             saved = research_memory.load_memory(path)["target_independent_research"]
 
