@@ -3,8 +3,8 @@
   "project": "GENERAL Super Loto",
   "authorization": {
     "enabled": true,
-    "authorized_at_utc": "2026-11-12T15:31:49.551665+00:00",
-    "expires_at_utc": "2026-12-12T15:31:49.551665+00:00",
+    "authorized_at_utc": "2026-12-11T22:01:20.905367+00:00",
+    "expires_at_utc": "2027-01-10T22:01:20.905367+00:00",
     "authorization_days": 30,
     "free_usage_verified": true,
     "max_requests_per_target": null,
