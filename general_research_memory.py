@@ -2260,11 +2260,12 @@ def direction_context(
                     "Offline development provenance exceeds the bounded forward context."
                 )
             candidate_context = context + [offline_context]
-            if (
-                len(_canonical(candidate_context)) <= MAX_CONTEXT_BYTES
-            ):
-                context = candidate_context
-            break
+            if len(_canonical(candidate_context)) > MAX_CONTEXT_BYTES:
+                raise ResearchMemoryError(
+                    "Complete same-direction offline context exceeds the provider byte budget; "
+                    "all eligible records were retained and no partial context was emitted."
+                )
+            context = candidate_context
 
     entries = [
         item for item in memory["entries"]
