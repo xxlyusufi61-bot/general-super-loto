@@ -16,22 +16,24 @@ The checksums detect accidental or unauthorized content changes relative to the 
 
 ## Target-independent symbolic research
 
-The `target_independent_research` namespace stores the deterministic
+The `target_independent_research` namespace stores the open-ended deterministic
 catalogue cursor, per-family test counts, a safe aggregate batch receipt, and
-complete immutable records for candidates that pass a pre-registered historical
-screening floor. Each retained record includes its deterministic DSL definition,
+complete immutable records for every successfully tested candidate. There is
+no historical-score screening floor for persistent retention or prospective
+tracking. Each retained record includes its deterministic DSL definition,
 synthetic-test receipt, aggregate walk-forward/CV metrics, and discovery
 provenance. It stores no archive rows, draw-number sets, predicted-number sets,
 candidate rankings, or per-draw hit details. It is separate from the sealed
 directional entries, offline development ledger, and prospective forward-formula
 tracker.
 
-Catalogue v4 interleaves three fixed non-modular symbolic formula
-families across 100,000,000,000,000 distinct high-resolution values for each
-of two bounded parameters (both remain within the DSL literal range 1..100,000),
-for 30,000,000,000,000,000,000,000,000,000 definitions. Modular projections
-are intentionally excluded: no residue convention, position order, aggregation,
-or MOD5→T definition is selected by this catalogue.
+The open-ended catalogue interleaves three non-modular symbolic formula
+families across every pair of non-negative integer parameter coordinates using
+a bijective Cantor pairing. Its arbitrary-precision integer literals have no
+fixed upper bound, and the catalogue has no finite candidate count or
+exhaustion sentinel. Modular projections remain intentionally excluded: this
+lane does not choose a residue convention, position order, aggregation, or a
+MOD5→T definition.
 Candidate definitions are generated from the catalogue index alone; archive
 rows are used only after candidate generation for historical scoring. The
 runner receives the latest refreshed canonical archive, not the pinned FIFO
@@ -46,13 +48,12 @@ both walk-forward and CV scoring.
 Historical aggregates are exploratory and are reused across candidates; they
 are not fresh sealed HOLDOUTs, independent confirmation, or predictive proof.
 Every stored candidate explicitly carries `predictive_evidence=false` and
-`independent_confirmation=false`. A fixed historical mean floor of 1.200/6
-is used only to screen candidates into prospective tracking; this is not a
-winner ranking, final formula choice, success criterion, or Method Registry
-promotion. Candidates passing that pre-registered screen are frozen and
+`independent_confirmation=false`. No historical-mean floor or score-based
+candidate gate is applied. Every successfully tested candidate is frozen and
 registered with the existing forward formula tracker on the next safe
 authorized research pass, including passes where the FIFO target queue has no
-active target. The tracker runs only after the pending-recovery, provider
+active target. This is prospective tracking, not candidate ranking, winner
+selection, success certification, or Method Registry promotion. The tracker runs only after the pending-recovery, provider
 failure, authorization, and remote global-lock checks pass. The exact candidate
 DSL v1 specification and discovery provenance are bound to the tracker entry.
 Each new entry also freezes the latest observed archive target at registration.
@@ -64,17 +65,15 @@ append-only: any stored evaluation dated on or before its registration date is
 retained as history but excluded from prospective averages and reported as a
 pre-registration replay, not evidence.
 Late out-of-order registrations are skipped rather than inserted behind the
-append-only tracker watermark. A bounded recent projection of promising
+append-only tracker watermark. A bounded recent projection of tracked
 candidates is also supplied only to later forward-direction model prompts as
-untrusted historical context. The historical screening floor is not a success
-criterion and does not promote a method. Their finite catalogue has no
-configured time or iteration ceiling, but theoretical exhaustion fails closed
-rather than repeating candidates and requires a reviewed, versioned extension.
-The search space does not guarantee that a successful formula will be found.
-The shared generation-guarded research-memory object also retains its existing
-8 MiB state-writer limit. This is a storage ceiling, not a candidate-count
-guarantee; a separately reviewed state-store sharding change would be required
-before persistent candidate memory can exceed that object limit.
+untrusted historical context; this prompt projection does not limit the full
+append-only research-memory record or forward-tracker registrations. The
+open-ended catalogue has no configured terminal candidate index, time ceiling,
+or iteration ceiling. The search space does not guarantee that a successful
+formula will be found. The state writer and reader impose no application-defined
+per-object byte ceiling; the remaining constraints are those imposed by the
+GitHub platform, available runner memory, and execution environment.
 
 ## Direction separation
 
