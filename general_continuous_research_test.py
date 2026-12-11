@@ -625,7 +625,7 @@ class TargetIndependentContinuationTests(unittest.TestCase):
             write_test_archive(archive)
             self.assertTrue(continuous._target_independent_catalogue_available(path, archive))
 
-    def test_exhausted_catalogue_does_not_authorize_an_offline_successor(self):
+    def test_explicitly_unavailable_catalogue_does_not_authorize_an_offline_successor(self):
         with tempfile.TemporaryDirectory() as temporary:
             path = Path(temporary) / "research-memory.json"
             path.write_text(
