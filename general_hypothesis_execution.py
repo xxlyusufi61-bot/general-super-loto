@@ -302,10 +302,12 @@ def _evaluate_node(
                         _fail("count aggregate expression did not return a boolean.")
                     total += int(result)
                 else:
-                    contributions.append(_checked_number(
-                    result,
-                    allow_large_decimal_intermediate=decimal_mode,
-                ))
+                    contributions.append(
+                        _checked_number(
+                            result,
+                            allow_large_decimal_intermediate=decimal_mode,
+                        )
+                    )
         if aggregate == "count":
             return total
         total_value = sum(contributions, Decimal(0)) if decimal_mode else math.fsum(contributions)
