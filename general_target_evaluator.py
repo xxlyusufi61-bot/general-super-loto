@@ -86,7 +86,13 @@ def _rank_frozen_forward_candidate(
     pre_target_rows: list[dict[str, Any]],
     target_date: str,
 ) -> list[dict[str, Any]]:
-    spec = execution_dispatch.validate_execution_spec(candidate.get("execution_spec"))
+    allow_arbitrary_precision = (
+        candidate.get("source") == "GENERAL/target-independent-symbolic-discovery"
+    )
+    spec = execution_dispatch.validate_execution_spec(
+        candidate.get("execution_spec"),
+        allow_arbitrary_precision=allow_arbitrary_precision,
+    )
     version = execution_dispatch.execution_spec_version(spec)
     if version == 2:
         if spec.get("direction") != "forward":
@@ -114,6 +120,7 @@ def _rank_frozen_forward_candidate(
         cutoff_date=target_date,
         number_pool_size=60,
         execution_spec=spec,
+        allow_arbitrary_precision=allow_arbitrary_precision,
     )
 
 
