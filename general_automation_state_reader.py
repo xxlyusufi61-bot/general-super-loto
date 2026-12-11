@@ -50,7 +50,7 @@ class GitHubStateStoreReader:
         self.timeout = float(timeout)
 
     def _get_json(self, route: str) -> Any:
-        """Perform one bounded HTTPS GET; no write-capable transport is exposed."""
+        """Perform one HTTPS GET with no application-level response-size ceiling; no write-capable transport is exposed."""
         if not isinstance(route, str) or route.startswith("/") or "://" in route:
             raise StateStoreReadError("invalid GitHub API route")
         request = urllib.request.Request(
