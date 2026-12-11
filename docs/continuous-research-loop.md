@@ -1,4 +1,4 @@
-# GENERAL bounded continuous research loop
+# GENERAL open-ended continuous research loop
 
 ## Purpose
 
@@ -27,17 +27,19 @@ GENERAL source records are still validated against the exact pinned source
 snapshot from the current run. This prevents a backlogged FIFO target from
 silently freezing the independent research lane on an older archive prefix.
 
-The candidate generator receives only a monotonically advancing catalogue
+The candidate generator receives only a monotonically advancing integer
 index. It does not receive archive rows, drawn values, target values, or
-model-generated target context. The current catalogue v4 interleaves three
-non-modular formula families across 100,000,000,000,000 distinct bounded
-high-resolution values for each of two parameters (within the DSL's 1..100,000
-literal range). This yields 30,000,000,000,000,000,000,000,000,000
-deterministic candidate definitions. Modular projections are excluded so that
-no residue convention or MOD5→T definition is selected. Each turn tests a bounded batch of 16
-candidates by default. The safe declarative DSL and synthetic contract tests
-validate each definition before scoring. The parameter grid is versioned and
-does not use archive values to generate or alter candidate definitions.
+model-generated target context. The open-ended catalogue interleaves three
+non-modular formula families over every pair of non-negative integer
+coordinates using a bijective Cantor pairing. Arbitrary-precision integer
+literals let both parameter coordinates continue without a fixed upper bound;
+there is no precomputed finite candidate count or catalogue-exhaustion stop.
+Modular projections remain excluded so that no residue convention or MOD5→T
+definition is silently selected by this research lane. Each turn tests a
+bounded batch of 16 candidates by default. The safe declarative DSL and
+synthetic contract tests validate each definition before scoring. Candidate
+definitions are determined only by the index and the parameter-pair mapping,
+never by archive values.
 
 Historical evaluation first isolates the newest canonical archive draw and
 excludes its values from candidate generation, walk-forward scoring, and CV.
@@ -48,11 +50,13 @@ for a subsequent, strictly later research pass. The same historical interval
 is reused to compare separate fixed candidates with both expanding walk-forward
 and five-fold blocked chronological cross-validation, so these aggregates are
 exploratory feedback, not fresh sealed HOLDOUTs, independent confirmation, or
-proof of predictive advantage. A pre-registered 1.200/6 historical mean floor
-screens which frozen candidates are retained for prospective tracking; it
-does not rank candidates or select a winner. The CV folds overlap the same
-underlying historical period and are not a second independent dataset. A
-reported 6/6 historical hit is not a future 6/6 validation.
+proof of predictive advantage. There is no fixed historical-mean threshold:
+every successfully tested candidate is retained in append-only research
+memory and becomes eligible for prospective forward tracking on the next safe
+authorized pass. This tracking does not rank candidates, select a winner, or
+promote a method. The CV folds overlap the same underlying historical period
+and are not a second independent dataset. A reported 6/6 historical hit is
+not a future 6/6 validation.
 
 Catalogue progress and selected aggregate receipts are appended to a separate
 target_independent_research namespace within the existing generation-guarded
@@ -60,7 +64,7 @@ research_memory state object. Existing sealed-directional, V4 offline
 development, and prospective forward-tracking namespaces remain separate and
 append-only. This lane does not automatically promote a method to the
 Method Registry or register a winner. The separate forward tracker registers
-screened candidates only after their frozen discovery record has been
+all newly tested candidates only after their frozen discovery record has been
 persisted. It also runs on safe authorized passes with no active FIFO target,
 so prospective tracking is not paused merely because target-bound discovery
 has no work. It is gated by the pending sealed-recovery check, provider failure
@@ -74,14 +78,15 @@ explicitly reported as a pre-registration replay. Only later canonical draws
 can provide prospective evidence.
 
 The continuous controller accepts another turn when either the ordinary
-target-bound scheduler is eligible or this target-independent catalogue still
-has work. Free-only authorization and the remote global safety lock remain
+target-bound scheduler is eligible or the open-ended target-independent
+research lane remains enabled. Free-only authorization and the remote global safety lock remain
 hard gates for both lanes. Any NVIDIA request that fails or has uncertain
 delivery pauses target-independent automation as well; it cannot be used to
-bypass the existing manual-recovery requirements. The catalogue is finite. If it is exhausted, the runner records that state
-and stops rather than silently repeating definitions; reaching that boundary
-requires a separately reviewed, versioned catalogue extension. This is a
-large search space, not a mathematical guarantee of finding a winning formula.
+bypass the existing manual-recovery requirements. The candidate index and
+parameter coordinates have no application-defined terminal value. The search
+can still pause or stop at the existing authorization, safety, provider,
+recovery, workflow, or platform boundaries. An open-ended search is not a
+mathematical guarantee of finding a winning formula.
 
 ## Session behavior
 
