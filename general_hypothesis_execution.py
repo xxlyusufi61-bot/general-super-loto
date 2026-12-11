@@ -56,6 +56,7 @@ def _validate_node(
     state: dict[str, int],
     inside_aggregate: bool = False,
     inside_triple_aggregate: bool = False,
+    allow_arbitrary_precision: bool = False,
 ) -> str:
     if depth > MAX_AST_DEPTH:
         _fail("expression depth exceeds the configured limit.")
@@ -70,6 +71,8 @@ def _validate_node(
             _fail("const node keys are invalid.")
         value = node["value"]
         if isinstance(value, str):
+            if not allow_arbitrary_precision:
+                _fail("string-encoded arbitrary-precision constants are disabled for this execution path.")
             if (
                 not value
                 or not value.isascii()
@@ -110,6 +113,7 @@ def _validate_node(
         child_type = _validate_node(
             node.get("expression"), depth=depth + 1, state=state,
             inside_aggregate=True, inside_triple_aggregate=triple,
+            allow_arbitrary_precision=allow_arbitrary_precision,
         )
         if aggregate == "count" and child_type != "boolean":
             _fail("count aggregate requires a boolean expression.")
@@ -123,6 +127,7 @@ def _validate_node(
             node.get("arg"), depth=depth + 1, state=state,
             inside_aggregate=inside_aggregate,
             inside_triple_aggregate=inside_triple_aggregate,
+            allow_arbitrary_precision=allow_arbitrary_precision,
         )
         expected = "number" if op == "abs" else "boolean"
         if child_type != expected:
@@ -135,11 +140,13 @@ def _validate_node(
             node.get("left"), depth=depth + 1, state=state,
             inside_aggregate=inside_aggregate,
             inside_triple_aggregate=inside_triple_aggregate,
+            allow_arbitrary_precision=allow_arbitrary_precision,
         )
         right_type = _validate_node(
             node.get("right"), depth=depth + 1, state=state,
             inside_aggregate=inside_aggregate,
             inside_triple_aggregate=inside_triple_aggregate,
+            allow_arbitrary_precision=allow_arbitrary_precision,
         )
         if op in NUMERIC_BINARY_OPS | COMPARISON_OPS:
             if left_type != "number" or right_type != "number":
@@ -152,8 +159,12 @@ def _validate_node(
     return "invalid"
 
 
-def validate_execution_spec(value: Any) -> dict[str, Any]:
-    """Validate and return a detached copy of one declarative score program."""
+def validate_execution_spec(
+    value: Any,
+    *,
+    allow_arbitrary_precision: bool = False,
+) -> dict[str, Any]:
+    """Validate one declarative score program; large integer text is opt-in only."""
     if not isinstance(value, dict) or set(value) != {"schema_version", "score_expression"}:
         _fail("execution specification keys are invalid.")
     if type(value.get("schema_version")) is not int or value["schema_version"] != 1:
@@ -163,6 +174,7 @@ def validate_execution_spec(value: Any) -> dict[str, Any]:
         value.get("score_expression"),
         depth=1,
         state=state,
+        allow_arbitrary_precision=allow_arbitrary_precision,
     )
     if result_type != "number":
         _fail("the final score expression must be numeric.")
@@ -430,6 +442,7 @@ def rank_candidates(
     cutoff_date: str,
     number_pool_size: int,
     execution_spec: dict[str, Any],
+    allow_arbitrary_precision: bool = False,
 ) -> list[dict[str, Any]]:
     """Rank a regime's candidate numbers using only rows strictly before cutoff."""
     if type(number_pool_size) is not int or number_pool_size not in ALLOWED_POOL_SIZES:
@@ -445,7 +458,10 @@ def rank_candidates(
     )
     if date.fromisoformat(checked_history[-1]["date"]) >= cutoff:
         _fail("history contains a draw on or after the scoring cutoff.")
-    spec = validate_execution_spec(execution_spec)
+    spec = validate_execution_spec(
+        execution_spec,
+        allow_arbitrary_precision=allow_arbitrary_precision,
+    )
     return _rank_checked_history(
         checked_history,
         number_pool_size=number_pool_size,
@@ -460,6 +476,7 @@ def rank_candidates_retrospective(
     number_pool_size: int,
     execution_spec: dict[str, Any],
     min_train_draws: int = DEFAULT_MIN_TRAIN_DRAWS,
+    allow_arbitrary_precision: bool = False,
 ) -> list[dict[str, Any]]:
     """Rank candidates for an older target using only strictly later historical rows.
 
@@ -483,7 +500,10 @@ def rank_candidates_retrospective(
         _fail("later historical reference is too short for reverse-time scoring.")
     if any(date.fromisoformat(row["date"]) <= cutoff for row in checked_history):
         _fail("later_history contains the target or an earlier draw.")
-    spec = validate_execution_spec(execution_spec)
+    spec = validate_execution_spec(
+        execution_spec,
+        allow_arbitrary_precision=allow_arbitrary_precision,
+    )
     return _rank_checked_history(
         checked_history,
         number_pool_size=number_pool_size,
@@ -500,6 +520,7 @@ def evaluate_holdout(
     number_pool_size: int,
     execution_spec: dict[str, Any],
     min_train_draws: int = DEFAULT_MIN_TRAIN_DRAWS,
+    allow_arbitrary_precision: bool = False,
 ) -> dict[str, Any]:
     """Evaluate a fixed specification on a separate chronological holdout.
 
@@ -533,7 +554,10 @@ def evaluate_holdout(
     if len(discovery) < min_train_draws:
         _fail("discovery history is too short for the required initial training window.")
 
-    spec = validate_execution_spec(execution_spec)
+    spec = validate_execution_spec(
+        execution_spec,
+        allow_arbitrary_precision=allow_arbitrary_precision,
+    )
     scores: list[int] = []
     for index, target in enumerate(validation):
         training = (discovery + validation[:index])[-MAX_HISTORY_DRAWS:]
@@ -544,6 +568,7 @@ def evaluate_holdout(
             cutoff_date=target["date"],
             number_pool_size=number_pool_size,
             execution_spec=spec,
+            allow_arbitrary_precision=allow_arbitrary_precision,
         )
         selected = {item["number"] for item in ranked[:6]}
         scores.append(len(selected.intersection(target["numbers"])))
@@ -600,6 +625,7 @@ def evaluate_time_ordered_cv(
     execution_spec: dict[str, Any],
     folds: int = 5,
     min_train_draws: int = DEFAULT_MIN_TRAIN_DRAWS,
+    allow_arbitrary_precision: bool = False,
 ) -> dict[str, Any]:
     """Evaluate one fixed specification over contiguous chronological folds."""
     if type(folds) is not int or folds < 2:
@@ -629,6 +655,7 @@ def evaluate_time_ordered_cv(
             number_pool_size=number_pool_size,
             execution_spec=execution_spec,
             min_train_draws=min_train_draws,
+            allow_arbitrary_precision=allow_arbitrary_precision,
         )
         fold_reports.append({
             "fold": fold_index + 1,
@@ -778,9 +805,16 @@ def evaluate_reverse_retrospective_stress(
     }
 
 
-def run_synthetic_contract_tests(execution_spec: dict[str, Any]) -> dict[str, Any]:
+def run_synthetic_contract_tests(
+    execution_spec: dict[str, Any],
+    *,
+    allow_arbitrary_precision: bool = False,
+) -> dict[str, Any]:
     """Execute a spec twice on deterministic synthetic 6-of-60 fixtures."""
-    spec = validate_execution_spec(execution_spec)
+    spec = validate_execution_spec(
+        execution_spec,
+        allow_arbitrary_precision=allow_arbitrary_precision,
+    )
     cases = ((60, RESEARCH_SCOPE_START),)
     checked_cases = 0
     total_ranked_values = 0
@@ -803,12 +837,14 @@ def run_synthetic_contract_tests(execution_spec: dict[str, Any]) -> dict[str, An
             cutoff_date=cutoff,
             number_pool_size=pool_size,
             execution_spec=spec,
+            allow_arbitrary_precision=allow_arbitrary_precision,
         )
         second = rank_candidates(
             rows,
             cutoff_date=cutoff,
             number_pool_size=pool_size,
             execution_spec=spec,
+            allow_arbitrary_precision=allow_arbitrary_precision,
         )
         if first != second:
             _fail("synthetic execution was not deterministic.")
