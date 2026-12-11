@@ -2130,9 +2130,9 @@ def _target_independent_context_item(
     if not eligible:
         return None
 
-    # Context is bounded by recency in catalogue generation order, never by
-    # historical performance. Truncation is explicit and the memory remains
-    # append-only; the unprojected candidates are not deleted or re-ranked.
+    # Transfer every eligible candidate in catalogue generation order. The
+    # provider byte budget is the only context-size guard; if the complete set
+    # cannot fit, fail closed rather than silently dropping candidates.
     selected = eligible
     context = {
         "context_schema_version": 1,
@@ -2144,7 +2144,7 @@ def _target_independent_context_item(
         "direction": "forward",
         "status": "EXPLORATORY_ONLY",
         "candidate_selection": "NONE",
-        "candidate_transfer_mode": "RECENT_GENERATION_ORDER",
+        "candidate_transfer_mode": "FULL_GENERATION_ORDER",
         "candidates_in_memory": len(eligible),
         "candidates_in_context": len(selected),
         "candidate_context_truncated": len(selected) < len(eligible),
