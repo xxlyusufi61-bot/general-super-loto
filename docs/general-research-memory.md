@@ -209,7 +209,7 @@ The memory writer checks that evaluation feedback matches the candidate/specific
 
 ## Prospective forward-formula tracking
 
-The schema-v4 `forward_formula_tracking` namespace is a separate append-only measurement ledger inside the existing `research_memory` state object. It tracks only validated, executable, forward-direction DSL formulas produced by the current GENERAL/open-research cycle. Reverse proposals, generic agent memory, user/Pydroid experiments, and legacy reports are not imported.
+The schema-v4 `forward_formula_tracking` namespace is a separate append-only measurement ledger inside the existing `research_memory` state object. It tracks only validated, executable, forward-direction DSL formulas produced by the current GENERAL/open-research and target-independent symbolic-discovery pipelines. Symbolic candidates retain their exact DSL v1 specification, including explicitly opted-in arbitrary-precision integer parameters; this opt-in is limited to the target-independent source and does not relax validation for other GENERAL formulas. Reverse proposals, generic agent memory, user/Pydroid experiments, and legacy reports are not imported.
 
 A formula is registered once by its canonical execution-specification SHA-256. Registration is bound to the exact GENERAL research-memory source entry, source cycle, discovery target date, discovery-window bounds, and DSL version. Existing memory is not retroactively registered or scored when the tracker is first activated. A just-discovered formula is not scored against the target that was active during its discovery cycle.
 
