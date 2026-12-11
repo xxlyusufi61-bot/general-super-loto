@@ -23,10 +23,8 @@ import general_sealed_evaluation as sealed
 VERSION = "0.5.0"
 CATALOGUE_VERSION = 5
 SCHEMA_VERSION = 1
-BATCH_SIZE = 16
-MAX_BATCH_SIZE = 64
+BATCH_SIZE = 64
 MIN_TRAIN_DRAWS = 40
-MAX_WALK_FORWARD_DRAWS = 30
 # Preserve every index from the original finite v4 grid as an immutable prefix.
 # The generator continues beyond this boundary into the remaining integer pairs.
 LEGACY_PARAMETER_SCALE = 100_000_000_000_000
@@ -278,10 +276,7 @@ def _validate_candidate_record(record: Any) -> dict[str, Any]:
     if not isinstance(metrics, dict) or set(metrics) != metric_keys:
         raise TargetIndependentResearchError("Stored walk-forward metric schema is invalid.")
     n = metrics["validation_draw_count"]
-    expected_validation_count = min(
-        MAX_WALK_FORWARD_DRAWS,
-        record["discovery_window_draw_count"] - MIN_TRAIN_DRAWS,
-    )
+    expected_validation_count = record["discovery_window_draw_count"] - MIN_TRAIN_DRAWS
     if type(n) is not int or n != expected_validation_count:
         raise TargetIndependentResearchError(
             "Stored walk-forward draw count does not match its exact discovery window."
@@ -395,7 +390,7 @@ def validate_memory_document(payload: Any) -> dict[str, Any]:
             type(last.get("start_index")) is int
             and type(last.get("end_index")) is int
             and type(last.get("candidate_count")) is int
-            and 1 <= last["end_index"] - last["start_index"] <= MAX_BATCH_SIZE
+            and last["end_index"] - last["start_index"] >= 1
             and last["candidate_count"] == last["end_index"] - last["start_index"]
         ) else None
         if (
@@ -403,7 +398,6 @@ def validate_memory_document(payload: Any) -> dict[str, Any]:
             or type(last["candidate_count"]) is not int
             or expected_batch_family_counts is None
             or last["start_index"] < 0 or last["end_index"] <= last["start_index"]
-            or last["candidate_count"] > MAX_BATCH_SIZE
             or last["end_index"] != cursor
             or last["candidate_count"] != last["end_index"] - last["start_index"]
             or not isinstance(last["archive_sha256"], str) or not SHA_RE.fullmatch(last["archive_sha256"])
@@ -412,10 +406,7 @@ def validate_memory_document(payload: Any) -> dict[str, Any]:
             or type(last["discovery_window_draw_count"]) is not int
             or last["discovery_window_draw_count"] < MIN_TRAIN_DRAWS + 5
             or last["history_start_date"] != engine.RESEARCH_SCOPE_START.isoformat()
-            or last["test_draw_count"] != min(
-                MAX_WALK_FORWARD_DRAWS,
-                last["discovery_window_draw_count"] - MIN_TRAIN_DRAWS,
-            )
+            or last["test_draw_count"] != last["discovery_window_draw_count"] - MIN_TRAIN_DRAWS
             or not isinstance(last["family_test_counts"], dict)
             or set(last["family_test_counts"]) != set(FAMILIES)
             or any(
@@ -425,7 +416,7 @@ def validate_memory_document(payload: Any) -> dict[str, Any]:
             )
             or sum(last["family_test_counts"].values()) != last["candidate_count"]
             or last["family_test_counts"] != expected_batch_family_counts
-            or type(last["test_draw_count"]) is not int or not 1 <= last["test_draw_count"] <= MAX_WALK_FORWARD_DRAWS
+            or type(last["test_draw_count"]) is not int or last["test_draw_count"] != last["discovery_window_draw_count"] - MIN_TRAIN_DRAWS
             or type(last["mean_hits_out_of_6"]) not in {int, float}
             or not math.isfinite(float(last["mean_hits_out_of_6"]))
             or type(last["random_baseline"]) not in {int, float}
@@ -473,7 +464,7 @@ def sufficient_pre_target_history(archive_path: str | Path) -> bool:
         archive["rows"],
         pool_size=60,
         field="target_independent_archive_preflight",
-        maximum=engine.MAX_INPUT_HISTORY_DRAWS,
+        maximum=max(1, len(archive["rows"])),
     )
     if not rows or rows[-1]["date"] != archive["last_date"]:
         raise TargetIndependentResearchError("Canonical archive watermark does not match its newest row.")
@@ -502,15 +493,15 @@ def catalogue_available(payload: dict[str, Any]) -> bool:
 def _evaluate_candidate(
     rows: list[dict[str, Any]], spec: dict[str, Any]
 ) -> tuple[dict[str, Any], dict[str, Any]]:
-    start = max(MIN_TRAIN_DRAWS, len(rows) - MAX_WALK_FORWARD_DRAWS)
+    start = MIN_TRAIN_DRAWS
     hits_per_draw = []
     for target_index in range(start, len(rows)):
-        history = rows[max(0, target_index - engine.MAX_HISTORY_DRAWS):target_index]
+        history = rows[:target_index]
         checked_history = engine._validate_rows(
             history,
             pool_size=60,
             field="target_independent_walk_forward_prefix",
-            maximum=engine.MAX_HISTORY_DRAWS,
+            maximum=len(history),
         )
         ranking = engine._rank_checked_history(
             checked_history,
@@ -546,8 +537,8 @@ def _evaluate_candidate(
         standard_error = math.sqrt(sample_variance / count)
     else:
         standard_error = 0.0
-    training = rows[:start]
-    validation = rows[start:]
+    training = rows[:MIN_TRAIN_DRAWS]
+    validation = rows[MIN_TRAIN_DRAWS:]
     cutoff_date = (date.fromisoformat(rows[-1]["date"]) + timedelta(days=1)).isoformat()
     cross_validation = engine.evaluate_time_ordered_cv(
         training,
@@ -558,6 +549,7 @@ def _evaluate_candidate(
         folds=5,
         min_train_draws=MIN_TRAIN_DRAWS,
         allow_arbitrary_precision=True,
+        history_context_limit=None,
     )
     if (
         cross_validation.get("status") != "EVALUATED"
@@ -595,14 +587,14 @@ def run_cycle(
     report_path: str | Path,
     batch_size: int = BATCH_SIZE,
 ) -> dict[str, Any]:
-    if type(batch_size) is not int or not 1 <= batch_size <= MAX_BATCH_SIZE:
-        raise TargetIndependentResearchError("Batch size is outside the safe bounded range.")
+    if type(batch_size) is not int or batch_size < 1:
+        raise TargetIndependentResearchError("Batch size must be a positive integer.")
     archive = sealed.load_archive(archive_path)
     rows = engine._validate_rows(
         archive["rows"],
         pool_size=60,
         field="target_independent_archive",
-        maximum=engine.MAX_INPUT_HISTORY_DRAWS,
+        maximum=max(1, len(archive["rows"])),
     )
     if rows[0]["date"] != "2020-08-02":
         raise TargetIndependentResearchError("Target-independent archive must begin at the canonical research scope.")
@@ -702,7 +694,7 @@ def run_cycle(
     for item in results:
         updated["family_test_counts"][item["family"]] += 1
         updated["promising_candidates"].append(item)
-    test_start = max(MIN_TRAIN_DRAWS, len(research_rows) - MAX_WALK_FORWARD_DRAWS)
+    test_start = MIN_TRAIN_DRAWS
     mean_of_means = sum(item["walk_forward"]["mean_hits_out_of_6"] for item in results) / len(results)
     updated["last_batch"] = {
         "start_index": start_index,
