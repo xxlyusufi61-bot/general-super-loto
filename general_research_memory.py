@@ -53,16 +53,13 @@ LESSONS_END = "</RESEARCH_LEARNING_NOTES_JSON>"
 LESSON_KEYS = {"observations", "failed_approaches", "next_tests"}
 MAX_LESSON_ITEMS = 6
 MAX_LESSON_CHARS = 700
-MAX_CONTEXT_ENTRIES = 6
 # Conservative UTF-8 byte budgets. The active NVIDIA GLM-5.3-Flash endpoint
 # documents a 1,048,576-token context window; byte counts are a conservative
 # upper bound on tokenizer tokens. The final full-message guard reserves
 # additional room for request framing and the 8,192-token completion.
 MAX_CONTEXT_BYTES = 850_000
 MAX_OFFLINE_CONTEXT_BYTES = 800_000
-MAX_TARGET_INDEPENDENT_CONTEXT_CANDIDATES = 64
 MAX_REPORT_CHARS = 9000
-MAX_ENTRIES = 10000
 HEX64 = re.compile(r"^[0-9a-f]{64}$")
 REPORT_DATE_PATTERN = re.compile(
     r"(?<![0-9])(?:\d{4}[-/]\d{2}[-/]\d{2}|\d{1,2}[./]\d{1,2}[./]\d{4}|\d{1,2}/\d{1,2}/\d{4})(?![0-9])"
@@ -1027,7 +1024,6 @@ def load_memory(path: str | Path = MEMORY_PATH) -> dict[str, Any]:
         or payload.get("research_epoch") != RESEARCH_EPOCH
         or not isinstance(payload.get("purpose"), str)
         or not isinstance(payload.get("entries"), list)
-        or len(payload["entries"]) > MAX_ENTRIES
     ):
         raise ResearchMemoryError("Research-memory file has an invalid schema; failing closed.")
     from general_offline_hypothesis_discovery import validate_memory_document
@@ -1866,8 +1862,6 @@ def record_cycle(
         additions.append(entry)
     if not additions:
         return {"status": "NO_DIRECTIONAL_RECORDS", "entries_added": 0}
-    if len(memory["entries"]) + len(additions) > MAX_ENTRIES:
-        raise ResearchMemoryError("Research memory reached its safety limit; no entries were written.")
     memory["entries"].extend(additions)
     _write_memory(memory, memory_path)
     return {
@@ -2139,7 +2133,7 @@ def _target_independent_context_item(
     # Context is bounded by recency in catalogue generation order, never by
     # historical performance. Truncation is explicit and the memory remains
     # append-only; the unprojected candidates are not deleted or re-ranked.
-    selected = eligible[-MAX_TARGET_INDEPENDENT_CONTEXT_CANDIDATES:]
+    selected = eligible
     context = {
         "context_schema_version": 1,
         "prior_target_date": selected[-1]["discovery_target_date"],
@@ -2183,7 +2177,6 @@ def direction_context(
     target_date: str,
     *,
     memory_path: str | Path = MEMORY_PATH,
-    limit: int = MAX_CONTEXT_ENTRIES,
     package_start_date: str | None = None,
 ) -> list[dict[str, Any]]:
     """Return bounded same-direction GENERAL history and forward-only offline learning."""
@@ -2195,8 +2188,6 @@ def direction_context(
         raise ResearchMemoryError("Current target date is invalid.") from None
     if current_target.isoformat() != target_date:
         raise ResearchMemoryError("Current target date is not canonical.")
-    if type(limit) is not int or not 1 <= limit <= MAX_CONTEXT_ENTRIES:
-        raise ResearchMemoryError("Research-memory context limit is invalid.")
     if package_start_date is not None:
         package_start_date = date.fromisoformat(package_start_date).isoformat()
     memory = load_memory(memory_path)
@@ -2312,8 +2303,7 @@ def direction_context(
                 )
             candidate_context = context + [offline_context]
             if (
-                len(candidate_context) <= limit
-                and len(_canonical(candidate_context)) <= MAX_CONTEXT_BYTES
+                len(_canonical(candidate_context)) <= MAX_CONTEXT_BYTES
             ):
                 context = candidate_context
             break
@@ -2364,8 +2354,11 @@ def direction_context(
         }
         _reject_number_values(compact, "Directional context")
         candidate_context = context + [compact]
-        if len(candidate_context) > limit or len(_canonical(candidate_context)) > MAX_CONTEXT_BYTES:
-            continue
+        if len(_canonical(candidate_context)) > MAX_CONTEXT_BYTES:
+            raise ResearchMemoryError(
+                "Complete directional research context exceeds the provider byte budget; "
+                "all eligible records were retained and no partial context was emitted."
+            )
         context = candidate_context
     return context
 
