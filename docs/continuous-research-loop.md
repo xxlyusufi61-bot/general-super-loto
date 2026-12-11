@@ -38,22 +38,23 @@ integer literals. This creates an open-ended continuation without changing
 the definitions previously assigned to any existing index; there is no finite
 candidate count or catalogue-exhaustion stop.
 Modular projections remain excluded so that no residue convention or MOD5→T
-definition is silently selected by this research lane. Each turn tests a
-bounded batch of 16 candidates by default. The safe declarative DSL and
-synthetic contract tests validate each definition before scoring. Candidate
-definitions are determined only by the index and the parameter-pair mapping,
-never by archive values.
+ definition is silently selected by this research lane. Each turn tests a
+ configurable batch of candidates (64 by default); there is no application
+ maximum batch size. The safe declarative DSL and synthetic contract tests
+ validate each definition before scoring. Candidate definitions are determined
+ only by the index and parameter-pair mapping, never by archive values.
 
 Historical evaluation first isolates the newest canonical archive draw and
-excludes its values from candidate generation, walk-forward scoring, and CV.
-At most the latest 30 draws strictly before that isolated target are scored,
-and each draw is scored using only earlier rows. Once a later canonical draw
-is admitted, the previously isolated draw may become eligible historical data
-for a subsequent, strictly later research pass. The same historical interval
-is reused to compare separate fixed candidates with both expanding walk-forward
-and five-fold blocked chronological cross-validation, so these aggregates are
-exploratory feedback, not fresh sealed HOLDOUTs, independent confirmation, or
-proof of predictive advantage. There is no fixed historical-mean threshold:
+ excludes its values from candidate generation, walk-forward scoring, and CV.
+ Every strictly pre-target draw after the initial 40-draw training prefix is
+ scored chronologically, using the complete earlier prefix available at that
+ point. The walk-forward and five-fold blocked chronological CV therefore cover
+ the full 02.08.2020-to-pre-target history. The same historical interval is
+ reused to compare separate fixed candidates, so these aggregates are
+ exploratory feedback, not fresh sealed HOLDOUTs, independent confirmation, or
+ proof of predictive advantage. Previously persisted v0.4.0 receipts with the
+ former 30-draw window remain readable as legacy records; all newly evaluated
+ candidates use the expanded full-history window. There is no fixed historical-mean threshold:
 every successfully tested candidate is retained in append-only research
 memory and becomes eligible for prospective forward tracking on the next safe
 authorized pass. This tracking does not rank candidates, select a winner, or
