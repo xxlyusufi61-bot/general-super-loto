@@ -496,18 +496,26 @@ def rank_candidates(
     number_pool_size: int,
     execution_spec: dict[str, Any],
     allow_arbitrary_precision: bool = False,
+    history_context_limit: int | None = MAX_HISTORY_DRAWS,
 ) -> list[dict[str, Any]]:
-    """Rank a regime's candidate numbers using only rows strictly before cutoff."""
+    """Rank a regime's candidate numbers using a frozen or complete prior prefix."""
     if type(number_pool_size) is not int or number_pool_size not in ALLOWED_POOL_SIZES:
         _fail("only the 6-of-60 number pool is supported.")
     cutoff = _canonical_date(cutoff_date, "cutoff_date")
     if cutoff < RESEARCH_SCOPE_START:
         _fail("scoring cutoff is before the active research scope.")
+    if history_context_limit is not None and (
+        type(history_context_limit) is not int
+        or not 2 <= history_context_limit <= MAX_INPUT_HISTORY_DRAWS
+    ):
+        _fail("history context limit is outside the supported range.")
     checked_history = _validate_rows(
         history,
         pool_size=number_pool_size,
         field="history",
-        maximum=MAX_HISTORY_DRAWS,
+        maximum=history_context_limit if history_context_limit is not None else (
+            max(1, len(history)) if isinstance(history, list) else 1
+        ),
     )
     if date.fromisoformat(checked_history[-1]["date"]) >= cutoff:
         _fail("history contains a draw on or after the scoring cutoff.")
@@ -574,6 +582,7 @@ def evaluate_holdout(
     execution_spec: dict[str, Any],
     min_train_draws: int = DEFAULT_MIN_TRAIN_DRAWS,
     allow_arbitrary_precision: bool = False,
+    history_context_limit: int | None = MAX_HISTORY_DRAWS,
 ) -> dict[str, Any]:
     """Evaluate a fixed specification on a separate chronological holdout.
 
@@ -592,13 +601,13 @@ def evaluate_holdout(
         discovery_history,
         pool_size=number_pool_size,
         field="discovery_history",
-        maximum=MAX_INPUT_HISTORY_DRAWS,
+        maximum=max(1, len(discovery_history)) if isinstance(discovery_history, list) else 1,
     )
     validation = _validate_rows(
         validation_draws,
         pool_size=number_pool_size,
         field="validation_draws",
-        maximum=MAX_VALIDATION_DRAWS,
+        maximum=max(1, len(validation_draws)) if isinstance(validation_draws, list) else 1,
     )
     if date.fromisoformat(discovery[-1]["date"]) >= date.fromisoformat(validation[0]["date"]):
         _fail("discovery history must end before the validation window begins.")
@@ -611,9 +620,19 @@ def evaluate_holdout(
         execution_spec,
         allow_arbitrary_precision=allow_arbitrary_precision,
     )
+    if history_context_limit is not None and (
+        type(history_context_limit) is not int
+        or not min_train_draws <= history_context_limit <= MAX_INPUT_HISTORY_DRAWS
+    ):
+        _fail("history context limit is outside the supported range.")
     scores: list[int] = []
     for index, target in enumerate(validation):
-        training = (discovery + validation[:index])[-MAX_HISTORY_DRAWS:]
+        full_training = discovery + validation[:index]
+        training = (
+            full_training
+            if history_context_limit is None
+            else full_training[-history_context_limit:]
+        )
         if len(training) < min_train_draws:
             _fail("a validation fold does not have enough earlier training draws.")
         ranked = rank_candidates(
@@ -622,6 +641,7 @@ def evaluate_holdout(
             number_pool_size=number_pool_size,
             execution_spec=spec,
             allow_arbitrary_precision=allow_arbitrary_precision,
+            history_context_limit=history_context_limit,
         )
         selected = {item["number"] for item in ranked[:6]}
         scores.append(len(selected.intersection(target["numbers"])))
@@ -643,7 +663,7 @@ def evaluate_holdout(
         "validation_start_date": validation[0]["date"],
         "validation_end_date": validation[-1]["date"],
         "minimum_training_draws": min_train_draws,
-        "maximum_history_window_draws": MAX_HISTORY_DRAWS,
+        "maximum_history_window_draws": history_context_limit,
         "mean_hits_out_of_6": round(mean_hits, 6),
         "standard_error_of_mean_hits": (
             round(standard_error, 6) if standard_error is not None else None
@@ -679,6 +699,7 @@ def evaluate_time_ordered_cv(
     folds: int = 5,
     min_train_draws: int = DEFAULT_MIN_TRAIN_DRAWS,
     allow_arbitrary_precision: bool = False,
+    history_context_limit: int | None = MAX_HISTORY_DRAWS,
 ) -> dict[str, Any]:
     """Evaluate one fixed specification over contiguous chronological folds."""
     if type(folds) is not int or folds < 2:
@@ -687,7 +708,7 @@ def evaluate_time_ordered_cv(
         validation_draws,
         pool_size=number_pool_size,
         field="validation_draws",
-        maximum=MAX_VALIDATION_DRAWS,
+        maximum=max(1, len(validation_draws)) if isinstance(validation_draws, list) else 1,
     )
     if folds > len(validation):
         _fail("cross-validation fold count exceeds the validation draw count.")
@@ -709,6 +730,7 @@ def evaluate_time_ordered_cv(
             execution_spec=execution_spec,
             min_train_draws=min_train_draws,
             allow_arbitrary_precision=allow_arbitrary_precision,
+            history_context_limit=history_context_limit,
         )
         fold_reports.append({
             "fold": fold_index + 1,
