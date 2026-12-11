@@ -112,6 +112,17 @@ class TelegramReportTests(unittest.TestCase):
         self.assertNotIn('"predicted_numbers"', messages[0])
         self.assertNotIn('"execution_spec"', messages[0])
 
+    def test_target_independent_telegram_formatter_accepts_arbitrary_precision_parameters(self):
+        candidate = target_independent.candidate_at(10 ** 100)
+        expression = telegram_report._target_independent_formula_description(candidate)
+        self.assertIn(candidate["parameters"]["scale"], expression)
+        weight_key = (
+            "distance_weight"
+            if candidate["family"] == "distance_kernel"
+            else "age_weight"
+        )
+        self.assertIn(candidate["parameters"][weight_key], expression)
+
     def test_target_independent_report_paginates_maximum_sixty_four_candidate_batch(self):
         report = self._target_independent_report_fixture()
         template = report["candidates"][0]
