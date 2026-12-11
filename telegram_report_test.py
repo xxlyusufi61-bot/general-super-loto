@@ -66,7 +66,7 @@ class TelegramReportTests(unittest.TestCase):
             "candidate_index_end_exclusive": 1,
             "candidate_count": 1,
             "total_candidates_tested": 1,
-            "total_catalogue_candidates": target_independent.TOTAL_CANDIDATES,
+            "catalogue_capacity": "UNBOUNDED",
             "archive_sha256": "a" * 64,
             "history_draw_count": 1000,
             "history_start_date": "2020-08-02",
@@ -89,7 +89,7 @@ class TelegramReportTests(unittest.TestCase):
             "predictive_evidence": False,
             "independent_confirmation": False,
             "future_draw_validation_performed": False,
-            "promising_candidate_count": 0,
+            "prospective_tracking_candidate_count": 1,
             "candidates": [candidate],
             "interpretation": "Historical metrics are exploratory only; future validation remains required.",
         }
@@ -137,7 +137,7 @@ class TelegramReportTests(unittest.TestCase):
             "candidate_index_end_exclusive": 228,
             "candidate_count": 64,
             "total_candidates_tested": 228,
-            "promising_candidate_count": 0,
+            "prospective_tracking_candidate_count": 64,
             "candidates": candidates,
         })
         messages = format_target_independent_research_messages(report)
