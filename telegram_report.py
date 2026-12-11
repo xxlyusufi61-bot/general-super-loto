@@ -835,15 +835,13 @@ def format_target_independent_research_messages(
     from general_target_independent_research import (
         CATALOGUE_VERSION,
         MAX_BATCH_SIZE,
-        PROMISING_MEAN_FLOOR,
-        TOTAL_CANDIDATES,
         VERSION,
         _validate_candidate_record,
     )
     required_report_keys = {
         "schema_version", "runner_version", "status", "catalogue_version",
         "candidate_index_start", "candidate_index_end_exclusive",
-        "candidate_count", "total_candidates_tested", "total_catalogue_candidates",
+        "candidate_count", "total_candidates_tested", "catalogue_capacity",
         "archive_sha256", "history_draw_count", "history_start_date", "history_end_date",
         "test_start_date", "test_end_date", "isolated_target_date",
         "test_draw_count", "random_baseline",
@@ -856,7 +854,7 @@ def format_target_independent_research_messages(
         "candidate_selection", "automatic_candidate_selection",
         "method_registry_modified", "sealed_holdout_used",
         "predictive_evidence", "independent_confirmation",
-        "future_draw_validation_performed", "promising_candidate_count",
+        "future_draw_validation_performed", "prospective_tracking_candidate_count",
         "candidates", "interpretation",
     }
     if (
@@ -873,7 +871,7 @@ def format_target_independent_research_messages(
         or not 1 <= report["candidate_count"] <= MAX_BATCH_SIZE
         or not isinstance(report.get("candidates"), list)
         or report["candidate_count"] != len(report["candidates"])
-        or report.get("total_catalogue_candidates") != TOTAL_CANDIDATES
+        or report.get("catalogue_capacity") != "UNBOUNDED"
         or report.get("total_candidates_tested") != report.get("candidate_index_end_exclusive")
         or not isinstance(report.get("interpretation"), str)
     ):
@@ -918,9 +916,8 @@ def format_target_independent_research_messages(
         or report["candidate_index_start"] < 0
         or report["candidate_index_end_exclusive"] <= report["candidate_index_start"]
         or report["candidate_index_end_exclusive"] - report["candidate_index_start"] != report["candidate_count"]
-        or report["candidate_index_end_exclusive"] > TOTAL_CANDIDATES
-        or type(report.get("promising_candidate_count")) is not int
-        or not 0 <= report["promising_candidate_count"] <= report["candidate_count"]
+        or type(report.get("prospective_tracking_candidate_count")) is not int
+        or report["prospective_tracking_candidate_count"] != report["candidate_count"]
     ):
         raise ValueError("Target-independent catalogue cursor or screening count is invalid.")
     checked = [_validate_candidate_record(item) for item in report["candidates"]]
@@ -937,21 +934,17 @@ def format_target_independent_research_messages(
         for item in checked
     ):
         raise ValueError("Target-independent candidates do not share the exact report discovery window.")
-    actual_promising_count = sum(
-        item["walk_forward"]["mean_hits_out_of_6"] >= PROMISING_MEAN_FLOOR
-        for item in checked
-    )
-    if actual_promising_count != report["promising_candidate_count"]:
-        raise ValueError("Target-independent screening count does not match candidate metrics.")
+    if report["prospective_tracking_candidate_count"] != len(checked):
+        raise ValueError("Every target-independent candidate must be retained for prospective tracking.")
     header = [
         "✅ GENERAL — HEDEF BAĞIMSIZ FORMÜL ARAŞTIRMASI",
         f"Durum: Sembolik araştırma turu tamamlandı | {len(checked)} yeni aday test edildi.",
-        f"Katalog ilerlemesi: {report['candidate_index_end_exclusive']:,} / {report.get('total_catalogue_candidates', 0):,}",
+        f"Açık uçlu katalog: {report['candidate_index_end_exclusive']:,} aday değerlendirildi; önceden tanımlı toplam kapasite yok.",
         f"Tarihsel değerlendirme: {report.get('test_draw_count')} kronolojik çekiliş, son test {report.get('test_end_date')} | İzole gün {report.get('isolated_target_date')} puanlamaya alınmadı | Rastgele 6/60: 0.600/6.",
-        "Formül üretimi arşiv sayılarından bağımsızdır; her formül sabit katalog tanımından türetilmiştir.",
+        "Formül üretimi arşiv sayılarından bağımsızdır; her formül açık uçlu parametre eşlemesinden türetilmiştir.",
         "Geçmiş walk-forward sonuçları keşif amaçlı karşılaştırmadır. Aynı tarihsel aralık formüller arasında yeniden kullanılmıştır; bağımsız holdout değildir.",
         "Gelecek çekiliş doğrulaması yapılmadı. Başarı, tahmin üstünlüğü veya 6/6 kanıtı iddia edilmiyor.",
-        f"Ön kayıtlı ileri-takip taraması: walk-forward ortalaması ≥ {PROMISING_MEAN_FLOOR:.3f}/6 | Bu tur eşiği geçen: {report['promising_candidate_count']}.",
+        f"İleriye dönük takip: Bu turda test edilen {report['prospective_tracking_candidate_count']} adayın tamamı sonraki güvenli geçişte kaydedilecek.",
         "Nihai kazanan seçimi/otomatik terfi: YOK | Method Registry değişikliği: YOK.",
         "",
         "Bu turda test edilen adaylar (sıralama değildir):",
@@ -996,7 +989,7 @@ def format_target_independent_research_messages(
         finalize(current)
         current = [
             "✅ GENERAL — HEDEF BAĞIMSIZ FORMÜL ARAŞTIRMASI (devam)",
-            f"Katalog ilerlemesi: {report['candidate_index_end_exclusive']:,} / {report.get('total_catalogue_candidates', 0):,}",
+            f"Açık uçlu katalog: {report['candidate_index_end_exclusive']:,} aday değerlendirildi; önceden tanımlı toplam kapasite yok.",
             "Önceki ve bu sayfadaki sonuçlar keşif amaçlıdır; bağımsız holdout veya başarı kanıtı değildir.",
             "Bu turda test edilen adaylar (sıralama değildir):",
             line,
