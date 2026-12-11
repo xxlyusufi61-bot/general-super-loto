@@ -30,7 +30,6 @@ from general_automation_state_reader import (
 )
 
 PLAN_VERSION = "1.0"
-MAX_OBJECT_BYTES = 8 * 1024 * 1024
 COMMIT_SHA_RE = re.compile(r"^[0-9a-f]{40}$")
 COPY_ORDER = (
     "archive",
@@ -91,8 +90,6 @@ def _read_source_object(root: Path, object_key: str) -> tuple[str, dict[str, Any
         raw = path.read_bytes()
     except OSError:
         raise SyncPreflightError("A required main-branch state object is missing or unreadable.") from None
-    if len(raw) > MAX_OBJECT_BYTES:
-        raise SyncPreflightError("A source object exceeds the existing state-reader size limit.")
     try:
         content = raw.decode("utf-8")
     except UnicodeError:
