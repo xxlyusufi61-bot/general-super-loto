@@ -21,7 +21,6 @@ MAX_AST_DEPTH = 8
 MAX_ABS_LITERAL = 100_000
 MAX_ABS_SCORE = 1_000_000_000
 MAX_HISTORY_DRAWS = 64
-DEFAULT_REVERSE_STRESS_DRAWS = 30
 DEFAULT_MIN_TRAIN_DRAWS = 40
 RESEARCH_SCOPE_START = date(2020, 8, 2)
 
@@ -773,15 +772,15 @@ def evaluate_reverse_retrospective_stress(
     cutoff_date: str,
     number_pool_size: int,
     execution_spec: dict[str, Any],
-    test_draw_count: int = DEFAULT_REVERSE_STRESS_DRAWS,
+    test_draw_count: int | None = None,
     min_train_draws: int = DEFAULT_MIN_TRAIN_DRAWS,
     skip_recent_test_draws: int = 0,
 ) -> dict[str, Any]:
     """Run one reverse-time batch; skip_recent_test_draws enables contiguous batching."""
     if type(number_pool_size) is not int or number_pool_size not in ALLOWED_POOL_SIZES:
         _fail("only the 6-of-60 number pool is supported.")
-    if type(test_draw_count) is not int or test_draw_count < 1:
-        _fail("reverse stress test draw count is outside the configured limit.")
+    if test_draw_count is not None and (type(test_draw_count) is not int or test_draw_count < 1):
+        _fail("reverse stress test draw count must be positive when supplied.")
     if type(skip_recent_test_draws) is not int or skip_recent_test_draws < 0:
         _fail("reverse stress test offset is outside the configured range.")
     if type(min_train_draws) is not int or not 2 <= min_train_draws <= MAX_HISTORY_DRAWS:
@@ -797,6 +796,10 @@ def evaluate_reverse_retrospective_stress(
     )
     if date.fromisoformat(checked[-1]["date"]) >= cutoff:
         _fail("pre-target history contains the isolated target or a later date.")
+    if test_draw_count is None:
+        test_draw_count = len(checked) - min_train_draws - skip_recent_test_draws
+    if test_draw_count < 1:
+        _fail("reverse stress test has no eligible historical targets.")
     if len(checked) < min_train_draws + test_draw_count + skip_recent_test_draws:
         _fail("not enough later historical rows for the requested reverse stress test batch.")
     spec = validate_execution_spec(execution_spec)
