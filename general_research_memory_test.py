@@ -721,7 +721,7 @@ class DirectionalMemoryContextTests(unittest.TestCase):
         self.assertEqual(reverse[0]["direction"], "reverse")
         self.assertNotIn("2026-11-05", [item["prior_target_date"] for item in forward])
 
-    def test_large_memory_entry_is_compacted_without_discarding_all_feedback(self):
+    def test_large_memory_entry_and_learning_notes_are_preserved_without_truncation(self):
         entry = sample_entry("forward", 1, "2026-11-04")
         entry["proposals"][0]["proposed_family"] = "A" * 1800
         entry["learning_notes"] = {
@@ -739,9 +739,9 @@ class DirectionalMemoryContextTests(unittest.TestCase):
         self.assertEqual(len(context), 1)
         self.assertEqual(context[0]["proposals_in_memory"], 1)
         self.assertEqual(len(context[0]["hypotheses"]), 1)
-        self.assertLessEqual(len(context[0]["hypotheses"][0]["proposed_family"]), 180)
-        self.assertIn("proposed_family", context[0]["hypotheses"][0]["truncated_fields"])
-        self.assertIn("[TRUNCATED]", context[0]["hypotheses"][0]["proposed_family"])
+        self.assertEqual(len(context[0]["hypotheses"][0]["proposed_family"]), 1800)
+        self.assertNotIn("truncated_fields", context[0]["hypotheses"][0])
+        self.assertEqual(context[0]["learning_notes"], entry["learning_notes"])
         self.assertLessEqual(len(memory._canonical(context)), memory.MAX_CONTEXT_BYTES)
 
     def test_offline_context_keeps_every_candidate_and_prior_directional_history(self):
