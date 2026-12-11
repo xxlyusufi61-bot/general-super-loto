@@ -28,12 +28,14 @@ directional entries, offline development ledger, and prospective forward-formula
 tracker.
 
 The open-ended catalogue interleaves three non-modular symbolic formula
-families across every pair of non-negative integer parameter coordinates using
-a bijective Cantor pairing. Its arbitrary-precision integer literals have no
-fixed upper bound, and the catalogue has no finite candidate count or
-exhaustion sentinel. Modular projections remain intentionally excluded: this
-lane does not choose a residue convention, position order, aggregation, or a
-MOD5→T definition.
+families. The original v4 parameter grid remains an immutable prefix, preserving
+the exact formula definition and identifier assigned to every earlier index.
+Beyond that prefix, two infinite strips outside the old grid are enumerated
+through a bijective Cantor-pairing schedule, with arbitrary-precision integer
+literals. The continuation therefore has no finite candidate count or
+exhaustion sentinel and does not rewrite earlier research memory. Modular
+projections remain intentionally excluded: this lane does not choose a residue
+convention, position order, aggregation, or a MOD5→T definition.
 Candidate definitions are generated from the catalogue index alone; archive
 rows are used only after candidate generation for historical scoring. The
 runner receives the latest refreshed canonical archive, not the pinned FIFO
