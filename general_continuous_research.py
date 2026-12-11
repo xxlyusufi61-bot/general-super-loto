@@ -452,7 +452,7 @@ def _read_only_next_cycle_probe(
             ledger_path,
         )
         if not independent_available:
-            independent_reason = "TARGET_INDEPENDENT_CATALOGUE_EXHAUSTED"
+            independent_reason = "TARGET_INDEPENDENT_RESEARCH_BLOCKED"
         else:
             independent_reason = "TARGET_INDEPENDENT_RESEARCH_AVAILABLE"
 
