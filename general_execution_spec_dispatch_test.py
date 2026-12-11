@@ -57,6 +57,36 @@ class ExecutionSpecDispatchTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Unsupported"):
             dispatch.validate_execution_spec({"schema_version": 3})
 
+    def test_arbitrary_precision_v1_literals_require_explicit_opt_in(self):
+        huge_integer = "1" + ("0" * 100)
+        spec = {
+            "schema_version": 1,
+            "score_expression": {
+                "op": "aggregate_history_numbers",
+                "aggregate": "sum",
+                "expression": {
+                    "op": "mod",
+                    "left": {"op": "var", "name": "value"},
+                    "right": {"op": "const", "value": huge_integer},
+                },
+            },
+        }
+        with self.assertRaisesRegex(ValueError, "disabled"):
+            dispatch.validate_execution_spec(spec)
+        with self.assertRaisesRegex(ValueError, "disabled"):
+            dispatch.run_synthetic_contract_tests(spec)
+
+        checked = dispatch.validate_execution_spec(
+            spec,
+            allow_arbitrary_precision=True,
+        )
+        self.assertEqual(checked, spec)
+        result = dispatch.run_synthetic_contract_tests(
+            spec,
+            allow_arbitrary_precision=True,
+        )
+        self.assertEqual(result["status"], "PASS")
+
     def test_v1_semantics_are_not_implicitly_upgraded(self):
         spec = v1_spec()
         self.assertEqual(dispatch.validate_execution_spec(spec)["schema_version"], 1)
