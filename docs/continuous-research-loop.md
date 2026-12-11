@@ -30,10 +30,13 @@ silently freezing the independent research lane on an older archive prefix.
 The candidate generator receives only a monotonically advancing integer
 index. It does not receive archive rows, drawn values, target values, or
 model-generated target context. The open-ended catalogue interleaves three
-non-modular formula families over every pair of non-negative integer
-coordinates using a bijective Cantor pairing. Arbitrary-precision integer
-literals let both parameter coordinates continue without a fixed upper bound;
-there is no precomputed finite candidate count or catalogue-exhaustion stop.
+non-modular formula families. The original v4 parameter grid remains an
+immutable prefix, preserving every already-defined candidate index and stored
+record. Beyond that prefix, the runner enumerates both infinite strips outside
+the old grid with a bijective Cantor-pairing schedule and arbitrary-precision
+integer literals. This creates an open-ended continuation without changing
+the definitions previously assigned to any existing index; there is no finite
+candidate count or catalogue-exhaustion stop.
 Modular projections remain excluded so that no residue convention or MOD5→T
 definition is silently selected by this research lane. Each turn tests a
 bounded batch of 16 candidates by default. The safe declarative DSL and
