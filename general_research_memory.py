@@ -1152,6 +1152,10 @@ def append_target_independent_research_memory(
             "Target-independent learning must advance exactly one append-only catalogue batch."
         )
     new_candidates = checked["promising_candidates"][len(previous["promising_candidates"]):]
+    if len(new_candidates) != last["candidate_count"]:
+        raise ResearchMemoryError(
+            "Every successfully tested target-independent candidate must be retained in the append-only catalogue."
+        )
     if any(
         not (
             last["start_index"] <= candidate["catalogue_index"] < last["end_index"]
