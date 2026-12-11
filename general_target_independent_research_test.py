@@ -30,17 +30,33 @@ class TargetIndependentResearchTests(unittest.TestCase):
         self.assertEqual(first, changed)
         self.assertEqual(first["family"], "distance_kernel")
         self.assertEqual(research.candidate_at(1)["family"], "recency_distance_kernel")
-        self.assertEqual(research.candidate_at(0)["parameters"]["distance_weight"], "1")
-        self.assertEqual(research.candidate_at(1)["parameters"]["age_weight"], "1")
-        self.assertEqual(research.candidate_at(2)["parameters"]["age_weight"], "1")
+        self.assertEqual(research.candidate_at(0)["parameters"]["distance_weight"], 1)
+        self.assertEqual(research.candidate_at(1)["parameters"]["age_weight"], 1)
+        self.assertEqual(research.candidate_at(2)["parameters"]["age_weight"], 1)
         self.assertEqual(research.candidate_at(2)["family"], "age_additive_distance_kernel")
         self.assertEqual(research.candidate_at(3)["family"], "distance_kernel")
-        self.assertEqual(research.candidate_at(3)["parameters"]["scale"], "2")
-        self.assertEqual(research.candidate_at(6)["parameters"]["distance_weight"], "2")
+        self.assertEqual(
+            research.candidate_at(3)["parameters"]["scale"],
+            research._legacy_parameter_value(1),
+        )
+        self.assertEqual(
+            research.candidate_at(6)["parameters"]["distance_weight"],
+            research._legacy_parameter_value(1),
+        )
+        self.assertNotEqual(
+            research.candidate_at(research.LEGACY_CANDIDATE_PREFIX_COUNT - 1),
+            research.candidate_at(research.LEGACY_CANDIDATE_PREFIX_COUNT),
+        )
+        extension = research.candidate_at(research.LEGACY_CANDIDATE_PREFIX_COUNT)
+        self.assertGreater(int(extension["parameters"]["scale"]), 100_000)
+        self.assertTrue(extension["candidate_id"].startswith("TIR-"))
         self.assertEqual(research._unpair_catalogue_coordinate(0), (0, 0))
         self.assertEqual(research._unpair_catalogue_coordinate(1), (1, 0))
         self.assertEqual(research._unpair_catalogue_coordinate(2), (0, 1))
         self.assertTrue(research.catalogue_available(research.empty_memory()))
+        legacy_memory = research.empty_memory()
+        legacy_memory["runner_version"] = "0.4.0"
+        self.assertIs(research.validate_memory_document(legacy_memory), legacy_memory)
         distant = research.candidate_at(10 ** 100)
         self.assertEqual(distant["catalogue_index"], 10 ** 100)
         self.assertGreater(int(distant["parameters"]["scale"]), 0)
