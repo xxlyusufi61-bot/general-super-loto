@@ -791,6 +791,15 @@ def format_offline_research_messages(report, run_url="", branch="general-automat
 
 
 def _format_symbolic_parameter(value):
+    if isinstance(value, str):
+        if (
+            not value
+            or not value.isascii()
+            or not value.isdigit()
+            or (len(value) > 1 and value.startswith("0"))
+        ):
+            raise ValueError("Target-independent arbitrary-precision parameter is not canonical.")
+        return value
     if type(value) not in {int, float} or not math.isfinite(float(value)):
         raise ValueError("Target-independent formula parameter is not finite.")
     if float(value).is_integer():
