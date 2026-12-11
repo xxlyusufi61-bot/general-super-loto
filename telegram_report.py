@@ -913,7 +913,7 @@ def format_target_independent_research_messages(
         type(report.get("history_draw_count")) is not int
         or report["history_draw_count"] < 45
         or type(report.get("test_draw_count")) is not int
-        or report["test_draw_count"] != report["history_draw_count"] - 40
+        or report["test_draw_count"] not in {report["history_draw_count"] - 40, min(30, report["history_draw_count"] - 40)}
         or not isinstance(report.get("archive_sha256"), str)
         or not re.fullmatch(r"[0-9a-f]{64}", report["archive_sha256"])
     ):
