@@ -199,7 +199,7 @@ class StateSyncPreflightTests(unittest.TestCase):
         self.documents["archive"]["source"] = "x" * (9 * 1024 * 1024)
         self._write_documents()
         plan = self._plan()
-        archive = next(item for item in plan["objects"] if item["object_key"] == "archive")
+        archive = next(item for item in plan["objects"] if item["key"] == "archive")
         self.assertGreater(archive["byte_length"], 8 * 1024 * 1024)
         self.assertFalse(plan["safety"]["data_transferred"])
         self.assertEqual(plan["safety"]["github_write_operations"], 0)
