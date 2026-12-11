@@ -190,7 +190,7 @@ def evaluate_full_history(
         sequenced_history,
         pool_size=60,
         field="full_history_walk_forward",
-        maximum=engine.MAX_INPUT_HISTORY_DRAWS,
+        maximum=max(1, len(sequenced_history)),
     )
     if checked[0]["date"] != RESEARCH_SCOPE_START:
         raise ChronologicalWalkForwardError(
