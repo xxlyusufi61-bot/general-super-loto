@@ -307,7 +307,7 @@ def _evaluate_node(
                 "b_contains_candidate": context["candidate"] in b["numbers"],
                 "c_contains_candidate": context["candidate"] in c["numbers"],
             }
-            result = _evaluate_node(expression, local, [], direction=direction)
+            result = _evaluate_node(expression, local, [], direction=direction, decimal_mode=decimal_mode)
             if aggregate == "count":
                 if not isinstance(result, bool):
                     _fail("consecutive-triple count expression did not return a boolean.")
@@ -320,20 +320,20 @@ def _evaluate_node(
         return _checked_number(total_value)
 
     if op == "abs":
-        return _checked_number(abs(_evaluate_node(node["arg"], context, history, direction=direction)))
+        return _checked_number(abs(_evaluate_node(node["arg"], context, history, direction=direction, decimal_mode=decimal_mode)))
     if op == "not":
-        value = _evaluate_node(node["arg"], context, history, direction=direction)
+        value = _evaluate_node(node["arg"], context, history, direction=direction, decimal_mode=decimal_mode)
         if not isinstance(value, bool):
             _fail("not received a non-boolean value.")
         return not value
 
-    left = _evaluate_node(node["left"], context, history, direction=direction)
+    left = _evaluate_node(node["left"], context, history, direction=direction, decimal_mode=decimal_mode)
     if op == "and":
         if not isinstance(left, bool):
             _fail("and received a non-boolean left operand.")
         if not left:
             return False
-        right = _evaluate_node(node["right"], context, history, direction=direction)
+        right = _evaluate_node(node["right"], context, history, direction=direction, decimal_mode=decimal_mode)
         if not isinstance(right, bool):
             _fail("and received a non-boolean right operand.")
         return right
@@ -342,12 +342,12 @@ def _evaluate_node(
             _fail("or received a non-boolean left operand.")
         if left:
             return True
-        right = _evaluate_node(node["right"], context, history, direction=direction)
+        right = _evaluate_node(node["right"], context, history, direction=direction, decimal_mode=decimal_mode)
         if not isinstance(right, bool):
             _fail("or received a non-boolean right operand.")
         return right
 
-    right = _evaluate_node(node["right"], context, history, direction=direction)
+    right = _evaluate_node(node["right"], context, history, direction=direction, decimal_mode=decimal_mode)
     if op == "add":
         result = left + right
     elif op == "sub":
