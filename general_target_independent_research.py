@@ -20,13 +20,20 @@ from typing import Any
 import general_hypothesis_execution as engine
 import general_sealed_evaluation as sealed
 
-VERSION = "0.4.0"
-CATALOGUE_VERSION = 4
+VERSION = "0.5.0"
+CATALOGUE_VERSION = 5
 SCHEMA_VERSION = 1
 BATCH_SIZE = 16
 MAX_BATCH_SIZE = 64
 MIN_TRAIN_DRAWS = 40
 MAX_WALK_FORWARD_DRAWS = 30
+# Preserve every index from the original finite v4 grid as an immutable prefix.
+# The generator continues beyond this boundary into the remaining integer pairs.
+LEGACY_PARAMETER_SCALE = 100_000_000_000_000
+LEGACY_PARAMETER_MAX_VALUE = 100_000.0
+LEGACY_CANDIDATE_PREFIX_COUNT = (
+    LEGACY_PARAMETER_SCALE * LEGACY_PARAMETER_SCALE * 3
+)
 CATALOGUE_PER_PARAMETER_PAIR = 3
 FAMILIES = (
     "distance_kernel",
@@ -127,20 +134,43 @@ def _unpair_catalogue_coordinate(pair_index: int) -> tuple[int, int]:
 
 
 def _parameter_value(index: int) -> str:
-    """Map every non-negative coordinate to a canonical arbitrary-precision integer literal."""
+    """Map every non-negative extension coordinate to a canonical integer literal."""
     if type(index) is not int or index < 0:
         raise TargetIndependentResearchError("A symbolic parameter coordinate must be non-negative.")
     return _integer_text(index + 1)
 
 
 def candidate_at(index: int) -> dict[str, Any]:
-    """Build an open-ended interleaved candidate from its integer index alone."""
+    """Build an open-ended candidate while preserving the immutable original v4 index prefix."""
     if type(index) is not int or index < 0:
         raise TargetIndependentResearchError("Candidate catalogue index must be a non-negative integer.")
-    pair_index, within_pair = divmod(index, CATALOGUE_PER_PARAMETER_PAIR)
-    scale_index, weight_index = _unpair_catalogue_coordinate(pair_index)
-    parameter = _parameter_value(scale_index)
-    distance_weight = _parameter_value(weight_index)
+    if index < LEGACY_CANDIDATE_PREFIX_COUNT:
+        pair_index, within_pair = divmod(index, CATALOGUE_PER_PARAMETER_PAIR)
+        scale_index, weight_index = divmod(pair_index, LEGACY_PARAMETER_SCALE)
+        parameter = 1.0 + scale_index * (
+            (LEGACY_PARAMETER_MAX_VALUE - 1.0) / (LEGACY_PARAMETER_SCALE - 1)
+        )
+        distance_weight = 1.0 + weight_index * (
+            (LEGACY_PARAMETER_MAX_VALUE - 1.0) / (LEGACY_PARAMETER_SCALE - 1)
+        )
+        candidate_id = "TIR-" + str(index + 1).zfill(16)
+    else:
+        extension_index = index - LEGACY_CANDIDATE_PREFIX_COUNT
+        pair_index, within_pair = divmod(extension_index, CATALOGUE_PER_PARAMETER_PAIR)
+        # Enumerate both infinite strips outside the legacy finite square. This
+        # retains every old definition and eventually visits every new pair.
+        strip_index, strip_side = divmod(pair_index, 2)
+        if strip_side == 0:
+            x_extra, weight_index = _unpair_catalogue_coordinate(strip_index)
+            scale_index = LEGACY_PARAMETER_SCALE + x_extra
+        else:
+            scale_index = strip_index % LEGACY_PARAMETER_SCALE
+            weight_index = LEGACY_PARAMETER_SCALE + (
+                strip_index // LEGACY_PARAMETER_SCALE
+            )
+        parameter = _parameter_value(scale_index)
+        distance_weight = _parameter_value(weight_index)
+        candidate_id = "TIR-" + _integer_text(index + 1)
     family = FAMILIES[within_pair]
     spec = {
         "schema_version": 1,
@@ -148,7 +178,7 @@ def candidate_at(index: int) -> dict[str, Any]:
     }
     checked = engine.validate_execution_spec(spec)
     return {
-        "candidate_id": "TIR-" + _integer_text(index + 1),
+        "candidate_id": candidate_id,
         "catalogue_index": index,
         "family": family,
         "parameters": {
@@ -299,7 +329,10 @@ def validate_memory_document(payload: Any) -> dict[str, Any]:
     }
     if not isinstance(payload, dict) or set(payload) != required:
         raise TargetIndependentResearchError("Target-independent memory root schema is invalid.")
-    if payload.get("schema_version") != SCHEMA_VERSION or payload.get("runner_version") != VERSION:
+    if (
+        payload.get("schema_version") != SCHEMA_VERSION
+        or payload.get("runner_version") not in {"0.4.0", VERSION}
+    ):
         raise TargetIndependentResearchError("Target-independent memory version is unsupported.")
     cursor = payload.get("next_candidate_index")
     total = payload.get("total_candidates_tested")
@@ -653,6 +686,7 @@ def run_cycle(
         results.append(candidate_result)
 
     updated = json.loads(json.dumps(current))
+    updated["runner_version"] = VERSION
     updated["next_candidate_index"] = end_index
     updated["total_candidates_tested"] += len(results)
     updated["total_batches"] += 1
