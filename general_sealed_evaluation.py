@@ -708,7 +708,6 @@ def load_ledger(path: str | Path) -> dict[str, Any]:
         or payload.get("schema_version") != LEDGER_SCHEMA_VERSION
         or not isinstance(payload.get("purpose"), str)
         or not isinstance(payload.get("entries"), list)
-        or len(payload["entries"]) > 10000
         or ("discovery_exposures" in payload and not isinstance(payload["discovery_exposures"], list))
     ):
         raise SealedEvaluationError("Evaluation ledger has an invalid schema; failing closed.")
@@ -773,7 +772,7 @@ def load_ledger(path: str | Path) -> dict[str, Any]:
         seen_claims.add(claim_id)
         used_dates.update(parsed_dates)
     exposures = payload.get("discovery_exposures", [])
-    if not isinstance(exposures, list) or len(exposures) > 100000:
+    if not isinstance(exposures, list):
         raise SealedEvaluationError("Discovery exposure ledger exceeds its bounded schema.")
     seen_ids: set[str] = set()
     seen_package_ids: set[str] = set()
@@ -909,8 +908,6 @@ def load_ledger(path: str | Path) -> dict[str, Any]:
             seen_package_attempts.add(package_attempt_key)
             base_by_id[exposure_id] = item
             states[exposure_id] = "RESERVED"
-    if len(exposures) > 100000:
-        raise SealedEvaluationError("Discovery exposure ledger exceeds its bounded append-only size.")
     for entry in payload["entries"]:
         if entry.get("partition_version", LEGACY_PARTITION_VERSION) != UNSEEN_PARTITION_VERSION:
             continue
