@@ -66,6 +66,10 @@ def memory_source_entry(rows, archive_sha, run_id, *, run_attempt="1", spec=None
 
 
 class ForwardFormulaTrackingTests(unittest.TestCase):
+    def test_tracker_has_no_fixed_formula_or_per_formula_receipt_ceiling(self):
+        self.assertFalse(hasattr(tracker, "MAX_FORMULAS"))
+        self.assertFalse(hasattr(tracker, "MAX_EVALUATIONS_PER_FORMULA"))
+
     def _archive(self, path, rows):
         path.write_text(json.dumps({"draws": rows}, ensure_ascii=False), encoding="utf-8")
         return sealed.load_archive(path)
