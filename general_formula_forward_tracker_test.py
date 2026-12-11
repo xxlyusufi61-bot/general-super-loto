@@ -290,6 +290,48 @@ class ForwardFormulaTrackingTests(unittest.TestCase):
         })
         target_independent._validate_candidate_record(candidate)
 
+        # The open-ended catalogue can produce parameters larger than ordinary
+        # JSON numeric literals. Verify that the exact target-independent source
+        # can be frozen, validated and forward-ranked without enabling this path
+        # for unrelated GENERAL formulas.
+        huge_candidate = target_independent.candidate_at(10 ** 100)
+        for field in (
+            "synthetic_tests",
+            "walk_forward",
+            "time_ordered_cross_validation",
+            "discovery_target_date",
+            "discovery_archive_sha256",
+            "discovery_window_start_date",
+            "discovery_window_end_date",
+            "discovery_window_draw_count",
+            "discovered_at_utc",
+        ):
+            huge_candidate[field] = copy.deepcopy(candidate[field])
+        target_independent._validate_candidate_record(huge_candidate)
+        huge_formula = tracker._new_formula_entry_from_target_independent(
+            huge_candidate,
+            registered_at_utc="2026-12-02T10:00:00+00:00",
+            registered_target_date="2026-12-01",
+        )
+        self.assertEqual(
+            huge_formula["execution_spec"],
+            huge_candidate["execution_spec"],
+        )
+        from general_target_evaluator import _rank_frozen_forward_candidate
+        huge_ranking = _rank_frozen_forward_candidate(
+            {
+                "execution_spec": huge_formula["execution_spec"],
+                "source": huge_formula["source"],
+            },
+            discovery_rows,
+            "2026-12-03",
+        )
+        self.assertEqual(len(huge_ranking), 60)
+        self.assertEqual(
+            len({item["number"] for item in huge_ranking}),
+            60,
+        )
+
         memory_doc = research_memory.empty_memory()
         namespace = memory_doc["target_independent_research"]
         namespace["next_candidate_index"] = 1
