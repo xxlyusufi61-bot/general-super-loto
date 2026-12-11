@@ -25,6 +25,7 @@ CATALOGUE_VERSION = 5
 SCHEMA_VERSION = 1
 BATCH_SIZE = 64
 MIN_TRAIN_DRAWS = 40
+LEGACY_WALK_FORWARD_DRAWS = 30  # Read-only compatibility for already-persisted v0.4.0 receipts.
 # Preserve every index from the original finite v4 grid as an immutable prefix.
 # The generator continues beyond this boundary into the remaining integer pairs.
 LEGACY_PARAMETER_SCALE = 100_000_000_000_000
@@ -277,7 +278,7 @@ def _validate_candidate_record(record: Any) -> dict[str, Any]:
         raise TargetIndependentResearchError("Stored walk-forward metric schema is invalid.")
     n = metrics["validation_draw_count"]
     expected_validation_count = record["discovery_window_draw_count"] - MIN_TRAIN_DRAWS
-    if type(n) is not int or n != expected_validation_count:
+    if type(n) is not int or n not in {expected_validation_count, min(LEGACY_WALK_FORWARD_DRAWS, expected_validation_count)}:
         raise TargetIndependentResearchError(
             "Stored walk-forward draw count does not match its exact discovery window."
         )
@@ -406,7 +407,7 @@ def validate_memory_document(payload: Any) -> dict[str, Any]:
             or type(last["discovery_window_draw_count"]) is not int
             or last["discovery_window_draw_count"] < MIN_TRAIN_DRAWS + 5
             or last["history_start_date"] != engine.RESEARCH_SCOPE_START.isoformat()
-            or last["test_draw_count"] != last["discovery_window_draw_count"] - MIN_TRAIN_DRAWS
+            or last["test_draw_count"] not in {last["discovery_window_draw_count"] - MIN_TRAIN_DRAWS, min(LEGACY_WALK_FORWARD_DRAWS, last["discovery_window_draw_count"] - MIN_TRAIN_DRAWS)}
             or not isinstance(last["family_test_counts"], dict)
             or set(last["family_test_counts"]) != set(FAMILIES)
             or any(
@@ -416,7 +417,7 @@ def validate_memory_document(payload: Any) -> dict[str, Any]:
             )
             or sum(last["family_test_counts"].values()) != last["candidate_count"]
             or last["family_test_counts"] != expected_batch_family_counts
-            or type(last["test_draw_count"]) is not int or last["test_draw_count"] != last["discovery_window_draw_count"] - MIN_TRAIN_DRAWS
+            or type(last["test_draw_count"]) is not int or last["test_draw_count"] not in {last["discovery_window_draw_count"] - MIN_TRAIN_DRAWS, min(LEGACY_WALK_FORWARD_DRAWS, last["discovery_window_draw_count"] - MIN_TRAIN_DRAWS)}
             or type(last["mean_hits_out_of_6"]) not in {int, float}
             or not math.isfinite(float(last["mean_hits_out_of_6"]))
             or type(last["random_baseline"]) not in {int, float}
