@@ -2202,7 +2202,7 @@ def _evaluate_full_reverse_history(
     previous_batch_last_date = None
 
     while offset < eligible_count:
-        batch_size = min(MAX_VALIDATION_DRAWS, eligible_count - offset)
+        batch_size = eligible_count - offset
         if execution_spec_version(execution_spec) == 2:
             batch = execution_v2.evaluate_reverse_retrospective_stress(
                 pre_target_history,
