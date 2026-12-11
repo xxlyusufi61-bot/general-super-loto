@@ -1,6 +1,9 @@
+import io
 import json
 import tempfile
 import unittest
+from contextlib import redirect_stdout
+from unittest.mock import patch
 from datetime import date, timedelta
 from pathlib import Path
 
@@ -154,6 +157,52 @@ class PendingClaimStateTests(unittest.TestCase):
                     "manual recovery is required",
                 ):
                     sealed.ledger_has_pending_claim(ledger)
+
+    def test_pending_claim_cli_writes_real_newline_separated_github_outputs(self):
+        with tempfile.TemporaryDirectory() as temp:
+            output = Path(temp) / "github-output"
+            pending = {
+                "claim_id": "c" * 64,
+                "target_date": "2026-12-10",
+            }
+            with patch.object(
+                sealed,
+                "pending_claim_for_archive",
+                return_value=pending,
+            ), redirect_stdout(io.StringIO()):
+                self.assertEqual(
+                    sealed.main([
+                        "pending-claim",
+                        "--archive", "unused-archive.json",
+                        "--github-output", str(output),
+                    ]),
+                    0,
+                )
+            self.assertEqual(
+                output.read_text(encoding="utf-8"),
+                "pending_claim=true\npending_claim_id=" + ("c" * 64) + "\n",
+            )
+
+    def test_pending_claim_state_cli_writes_a_real_github_output_line(self):
+        with tempfile.TemporaryDirectory() as temp:
+            output = Path(temp) / "github-output"
+            with patch.object(
+                sealed,
+                "load_ledger",
+                return_value={"entries": []},
+            ), redirect_stdout(io.StringIO()):
+                self.assertEqual(
+                    sealed.main([
+                        "pending-claim-state",
+                        "--ledger", "unused-ledger.json",
+                        "--github-output", str(output),
+                    ]),
+                    0,
+                )
+            self.assertEqual(
+                output.read_text(encoding="utf-8"),
+                "pending_claim=false\n",
+            )
 
 
 class SealedEvaluationTests(unittest.TestCase):
