@@ -198,14 +198,14 @@ class TargetIndependentResearchTests(unittest.TestCase):
         ]
         spec = research.candidate_at(0)["execution_spec"]
         metrics, cv_metrics = research._evaluate_candidate(rows, spec)
-        self.assertEqual(metrics["validation_draw_count"], 30)
+        self.assertEqual(metrics["validation_draw_count"], 40)
         self.assertGreaterEqual(metrics["mean_hits_out_of_6"], 0)
         self.assertLessEqual(metrics["mean_hits_out_of_6"], 6)
         self.assertEqual(metrics["uniform_random_expected_hits_out_of_6"], 0.6)
         self.assertIs(metrics["predictive_evidence"], False)
         self.assertIs(metrics["independent_confirmation"], False)
         self.assertEqual(cv_metrics["fold_count"], 5)
-        self.assertEqual(cv_metrics["validation_draw_count"], 30)
+        self.assertEqual(cv_metrics["validation_draw_count"], 40)
         self.assertIs(cv_metrics["predictive_evidence"], False)
         self.assertIs(cv_metrics["independent_confirmation"], False)
         self.assertNotIn("predicted_numbers", metrics)
