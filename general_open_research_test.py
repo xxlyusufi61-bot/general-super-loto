@@ -631,7 +631,7 @@ class OpenResearchIsolationTests(unittest.TestCase):
             "direction": "forward",
             "status": "EXPLORATORY_ONLY",
             "candidate_selection": "NONE",
-            "candidate_transfer_mode": "RECENT_GENERATION_ORDER",
+            "candidate_transfer_mode": "FULL_GENERATION_ORDER",
             "candidates_in_memory": 1,
             "candidates_in_context": 1,
             "candidate_context_truncated": False,
