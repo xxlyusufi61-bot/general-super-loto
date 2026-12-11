@@ -30,17 +30,21 @@ class TargetIndependentResearchTests(unittest.TestCase):
         self.assertEqual(first, changed)
         self.assertEqual(first["family"], "distance_kernel")
         self.assertEqual(research.candidate_at(1)["family"], "recency_distance_kernel")
-        self.assertEqual(research.candidate_at(0)["parameters"]["distance_weight"], 1)
-        self.assertEqual(research.candidate_at(1)["parameters"]["age_weight"], 1)
-        self.assertEqual(research.candidate_at(2)["parameters"]["age_weight"], 1)
-        self.assertEqual(research.candidate_at(research.CATALOGUE_PER_PARAMETER_PAIR)["parameters"]["distance_weight"], research._parameter_value(1))
-        self.assertEqual(research.candidate_at(research.CATALOGUE_PER_PARAMETER_PAIR * research.MAX_SCALE)["parameters"]["scale"], research._parameter_value(1))
+        self.assertEqual(research.candidate_at(0)["parameters"]["distance_weight"], "1")
+        self.assertEqual(research.candidate_at(1)["parameters"]["age_weight"], "1")
+        self.assertEqual(research.candidate_at(2)["parameters"]["age_weight"], "1")
         self.assertEqual(research.candidate_at(2)["family"], "age_additive_distance_kernel")
         self.assertEqual(research.candidate_at(3)["family"], "distance_kernel")
-        self.assertEqual(
-            research.candidate_at(research.CATALOGUE_PER_PARAMETER_PAIR * research.MAX_SCALE)["parameters"]["scale"],
-            research._parameter_value(1),
-        )
+        self.assertEqual(research.candidate_at(3)["parameters"]["scale"], "2")
+        self.assertEqual(research.candidate_at(6)["parameters"]["distance_weight"], "2")
+        self.assertEqual(research._unpair_catalogue_coordinate(0), (0, 0))
+        self.assertEqual(research._unpair_catalogue_coordinate(1), (1, 0))
+        self.assertEqual(research._unpair_catalogue_coordinate(2), (0, 1))
+        self.assertTrue(research.catalogue_available(research.empty_memory()))
+        distant = research.candidate_at(10 ** 100)
+        self.assertEqual(distant["catalogue_index"], 10 ** 100)
+        self.assertGreater(int(distant["parameters"]["scale"]), 0)
+        self.assertTrue(distant["candidate_id"].startswith("TIR-"))
         self.assertEqual(
             len({
                 research.candidate_at(index)["specification_sha256"]
@@ -68,7 +72,7 @@ class TargetIndependentResearchTests(unittest.TestCase):
                 for value in node:
                     walk(value)
 
-        for index in (0, 1, 2, 3, 62, 121, research.TOTAL_CANDIDATES - 1):
+        for index in (0, 1, 2, 3, 62, 121, 10 ** 100):
             candidate = research.candidate_at(index)
             self.assertNotIn("modulus", candidate["parameters"])
             walk(candidate["execution_spec"])
@@ -137,7 +141,7 @@ class TargetIndependentResearchTests(unittest.TestCase):
         indices = (
             0, 1, 2, 3, 61, 62, 120, 121, 179,
             180, research.CATALOGUE_PER_PARAMETER_PAIR * 99999,
-            research.TOTAL_CANDIDATES - 1,
+            10 ** 100,
         )
         for index in indices:
             candidate = research.candidate_at(index)
@@ -214,10 +218,11 @@ class TargetIndependentResearchTests(unittest.TestCase):
             self.assertEqual(state["total_candidates_tested"], 6)
             self.assertEqual(state["total_batches"], 2)
             self.assertEqual(sum(state["family_test_counts"].values()), 6)
-            self.assertEqual(len(state["promising_candidates"]), sum(
-                item["walk_forward"]["mean_hits_out_of_6"] >= research.PROMISING_MEAN_FLOOR
-                for item in first["candidates"] + second["candidates"]
-            ))
+            self.assertEqual(len(state["promising_candidates"]), 6)
+            self.assertEqual(
+                [item["catalogue_index"] for item in state["promising_candidates"]],
+                list(range(6)),
+            )
             report = json.loads(report_path.read_text(encoding="utf-8"))
             serialized = json.dumps(report, ensure_ascii=False)
             self.assertNotIn("predicted_numbers", serialized)
