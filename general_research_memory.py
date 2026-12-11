@@ -2182,7 +2182,7 @@ def direction_context(
             item["cycle_id"]: item
             for item in memory["offline_research"].get("consumed_development_windows", [])
         }
-        for offline_entry in reversed(memory["offline_research"]["entries"]):
+        for offline_entry in memory["offline_research"]["entries"]:
             if date.fromisoformat(offline_entry["target_date"]) > current_target:
                 continue
             if _validate_timestamp(offline_entry["created_at_utc"]) >= now:
