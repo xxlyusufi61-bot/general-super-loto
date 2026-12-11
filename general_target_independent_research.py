@@ -62,7 +62,7 @@ def _var(name: str) -> dict[str, Any]:
     return {"op": "var", "name": name}
 
 
-def _const(value: int | float) -> dict[str, Any]:
+def _const(value: int | float | str) -> dict[str, Any]:
     return {"op": "const", "value": value}
 
 
@@ -82,7 +82,7 @@ def _number_sum(expression: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _kernel_expression(family: str, parameter: str, distance_weight: str):
+def _kernel_expression(family: str, parameter: int | float | str, distance_weight: int | float | str):
     value = _var("value")
     candidate = _var("candidate")
     age = _var("draw_age")
