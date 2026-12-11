@@ -843,7 +843,6 @@ def format_target_independent_research_messages(
     )
     from general_target_independent_research import (
         CATALOGUE_VERSION,
-        MAX_BATCH_SIZE,
         VERSION,
         _validate_candidate_record,
     )
@@ -877,7 +876,7 @@ def format_target_independent_research_messages(
         or report.get("candidate_selection") != "NONE"
         or report.get("random_baseline") != 0.6
         or type(report.get("candidate_count")) is not int
-        or not 1 <= report["candidate_count"] <= MAX_BATCH_SIZE
+        or report["candidate_count"] < 1
         or not isinstance(report.get("candidates"), list)
         or report["candidate_count"] != len(report["candidates"])
         or report.get("catalogue_capacity") != "UNBOUNDED"
@@ -914,7 +913,7 @@ def format_target_independent_research_messages(
         type(report.get("history_draw_count")) is not int
         or report["history_draw_count"] < 45
         or type(report.get("test_draw_count")) is not int
-        or not 1 <= report["test_draw_count"] <= 30
+        or report["test_draw_count"] != report["history_draw_count"] - 40
         or not isinstance(report.get("archive_sha256"), str)
         or not re.fullmatch(r"[0-9a-f]{64}", report["archive_sha256"])
     ):
