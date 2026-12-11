@@ -371,7 +371,17 @@ def _evaluate_node(
             _fail("division by zero.")
         result = left / right
     elif op == "mod":
-        if right <= 0 or not float(right).is_integer():
+        if (
+            right <= 0
+            or (
+                isinstance(right, Decimal)
+                and right != right.to_integral_value()
+            )
+            or (
+                isinstance(right, float)
+                and not right.is_integer()
+            )
+        ):
             _fail("modulo divisor must be a positive integer.")
         result = left % right
     elif op == "min":
