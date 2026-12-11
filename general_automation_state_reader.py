@@ -147,8 +147,8 @@ class GitHubStateStoreReader:
         if tree.get("sha") != tree_sha or tree.get("truncated") is not False:
             raise StateStoreReadError("state branch tree identity is invalid or truncated")
         raw_entries = tree.get("tree")
-        if not isinstance(raw_entries, list) or len(raw_entries) > 10000:
-            raise StateStoreReadError("state branch tree is missing or exceeds its entry limit")
+        if not isinstance(raw_entries, list):
+            raise StateStoreReadError("state branch tree is missing")
 
         allowed_paths = {
             "README.md",
@@ -231,7 +231,7 @@ class GitHubStateStoreReader:
             raise StateStoreReadError("main branch tree identity is invalid or truncated")
         raw_entries = tree.get("tree")
         if not isinstance(raw_entries, list) or len(raw_entries) > 10000:
-            raise StateStoreReadError("main branch tree is missing or exceeds its entry limit")
+            raise StateStoreReadError("main branch tree is missing")
 
         required_paths = set(contract.STATE_OBJECTS.values())
         main_files: dict[str, str] = {}
