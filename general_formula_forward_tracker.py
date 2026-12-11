@@ -190,7 +190,11 @@ def _validate_formula_entry(value: Any, expected_index: int | None = None) -> di
     previous_date = None
     if version == 1:
         import general_hypothesis_execution as execution_v1
-        context_limit = execution_v1.MAX_HISTORY_DRAWS
+        context_limit = (
+            None
+            if value["source"] == "GENERAL/target-independent-symbolic-discovery"
+            else execution_v1.MAX_HISTORY_DRAWS
+        )
     else:
         context_limit = 2
     for item in evaluations:
@@ -199,7 +203,11 @@ def _validate_formula_entry(value: Any, expected_index: int | None = None) -> di
             raise ForwardFormulaTrackingError(
                 "A newly registered formula contains an evaluation at or before its registration target."
             )
-        expected_context_count = min(item["available_prior_draw_count"], context_limit)
+        expected_context_count = (
+            item["available_prior_draw_count"]
+            if context_limit is None
+            else min(item["available_prior_draw_count"], context_limit)
+        )
         if item["reference_draw_count"] != expected_context_count:
             raise ForwardFormulaTrackingError("Forward receipt scoring-context count does not match the frozen DSL version.")
         previous_date = item["target_date"]
@@ -433,16 +441,22 @@ def validate_tracking_archive_bindings(
             ):
                 raise ForwardFormulaTrackingError("A tracked evaluation prefix no longer matches the canonical archive.")
             expected_context = _effective_reference_count(
-                formula["execution_spec"], earlier
+                formula["execution_spec"], earlier, formula["source"]
             )
             if evaluation["reference_draw_count"] != expected_context:
                 raise ForwardFormulaTrackingError("A tracked evaluation scoring context no longer matches its frozen DSL.")
 
 
-def _effective_reference_count(spec: dict[str, Any], prior_history: list[dict[str, Any]]) -> int:
+def _effective_reference_count(
+    spec: dict[str, Any],
+    prior_history: list[dict[str, Any]],
+    source: str | None = None,
+) -> int:
     """Return the actual history slice consumed by the frozen DSL version."""
     version = execution_dispatch.execution_spec_version(spec)
     if version == 1:
+        if source == "GENERAL/target-independent-symbolic-discovery":
+            return len(prior_history)
         import general_hypothesis_execution as execution_v1
         return min(len(prior_history), execution_v1.MAX_HISTORY_DRAWS)
     # DSL v2 uses exactly the two immediately preceding states as A/B;
@@ -799,7 +813,7 @@ def process_tracking(
                 "reference_prefix_sha256": _prefix_hash(prior_history),
                 "available_prior_draw_count": len(prior_history),
                 "reference_draw_count": _effective_reference_count(
-                    formula["execution_spec"], prior_history
+                    formula["execution_spec"], prior_history, formula["source"]
                 ),
                 "hit_count": hit_count,
                 "uniform_random_expected_hits_out_of_6": 0.6,
