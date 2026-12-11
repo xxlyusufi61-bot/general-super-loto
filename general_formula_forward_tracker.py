@@ -149,11 +149,20 @@ def _validate_formula_entry(value: Any, expected_index: int | None = None) -> di
         raise ForwardFormulaTrackingError("Formula discovery-window chronology is invalid.")
     if type(value["discovery_window_draw_count"]) is not int or value["discovery_window_draw_count"] < MIN_REFERENCE_DRAWS:
         raise ForwardFormulaTrackingError("Formula discovery window must contain at least two draws.")
-    spec = execution_dispatch.validate_execution_spec(value["execution_spec"])
+    allow_arbitrary_precision = (
+        value["source"] == "GENERAL/target-independent-symbolic-discovery"
+    )
+    spec = execution_dispatch.validate_execution_spec(
+        value["execution_spec"],
+        allow_arbitrary_precision=allow_arbitrary_precision,
+    )
     version = execution_dispatch.execution_spec_version(spec)
     if type(value["execution_spec_dsl_version"]) is not int or value["execution_spec_dsl_version"] != version:
         raise ForwardFormulaTrackingError("Tracked formula DSL version does not match its specification.")
-    direction = execution_dispatch.execution_spec_direction(spec)
+    direction = execution_dispatch.execution_spec_direction(
+        spec,
+        allow_arbitrary_precision=allow_arbitrary_precision,
+    )
     if direction not in {None, "forward"}:
         raise ForwardFormulaTrackingError("A reverse DSL specification cannot enter forward tracking.")
     spec_hash = _sha(_canonical(spec))
@@ -497,10 +506,16 @@ def _new_formula_entry_from_target_independent(
     import general_target_independent_research as target_independent
 
     target_independent._validate_candidate_record(candidate)
-    spec = execution_dispatch.validate_execution_spec(candidate["execution_spec"])
+    spec = execution_dispatch.validate_execution_spec(
+        candidate["execution_spec"],
+        allow_arbitrary_precision=True,
+    )
     if execution_dispatch.execution_spec_version(spec) != 1:
         raise ForwardFormulaTrackingError("Target-independent symbolic candidates must retain their exact DSL v1 spec.")
-    synthetic = execution_dispatch.run_synthetic_contract_tests(spec)
+    synthetic = execution_dispatch.run_synthetic_contract_tests(
+        spec,
+        allow_arbitrary_precision=True,
+    )
     if synthetic.get("status") != "PASS":
         raise ForwardFormulaTrackingError("A target-independent candidate failed synthetic-only tracking validation.")
     spec_hash = _sha(_canonical(spec))
@@ -767,7 +782,10 @@ def process_tracking(
             if len(prior_history) < MIN_REFERENCE_DRAWS:
                 raise ForwardFormulaTrackingError("A post-discovery target lacks two earlier draws.")
             ranking = _rank_frozen_forward_candidate(
-                {"execution_spec": formula["execution_spec"]},
+                {
+                    "execution_spec": formula["execution_spec"],
+                    "source": formula["source"],
+                },
                 prior_history,
                 target["date"],
             )
