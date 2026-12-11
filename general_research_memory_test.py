@@ -725,9 +725,9 @@ class DirectionalMemoryContextTests(unittest.TestCase):
         entry = sample_entry("forward", 1, "2026-11-04")
         entry["proposals"][0]["proposed_family"] = "A" * 1800
         entry["learning_notes"] = {
-            "observations": ["An observation with enough detail. " * 15],
-            "failed_approaches": ["A failed approach with enough detail. " * 15],
-            "next_tests": ["A next test with enough detail. " * 15],
+            "observations": ["An observation with enough detail. " * 30 for _ in range(8)],
+            "failed_approaches": ["A failed approach with enough detail. " * 30 for _ in range(8)],
+            "next_tests": ["A next test with enough detail. " * 30 for _ in range(8)],
         }
         entry["content_sha256"] = _hash_entry(entry)
         with tempfile.TemporaryDirectory() as directory:
