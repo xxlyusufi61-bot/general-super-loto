@@ -849,7 +849,7 @@ class DirectionalMemoryContextTests(unittest.TestCase):
         ))
         self.assertLessEqual(
             len(memory._canonical([offline_context])),
-            memory.MAX_OFFLINE_CONTEXT_BYTES,
+            memory.MAX_CONTEXT_BYTES,
         )
         self.assertLessEqual(
             len(memory._canonical(forward_context)),
@@ -939,7 +939,7 @@ class DirectionalMemoryContextTests(unittest.TestCase):
         self.assertTrue(all("execution_spec" in candidate for candidate in offline_context["candidates"]))
         self.assertLessEqual(
             len(memory._canonical([offline_context])),
-            memory.MAX_OFFLINE_CONTEXT_BYTES,
+            memory.MAX_CONTEXT_BYTES,
         )
 
     def test_offline_context_over_budget_fails_closed_without_partial_candidate_list(self):
@@ -947,7 +947,7 @@ class DirectionalMemoryContextTests(unittest.TestCase):
             "hypothesis_id": "HYP-001",
             "family": "large synthetic family",
             "template_id": "large-template",
-            "proposal": {"exact_definition": "x" * (memory.MAX_OFFLINE_CONTEXT_BYTES + 100)},
+            "proposal": {"exact_definition": "x" * (memory.MAX_CONTEXT_BYTES + 100)},
             "specification_sha256": "a" * 64,
             "training_signal": {},
             "synthetic_tests": {},

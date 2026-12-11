@@ -101,8 +101,8 @@ mathematical guarantee of finding a winning formula.
   fixed session-duration limit or maximum research-iteration count.
 - Each iteration is a separate GitHub Actions workflow run. The original
   session ID and start timestamp are propagated for lineage and audit.
-- The existing 60-minute timeout applies to one scheduled-cycle job, not to the
-  overall session.
+- No custom timeout is set for the scheduled-cycle job. GitHub-hosted runner
+  and platform execution limits remain external constraints.
 - A successor is accepted only on main, through workflow_dispatch, with action
   continue, and actor github-actions[bot]. The child verifies that its parent
   is this workflow and that the dedicated continuation job dispatched it.

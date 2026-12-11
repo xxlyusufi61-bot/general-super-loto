@@ -2249,14 +2249,10 @@ def direction_context(
             }
             _reject_number_values(offline_context, "Offline directional context")
             offline_size = len(_canonical([offline_context]))
-            if offline_size > MAX_OFFLINE_CONTEXT_BYTES:
-                raise ResearchMemoryError(
-                    "Complete offline candidate context exceeds its dedicated byte budget; "
-                    "all candidates were retained and no prompt context was emitted."
-                )
             if offline_size > MAX_CONTEXT_BYTES:
                 raise ResearchMemoryError(
-                    "Offline development provenance exceeds the bounded forward context."
+                    "Complete offline candidate context exceeds the provider byte budget; "
+                    "all candidates were retained and no prompt context was emitted."
                 )
             candidate_context = context + [offline_context]
             if len(_canonical(candidate_context)) > MAX_CONTEXT_BYTES:
