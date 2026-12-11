@@ -133,6 +133,15 @@ def _unpair_catalogue_coordinate(pair_index: int) -> tuple[int, int]:
     return first, second
 
 
+def _legacy_parameter_value(index: int) -> float:
+    """Reproduce the exact v4 finite-grid value for old immutable candidate IDs."""
+    if type(index) is not int or not 0 <= index < LEGACY_PARAMETER_SCALE:
+        raise TargetIndependentResearchError("A legacy parameter coordinate is outside its preserved range.")
+    return 1.0 + index * (
+        (LEGACY_PARAMETER_MAX_VALUE - 1.0) / (LEGACY_PARAMETER_SCALE - 1)
+    )
+
+
 def _parameter_value(index: int) -> str:
     """Map every non-negative extension coordinate to a canonical integer literal."""
     if type(index) is not int or index < 0:
@@ -147,12 +156,8 @@ def candidate_at(index: int) -> dict[str, Any]:
     if index < LEGACY_CANDIDATE_PREFIX_COUNT:
         pair_index, within_pair = divmod(index, CATALOGUE_PER_PARAMETER_PAIR)
         scale_index, weight_index = divmod(pair_index, LEGACY_PARAMETER_SCALE)
-        parameter = 1.0 + scale_index * (
-            (LEGACY_PARAMETER_MAX_VALUE - 1.0) / (LEGACY_PARAMETER_SCALE - 1)
-        )
-        distance_weight = 1.0 + weight_index * (
-            (LEGACY_PARAMETER_MAX_VALUE - 1.0) / (LEGACY_PARAMETER_SCALE - 1)
-        )
+        parameter = _legacy_parameter_value(scale_index)
+        distance_weight = _legacy_parameter_value(weight_index)
         candidate_id = "TIR-" + str(index + 1).zfill(16)
     else:
         extension_index = index - LEGACY_CANDIDATE_PREFIX_COUNT
