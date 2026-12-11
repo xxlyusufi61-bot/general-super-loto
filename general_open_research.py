@@ -521,10 +521,10 @@ def build_messages(
                 or type(item.get("candidates_in_context")) is not int
                 or item["candidates_in_memory"] < item["candidates_in_context"]
                 or item["candidates_in_context"] != len(candidates)
-                or not 1 <= len(candidates) <= research_memory.MAX_TARGET_INDEPENDENT_CONTEXT_CANDIDATES
+                or not candidates
                 or type(item.get("candidate_context_truncated")) is not bool
                 or item["candidate_context_truncated"] != (
-                    item["candidates_in_memory"] > item["candidates_in_context"]
+                    item["candidates_in_memory"] != item["candidates_in_context"]
                 )
                 or item.get("candidate_selection") != "NONE"
                 or item.get("predictive_evidence") is not False
