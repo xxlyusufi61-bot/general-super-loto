@@ -26,8 +26,6 @@ VERSION = "0.1.0"
 SCHEMA_VERSION = 1
 PURPOSE = "APPEND_ONLY_PROSPECTIVE_FORWARD_FORMULA_MONITORING"
 MIN_REFERENCE_DRAWS = 2
-MAX_FORMULAS = 100_000
-MAX_EVALUATIONS_PER_FORMULA = 100_000
 HEX64 = re.compile(r"^[0-9a-f]{64}$")
 
 
@@ -187,7 +185,7 @@ def _validate_formula_entry(value: Any, expected_index: int | None = None) -> di
             "Formula registration target falls outside its discovery/registration chronology."
         )
     evaluations = value["evaluations"]
-    if not isinstance(evaluations, list) or len(evaluations) > MAX_EVALUATIONS_PER_FORMULA:
+    if not isinstance(evaluations, list):
         raise ForwardFormulaTrackingError("Tracked formula evaluation list is invalid.")
     previous_date = None
     if version == 1:
@@ -226,7 +224,7 @@ def validate_tracking_document(value: Any) -> dict[str, Any]:
         _timestamp(value["activated_at_utc"], "Tracking activation timestamp")
         _day(value["activation_target_date"], "Tracking activation target date")
     entries = value["entries"]
-    if not isinstance(entries, list) or len(entries) > MAX_FORMULAS:
+    if not isinstance(entries, list):
         raise ForwardFormulaTrackingError("Forward formula-tracking entries are invalid.")
     seen_formula_ids: set[str] = set()
     seen_cycles: set[str] = set()
@@ -617,10 +615,6 @@ def _register_pending_formulas_in_discovery_order(
         if formula["discovery_target_date"] < watermark:
             skipped_out_of_order += 1
             continue
-        if len(tracking["entries"]) >= MAX_FORMULAS:
-            raise ForwardFormulaTrackingError(
-                "Forward formula tracker reached its explicit storage safety limit."
-            )
         tracking["entries"].append(formula)
         known_ids.add(formula["formula_id"])
         newly_registered.add(formula["formula_id"])
