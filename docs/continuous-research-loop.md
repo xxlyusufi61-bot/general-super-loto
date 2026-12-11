@@ -58,7 +58,10 @@ Historical evaluation first isolates the newest canonical archive draw and
 every successfully tested candidate is retained in append-only research
 memory and becomes eligible for prospective forward tracking on the next safe
 authorized pass. This tracking does not rank candidates, select a winner, or
-promote a method. The CV folds overlap the same underlying historical period
+promote a method. Every eligible symbolic candidate is transferred in generation
+order without a candidate-count cap; if the complete context exceeds the
+provider's fixed input-byte budget, the cycle fails closed rather than silently
+truncating candidate memory. The CV folds overlap the same underlying historical period
 and are not a second independent dataset. A reported 6/6 historical hit is
 not a future 6/6 validation.
 
