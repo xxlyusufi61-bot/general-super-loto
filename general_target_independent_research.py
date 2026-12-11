@@ -27,16 +27,12 @@ BATCH_SIZE = 16
 MAX_BATCH_SIZE = 64
 MIN_TRAIN_DRAWS = 40
 MAX_WALK_FORWARD_DRAWS = 30
-MAX_SCALE = 100_000_000_000_000
-MAX_SCALE_VALUE = 100_000.0
 CATALOGUE_PER_PARAMETER_PAIR = 3
 FAMILIES = (
     "distance_kernel",
     "recency_distance_kernel",
     "age_additive_distance_kernel",
 )
-TOTAL_CANDIDATES = MAX_SCALE * MAX_SCALE * CATALOGUE_PER_PARAMETER_PAIR
-PROMISING_MEAN_FLOOR = 1.20
 SHA_RE = __import__("re").compile(r"^[0-9a-f]{64}$")
 
 
@@ -79,7 +75,7 @@ def _number_sum(expression: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _kernel_expression(family: str, parameter: float, distance_weight: float):
+def _kernel_expression(family: str, parameter: str, distance_weight: str):
     value = _var("value")
     candidate = _var("candidate")
     age = _var("draw_age")
@@ -106,19 +102,43 @@ def _kernel_expression(family: str, parameter: float, distance_weight: float):
     return _number_sum(_binary("div", _const(1), denominator))
 
 
-def _parameter_value(index: int) -> float:
-    """Map a catalogue coordinate to a unique bounded high-resolution DSL literal."""
-    if type(index) is not int or not 0 <= index < MAX_SCALE:
-        raise TargetIndependentResearchError("A symbolic parameter coordinate is outside its immutable range.")
-    return 1.0 + index * ((MAX_SCALE_VALUE - 1.0) / (MAX_SCALE - 1))
+def _integer_text(value: int) -> str:
+    """Render a non-negative integer without Python's fixed decimal-string digit guard."""
+    if type(value) is not int or value < 0:
+        raise TargetIndependentResearchError("A symbolic catalogue coordinate must be a non-negative integer.")
+    if value == 0:
+        return "0"
+    chunks = []
+    while value:
+        value, remainder = divmod(value, 1_000_000_000)
+        chunks.append(remainder)
+    return str(chunks[-1]) + "".join(f"{part:09d}" for part in reversed(chunks[:-1]))
+
+
+def _unpair_catalogue_coordinate(pair_index: int) -> tuple[int, int]:
+    """Invert Cantor pairing to enumerate every non-negative parameter pair."""
+    if type(pair_index) is not int or pair_index < 0:
+        raise TargetIndependentResearchError("A symbolic catalogue pair index must be non-negative.")
+    diagonal = (math.isqrt(8 * pair_index + 1) - 1) // 2
+    diagonal_start = diagonal * (diagonal + 1) // 2
+    second = pair_index - diagonal_start
+    first = diagonal - second
+    return first, second
+
+
+def _parameter_value(index: int) -> str:
+    """Map every non-negative coordinate to a canonical arbitrary-precision integer literal."""
+    if type(index) is not int or index < 0:
+        raise TargetIndependentResearchError("A symbolic parameter coordinate must be non-negative.")
+    return _integer_text(index + 1)
 
 
 def candidate_at(index: int) -> dict[str, Any]:
-    """Build an interleaved two-parameter fixed-catalogue candidate without archive data."""
-    if type(index) is not int or not 0 <= index < TOTAL_CANDIDATES:
-        raise TargetIndependentResearchError("Candidate catalogue index is outside its immutable range.")
+    """Build an open-ended interleaved candidate from its integer index alone."""
+    if type(index) is not int or index < 0:
+        raise TargetIndependentResearchError("Candidate catalogue index must be a non-negative integer.")
     pair_index, within_pair = divmod(index, CATALOGUE_PER_PARAMETER_PAIR)
-    scale_index, weight_index = divmod(pair_index, MAX_SCALE)
+    scale_index, weight_index = _unpair_catalogue_coordinate(pair_index)
     parameter = _parameter_value(scale_index)
     distance_weight = _parameter_value(weight_index)
     family = FAMILIES[within_pair]
@@ -128,7 +148,7 @@ def candidate_at(index: int) -> dict[str, Any]:
     }
     checked = engine.validate_execution_spec(spec)
     return {
-        "candidate_id": "TIR-" + str(index + 1).zfill(16),
+        "candidate_id": "TIR-" + _integer_text(index + 1),
         "catalogue_index": index,
         "family": family,
         "parameters": {
@@ -164,7 +184,7 @@ def _validate_candidate_record(record: Any) -> dict[str, Any]:
     if not isinstance(record, dict) or set(record) != required:
         raise TargetIndependentResearchError("Stored target-independent candidate schema is invalid.")
     index = record["catalogue_index"]
-    if type(index) is not int or not 0 <= index < TOTAL_CANDIDATES:
+    if type(index) is not int or index < 0:
         raise TargetIndependentResearchError("Stored candidate index is invalid.")
     expected = candidate_at(index)
     for key in ("candidate_id", "family", "parameters", "execution_spec", "specification_sha256"):
@@ -285,10 +305,9 @@ def validate_memory_document(payload: Any) -> dict[str, Any]:
     total = payload.get("total_candidates_tested")
     batches = payload.get("total_batches")
     if (
-        type(cursor) is not int or not 0 <= cursor <= TOTAL_CANDIDATES
+        type(cursor) is not int or cursor < 0
         or type(total) is not int or total != cursor
         or type(batches) is not int or batches < 0
-        or total > TOTAL_CANDIDATES
     ):
         raise TargetIndependentResearchError("Target-independent catalogue cursor/counters are inconsistent.")
     counts = payload.get("family_test_counts")
@@ -311,9 +330,6 @@ def validate_memory_document(payload: Any) -> dict[str, Any]:
     indices = []
     for item in promising:
         _validate_candidate_record(item)
-        metrics = item["walk_forward"]
-        if metrics["mean_hits_out_of_6"] < PROMISING_MEAN_FLOOR:
-            raise TargetIndependentResearchError("Stored prospectively interesting candidate did not meet the frozen exploratory threshold.")
         indices.append(item["catalogue_index"])
     if indices != sorted(set(indices)) or any(index >= cursor for index in indices):
         raise TargetIndependentResearchError("Promising candidate catalogue indices are not append-only.")
@@ -441,7 +457,8 @@ def sufficient_pre_target_history(archive_path: str | Path) -> bool:
 
 
 def catalogue_available(payload: dict[str, Any]) -> bool:
-    return validate_memory_document(payload)["next_candidate_index"] < TOTAL_CANDIDATES
+    validate_memory_document(payload)
+    return True
 
 
 def _evaluate_candidate(
@@ -595,21 +612,7 @@ def run_cycle(
         Path(report_path).write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         return result
     start_index = current["next_candidate_index"]
-    end_index = min(TOTAL_CANDIDATES, start_index + batch_size)
-    if start_index >= end_index:
-        result = {
-            "schema_version": 1,
-            "runner_version": VERSION,
-            "status": "SYMBOLIC_CATALOGUE_EXHAUSTED",
-            "candidate_count": 0,
-            "next_candidate_index": start_index,
-            "total_candidates_tested": current["total_candidates_tested"],
-            "target_values_exposed_to_candidate_generation": False,
-            "candidate_selection": "NONE",
-            "predictive_evidence": False,
-        }
-        Path(report_path).write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-        return result
+    end_index = start_index + batch_size
 
     # Candidate generation receives only integer indices. The archive rows are
     # not passed to, or inspected by, the symbolic catalogue generator.
@@ -655,8 +658,7 @@ def run_cycle(
     updated["total_batches"] += 1
     for item in results:
         updated["family_test_counts"][item["family"]] += 1
-        if item["walk_forward"]["mean_hits_out_of_6"] >= PROMISING_MEAN_FLOOR:
-            updated["promising_candidates"].append(item)
+        updated["promising_candidates"].append(item)
     test_start = max(MIN_TRAIN_DRAWS, len(research_rows) - MAX_WALK_FORWARD_DRAWS)
     mean_of_means = sum(item["walk_forward"]["mean_hits_out_of_6"] for item in results) / len(results)
     updated["last_batch"] = {
@@ -700,7 +702,7 @@ def run_cycle(
         "candidate_index_end_exclusive": end_index,
         "candidate_count": len(results),
         "total_candidates_tested": end_index,
-        "total_catalogue_candidates": TOTAL_CANDIDATES,
+        "catalogue_capacity": "UNBOUNDED",
         "archive_sha256": archive["archive_sha256"],
         "history_draw_count": len(research_rows),
         "history_start_date": research_rows[0]["date"],
@@ -723,10 +725,7 @@ def run_cycle(
         "predictive_evidence": False,
         "independent_confirmation": False,
         "future_draw_validation_performed": False,
-        "promising_candidate_count": sum(
-            item["walk_forward"]["mean_hits_out_of_6"] >= PROMISING_MEAN_FLOOR
-            for item in results
-        ),
+        "prospective_tracking_candidate_count": len(results),
         "candidates": results,
         "interpretation": (
             "This is a deterministic target-independent symbolic search. Candidate definitions "
@@ -735,8 +734,9 @@ def run_cycle(
             "Scores use chronological historical walk-forward and five-fold time-ordered CV over the reported pre-target test interval. "
             "The same historical interval is an exploratory comparison set across distinct fixed "
             "formula definitions, not an independent sealed holdout. No formula is selected, "
-            "promoted, or declared predictive. Only later real canonical draws can provide "
-            "prospective evidence; a future 6/6 result must still be independently repeated."
+            "promoted, or declared predictive. Every tested candidate is retained for "
+            "prospective tracking on the next safe pass. Only later real canonical draws "
+            "can provide prospective evidence; a future 6/6 result must still be independently repeated."
         ),
     }
     Path(report_path).write_text(
