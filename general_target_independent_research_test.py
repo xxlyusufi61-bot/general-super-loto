@@ -35,13 +35,32 @@ class TargetIndependentResearchTests(unittest.TestCase):
         self.assertEqual(research.candidate_at(2)["parameters"]["age_weight"], 1)
         self.assertEqual(research.candidate_at(2)["family"], "age_additive_distance_kernel")
         self.assertEqual(research.candidate_at(3)["family"], "distance_kernel")
+        # Preserve the v4 row-major parameter mapping: weight changes at
+        # each adjacent parameter pair, while scale advances after a full
+        # LEGACY_PARAMETER_SCALE-sized weight row.
         self.assertEqual(
             research.candidate_at(3)["parameters"]["scale"],
+            research._legacy_parameter_value(0),
+        )
+        self.assertEqual(
+            research.candidate_at(3)["parameters"]["distance_weight"],
             research._legacy_parameter_value(1),
         )
         self.assertEqual(
             research.candidate_at(6)["parameters"]["distance_weight"],
+            research._legacy_parameter_value(2),
+        )
+        scale_row_start = (
+            research.CATALOGUE_PER_PARAMETER_PAIR
+            * research.LEGACY_PARAMETER_SCALE
+        )
+        self.assertEqual(
+            research.candidate_at(scale_row_start)["parameters"]["scale"],
             research._legacy_parameter_value(1),
+        )
+        self.assertEqual(
+            research.candidate_at(scale_row_start)["parameters"]["distance_weight"],
+            research._legacy_parameter_value(0),
         )
         self.assertNotEqual(
             research.candidate_at(research.LEGACY_CANDIDATE_PREFIX_COUNT - 1),
