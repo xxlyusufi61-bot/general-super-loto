@@ -230,7 +230,7 @@ class GitHubStateStoreReader:
         if tree.get("sha") != main_tree_sha or tree.get("truncated") is not False:
             raise StateStoreReadError("main branch tree identity is invalid or truncated")
         raw_entries = tree.get("tree")
-        if not isinstance(raw_entries, list) or len(raw_entries) > 10000:
+        if not isinstance(raw_entries, list):
             raise StateStoreReadError("main branch tree is missing")
 
         required_paths = set(contract.STATE_OBJECTS.values())
