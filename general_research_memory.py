@@ -725,7 +725,7 @@ def _validate_entry(entry: Any, expected_id: int) -> dict[str, Any]:
     if report_content_status == "STORED":
         if (
             not isinstance(report_content, str)
-            or not 1 <= len(report_content) <= MAX_REPORT_CHARS
+            or not report_content
             or entry["research_report_content_sha256"] != _sha(report_content.encode("utf-8"))
         ):
             raise ResearchMemoryError("Stored research-report content or its hash is invalid.")
@@ -1314,7 +1314,7 @@ def _safe_metric_summary(value: Any) -> dict[str, Any]:
                 isinstance(key, str)
                 and len(key) <= 12
                 and type(count) is int
-                and 0 <= count <= 10000
+                and count >= 0
             ):
                 safe_distribution[key] = count
         if safe_distribution:
