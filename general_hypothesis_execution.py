@@ -10,6 +10,7 @@ import hashlib
 import json
 import math
 import statistics
+from decimal import Decimal, localcontext
 from datetime import date, timedelta
 from typing import Any
 
@@ -68,6 +69,15 @@ def _validate_node(
         if set(node) != {"op", "value"}:
             _fail("const node keys are invalid.")
         value = node["value"]
+        if isinstance(value, str):
+            if (
+                not value
+                or not value.isascii()
+                or not value.isdigit()
+                or (len(value) > 1 and value.startswith("0"))
+            ):
+                _fail("arbitrary-precision integer constants must use canonical non-negative decimal text.")
+            return "number"
         if isinstance(value, bool) or not isinstance(value, (int, float)):
             _fail("numeric constants must be finite and within the safe bound.")
         if isinstance(value, int):
@@ -213,10 +223,11 @@ def _validate_rows(
     return checked
 
 
-def _checked_number(value: Any) -> float | int:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+def _checked_number(value: Any) -> float | int | Decimal:
+    if isinstance(value, bool) or not isinstance(value, (int, float, Decimal)):
         _fail("an expression produced a non-numeric result.")
-    if not math.isfinite(value) or abs(value) > MAX_ABS_SCORE:
+    finite = value.is_finite() if isinstance(value, Decimal) else math.isfinite(value)
+    if not finite or abs(value) > MAX_ABS_SCORE:
         _fail("an expression produced a non-finite or out-of-range score.")
     return value
 
@@ -227,12 +238,14 @@ def _evaluate_node(
     history: list[dict[str, Any]],
     *,
     direction: str = "forward",
-) -> bool | float | int:
+    decimal_mode: bool = False,
+) -> bool | float | int | Decimal:
     if direction not in {"forward", "reverse"}:
         _fail("ranking direction must be forward or reverse.")
     op = node["op"]
     if op == "const":
-        return node["value"]
+        value = node["value"]
+        return Decimal(str(value)) if decimal_mode else Decimal(value) if isinstance(value, str) else value
     if op == "var":
         return context[node["name"]]
     if op == "aggregate_history_numbers":
@@ -257,14 +270,17 @@ def _evaluate_node(
                     "value": number,
                     "draw_age": age,
                 }
-                result = _evaluate_node(expression, local, [], direction=direction)
+                result = _evaluate_node(expression, local, [], direction=direction, decimal_mode=decimal_mode)
                 if aggregate == "count":
                     if not isinstance(result, bool):
                         _fail("count aggregate expression did not return a boolean.")
                     total += int(result)
                 else:
                     contributions.append(_checked_number(result))
-        return total if aggregate == "count" else _checked_number(math.fsum(contributions))
+        if aggregate == "count":
+            return total
+        total_value = sum(contributions, Decimal(0)) if decimal_mode else math.fsum(contributions)
+        return _checked_number(total_value)
 
     if op == "aggregate_history_triples":
         aggregate = node["aggregate"]
@@ -298,7 +314,10 @@ def _evaluate_node(
                 total += int(result)
             else:
                 contributions.append(_checked_number(result))
-        return total if aggregate == "count" else _checked_number(math.fsum(contributions))
+        if aggregate == "count":
+            return total
+        total_value = sum(contributions, Decimal(0)) if decimal_mode else math.fsum(contributions)
+        return _checked_number(total_value)
 
     if op == "abs":
         return _checked_number(abs(_evaluate_node(node["arg"], context, history, direction=direction)))
@@ -364,6 +383,16 @@ def _evaluate_node(
     return _checked_number(result)
 
 
+def _decimal_literal_precision(node: Any) -> int:
+    if isinstance(node, dict):
+        if node.get("op") == "const" and isinstance(node.get("value"), str):
+            return len(node["value"])
+        return max((_decimal_literal_precision(value) for value in node.values()), default=0)
+    if isinstance(node, list):
+        return max((_decimal_literal_precision(value) for value in node), default=0)
+    return 0
+
+
 def _rank_checked_history(
     checked_history: list[dict[str, Any]],
     *,
@@ -371,17 +400,28 @@ def _rank_checked_history(
     spec: dict[str, Any],
     direction: str = "forward",
 ) -> list[dict[str, Any]]:
-    ranking = []
-    for candidate in range(1, number_pool_size + 1):
-        score = _evaluate_node(
-            spec["score_expression"],
-            {"candidate": candidate},
-            checked_history,
-            direction=direction,
-        )
-        ranking.append({"number": candidate, "score": _checked_number(score)})
-    ranking.sort(key=lambda item: (-item["score"], item["number"]))
-    return ranking
+    precision = _decimal_literal_precision(spec["score_expression"])
+    decimal_mode = precision > 0
+
+    def calculate() -> list[dict[str, Any]]:
+        ranking = []
+        for candidate in range(1, number_pool_size + 1):
+            score = _evaluate_node(
+                spec["score_expression"],
+                {"candidate": candidate},
+                checked_history,
+                direction=direction,
+                decimal_mode=decimal_mode,
+            )
+            ranking.append({"number": candidate, "score": _checked_number(score)})
+        ranking.sort(key=lambda item: (-item["score"], item["number"]))
+        return ranking
+
+    if not decimal_mode:
+        return calculate()
+    with localcontext() as context:
+        context.prec = max(50, precision + 50)
+        return calculate()
 
 
 def rank_candidates(
