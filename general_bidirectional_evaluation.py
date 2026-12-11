@@ -20,7 +20,6 @@ from typing import Any
 from general_hypothesis_execution import (
     DEFAULT_MIN_TRAIN_DRAWS,
     MAX_HISTORY_DRAWS,
-    MAX_INPUT_HISTORY_DRAWS,
     _rank_checked_history,
     _validate_rows,
     validate_execution_spec,
@@ -330,7 +329,7 @@ def evaluate_bidirectional_full_history(
                 source_rows,
                 pool_size=pool_size,
                 field=regime + "_pre_target_history",
-                maximum=MAX_INPUT_HISTORY_DRAWS,
+                maximum=max(1, len(source_rows)),
             )
             if any(date.fromisoformat(row["date"]) >= target_day for row in checked):
                 raise ValueError(regime + " history contains the isolated target or a later draw.")
