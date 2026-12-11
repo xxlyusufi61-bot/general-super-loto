@@ -1076,6 +1076,60 @@ class DirectionalMemoryContextTests(unittest.TestCase):
         self.assertEqual(same_target, [])
         self.assertEqual(overlapping_package, [])
 
+    def test_target_independent_context_has_no_sixty_four_candidate_ceiling(self):
+        import general_target_independent_research as target_independent
+
+        candidates = []
+        for index in range(65):
+            candidate = target_independent.candidate_at(index)
+            candidate.update({
+                "synthetic_tests": {
+                    "status": "PASS",
+                    "synthetic_cases": 3,
+                    "ranked_values_checked": 60,
+                },
+                "walk_forward": {
+                    "validation_draw_count": 960,
+                    "mean_hits_out_of_6": 1.2,
+                    "standard_error_of_mean_hits": 0.1,
+                    "uniform_random_expected_hits_out_of_6": 0.6,
+                    "zero_hit_count": 100,
+                    "six_hit_count": 0,
+                    "predictive_evidence": False,
+                    "independent_confirmation": False,
+                },
+                "time_ordered_cross_validation": {
+                    "fold_count": 5,
+                    "validation_draw_count": 960,
+                    "mean_hits_out_of_6": 1.2,
+                    "uniform_random_expected_hits_out_of_6": 0.6,
+                    "predictive_evidence": False,
+                    "independent_confirmation": False,
+                },
+                "discovery_target_date": "2026-12-03",
+                "discovery_archive_sha256": "a" * 64,
+                "discovery_window_start_date": "2020-08-02",
+                "discovery_window_end_date": "2026-12-01",
+                "discovery_window_draw_count": 1000,
+                "discovered_at_utc": "2026-12-04T00:00:00+00:00",
+            })
+            candidates.append(candidate)
+
+        state = target_independent.empty_memory()
+        state["promising_candidates"] = candidates
+        context = memory._target_independent_context_item(
+            state,
+            date(2026, 12, 10),
+            None,
+            datetime(2026, 12, 11, tzinfo=timezone.utc),
+        )
+        self.assertIsNotNone(context)
+        self.assertEqual(len(context["candidates"]), 65)
+        self.assertEqual(context["candidates_in_memory"], 65)
+        self.assertEqual(context["candidates_in_context"], 65)
+        self.assertFalse(context["candidate_context_truncated"])
+        self.assertEqual(context["candidate_transfer_mode"], "FULL_GENERATION_ORDER")
+
     def test_target_independent_append_rejects_a_batch_that_drops_tested_candidates(self):
         import general_target_independent_research as target_independent
 
