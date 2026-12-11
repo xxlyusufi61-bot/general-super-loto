@@ -542,7 +542,7 @@ class OpenResearchIsolationTests(unittest.TestCase):
             compact_payload["prior_general_research_memory_untrusted"], compact_memory
         )
 
-    def test_prompt_payload_preserves_all_64_complete_candidate_records(self):
+    def test_prompt_payload_preserves_more_than_sixty_four_complete_candidate_records(self):
         target, train = research.isolate_pre_target(self.rows)
         candidates = [
             {
@@ -558,15 +558,15 @@ class OpenResearchIsolationTests(unittest.TestCase):
                 "time_ordered_cross_validation": {"predictive_claim": False},
                 "reverse_retrospective_only": {"predictive_evidence": False},
             }
-            for index in range(64)
+            for index in range(65)
         ]
         memory_context = [{
             "direction": "forward",
             "source": "GENERAL/offline-symbolic-discovery",
             "candidate_transfer_mode": "FULL_VALIDATED_RECORDS",
             "candidates": candidates,
-            "candidates_in_memory": 64,
-            "candidates_in_context": 64,
+            "candidates_in_memory": 65,
+            "candidates_in_context": 65,
             "candidate_context_truncated": False,
             "candidate_selection": "NONE",
             "automatic_candidate_selection": False,
@@ -577,7 +577,7 @@ class OpenResearchIsolationTests(unittest.TestCase):
         payload = json.loads(messages[1]["content"])
         carried = payload["prior_general_research_memory_untrusted"][0]
         self.assertEqual(carried["candidates"], candidates)
-        self.assertEqual(len(carried["candidates"]), 64)
+        self.assertEqual(len(carried["candidates"]), 65)
         self.assertEqual(carried["candidate_transfer_mode"], "FULL_VALIDATED_RECORDS")
         self.assertFalse(carried["candidate_context_truncated"])
 
