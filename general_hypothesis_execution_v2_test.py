@@ -345,6 +345,24 @@ class SafeHypothesisExecutionV2Tests(unittest.TestCase):
         self.assertNotIn('"numbers":', json.dumps(report))
         self.assertTrue(all("target_numbers" not in row for row in report["per_draw"]))
 
+    def test_reverse_stress_accepts_more_than_thirty_historical_targets(self):
+        history = rows(80, start="2024-01-01")
+        report = engine.evaluate_reverse_retrospective_stress(
+            history,
+            cutoff_date="2024-03-21",
+            number_pool_size=60,
+            execution_spec=score(
+                bool_score({"op": "contains_candidate", "state": state("C")}),
+                "reverse",
+            ),
+            test_draw_count=35,
+            min_train_draws=40,
+            canonical_history=history,
+        )
+        self.assertEqual(report["evaluated_draw_count"], 35)
+        self.assertFalse(report["predictive_evidence"])
+        self.assertTrue(report["canonical_adjacency_enforced"])
+
     def test_reverse_stress_rejects_current_target_or_insufficient_later_rows(self):
         with self.assertRaisesRegex(ValueError, "isolated target"):
             engine.evaluate_reverse_retrospective_stress(
