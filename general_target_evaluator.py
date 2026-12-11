@@ -112,6 +112,17 @@ def _rank_frozen_forward_candidate(
             canonical_history=pre_target_rows,
             excluded_dates=(),
         )
+    if allow_arbitrary_precision:
+        # The opt-in symbolic lane scores from the complete chronological
+        # prefix. Existing DSL v1 sources retain their frozen 64-draw window.
+        return execution_v1.rank_candidates(
+            pre_target_rows,
+            cutoff_date=target_date,
+            number_pool_size=60,
+            execution_spec=spec,
+            allow_arbitrary_precision=True,
+            history_context_limit=None,
+        )
     history = pre_target_rows[-execution_v1.MAX_HISTORY_DRAWS:]
     if not history:
         raise TargetEvaluationError("Legacy forward ranking has no pre-target history.")
@@ -120,7 +131,7 @@ def _rank_frozen_forward_candidate(
         cutoff_date=target_date,
         number_pool_size=60,
         execution_spec=spec,
-        allow_arbitrary_precision=allow_arbitrary_precision,
+        allow_arbitrary_precision=False,
     )
 
 
