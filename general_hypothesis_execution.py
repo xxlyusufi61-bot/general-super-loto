@@ -235,11 +235,25 @@ def _validate_rows(
     return checked
 
 
-def _checked_number(value: Any) -> float | int | Decimal:
+def _checked_number(
+    value: Any,
+    *,
+    allow_large_decimal_intermediate: bool = False,
+) -> float | int | Decimal:
     if isinstance(value, bool) or not isinstance(value, (int, float, Decimal)):
         _fail("an expression produced a non-numeric result.")
     finite = value.is_finite() if isinstance(value, Decimal) else math.isfinite(value)
-    if not finite or abs(value) > MAX_ABS_SCORE:
+    out_of_range = abs(value) > MAX_ABS_SCORE
+    if (
+        not finite
+        or (
+            out_of_range
+            and not (
+                allow_large_decimal_intermediate
+                and isinstance(value, Decimal)
+            )
+        )
+    ):
         _fail("an expression produced a non-finite or out-of-range score.")
     return value
 
@@ -288,11 +302,17 @@ def _evaluate_node(
                         _fail("count aggregate expression did not return a boolean.")
                     total += int(result)
                 else:
-                    contributions.append(_checked_number(result))
+                    contributions.append(_checked_number(
+                    result,
+                    allow_large_decimal_intermediate=decimal_mode,
+                ))
         if aggregate == "count":
             return total
         total_value = sum(contributions, Decimal(0)) if decimal_mode else math.fsum(contributions)
-        return _checked_number(total_value)
+        return _checked_number(
+            total_value,
+            allow_large_decimal_intermediate=decimal_mode,
+        )
 
     if op == "aggregate_history_triples":
         aggregate = node["aggregate"]
@@ -325,14 +345,29 @@ def _evaluate_node(
                     _fail("consecutive-triple count expression did not return a boolean.")
                 total += int(result)
             else:
-                contributions.append(_checked_number(result))
+                contributions.append(_checked_number(
+                    result,
+                    allow_large_decimal_intermediate=decimal_mode,
+                ))
         if aggregate == "count":
             return total
         total_value = sum(contributions, Decimal(0)) if decimal_mode else math.fsum(contributions)
-        return _checked_number(total_value)
+        return _checked_number(
+            total_value,
+            allow_large_decimal_intermediate=decimal_mode,
+        )
 
     if op == "abs":
-        return _checked_number(abs(_evaluate_node(node["arg"], context, history, direction=direction, decimal_mode=decimal_mode)))
+        return _checked_number(
+            abs(_evaluate_node(
+                node["arg"],
+                context,
+                history,
+                direction=direction,
+                decimal_mode=decimal_mode,
+            )),
+            allow_large_decimal_intermediate=decimal_mode,
+        )
     if op == "not":
         value = _evaluate_node(node["arg"], context, history, direction=direction, decimal_mode=decimal_mode)
         if not isinstance(value, bool):
@@ -402,7 +437,10 @@ def _evaluate_node(
         return left >= right
     else:
         _fail("operator reached an impossible execution path.")
-    return _checked_number(result)
+    return _checked_number(
+        result,
+        allow_large_decimal_intermediate=decimal_mode,
+    )
 
 
 def _decimal_literal_precision(node: Any) -> int:
@@ -435,7 +473,10 @@ def _rank_checked_history(
                 direction=direction,
                 decimal_mode=decimal_mode,
             )
-            ranking.append({"number": candidate, "score": _checked_number(score)})
+            # Large Decimal intermediates are permitted only in the explicitly
+            # opted-in symbolic lane. Final scores retain the original bound.
+            final_score = _checked_number(score)
+            ranking.append({"number": candidate, "score": final_score})
         ranking.sort(key=lambda item: (-item["score"], item["number"]))
         return ranking
 
