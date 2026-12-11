@@ -87,6 +87,21 @@ class ExecutionSpecDispatchTests(unittest.TestCase):
         )
         self.assertEqual(result["status"], "PASS")
 
+    def test_arbitrary_precision_does_not_remove_the_final_score_bound(self):
+        spec = {
+            "schema_version": 1,
+            "score_expression": {
+                "op": "aggregate_history_numbers",
+                "aggregate": "sum",
+                "expression": {"op": "const", "value": "1000000001"},
+            },
+        }
+        with self.assertRaisesRegex(ValueError, "out-of-range score"):
+            dispatch.run_synthetic_contract_tests(
+                spec,
+                allow_arbitrary_precision=True,
+            )
+
     def test_v1_semantics_are_not_implicitly_upgraded(self):
         spec = v1_spec()
         self.assertEqual(dispatch.validate_execution_spec(spec)["schema_version"], 1)
