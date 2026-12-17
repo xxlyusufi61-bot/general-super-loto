@@ -14,28 +14,17 @@
   },
   "requests": [
     {
-      "reserved_at_utc": "2026-12-16T08:42:17.131137+00:00",
+      "reserved_at_utc": "2026-12-17T22:15:08.225488+00:00",
       "source": "open-research-forward"
-    },
-    {
-      "reserved_at_utc": "2026-12-16T08:43:11.770585+00:00",
-      "source": "open-research-reverse"
     }
   ],
   "daily_requests": [
     {
-      "reserved_at_utc": "2026-12-16T08:42:17.131137+00:00",
+      "reserved_at_utc": "2026-12-17T22:15:08.225488+00:00",
       "source": "open-research-forward",
       "category": "forward_discovery",
-      "package_id": "49755617260:1",
-      "reservation_id": "90c3613dace14a37b2d9806f9be9105f"
-    },
-    {
-      "reserved_at_utc": "2026-12-16T08:43:11.770585+00:00",
-      "source": "open-research-reverse",
-      "category": "reverse_diagnostic",
-      "package_id": "49755617260:1",
-      "reservation_id": "42ea80d044ea4116bd5f4ff03248598a"
+      "package_id": "50170346361:1",
+      "reservation_id": "2819ee4d3b064111b22dc4779b98e40e"
     }
   ],
   "diagnostic_run_ids": [
@@ -47,5 +36,5 @@
     "43537220871",
     "43771155471"
   ],
-  "updated_at_utc": "2026-12-16T08:42:41.770585+00:00"
+  "updated_at_utc": "2026-12-17T22:14:38.225488+00:00"
 }
