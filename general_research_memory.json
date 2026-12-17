@@ -2335,6 +2335,248 @@
         "archive_rows_copied": false
       },
       "content_sha256": "cdf90c24c69a3edbd19c01077366bb202321c03c715925a0063eaaed43ac9a9e"
+    },
+    {
+      "entry_id": 27,
+      "cycle_id": "ee1c98977a0b9faa4c5fd6db703f44bbbfa3780ffb77c19ea5615a9c1676cebb",
+      "source": "GENERAL/open-research",
+      "research_epoch": "general-open-research-memory-v2",
+      "direction": "forward",
+      "created_at_utc": "2026-12-17T22:17:20.277139+00:00",
+      "target_date": "2026-12-17",
+      "archive_sha256": "c786f25c10d331bad18611452d6033d8f19d25655d0f2e51f16a72b1f8229bdb",
+      "runner_version": "0.9.0",
+      "status": "HYPOTHESES_CAPTURED",
+      "research_report_sha256": "d9399390ea669ad33cd83af0e0ea4f079141cdbbb44bb57b7cde83b340796fce",
+      "research_report_content": null,
+      "research_report_content_sha256": null,
+      "research_report_content_status": "OMITTED_SENSITIVE_CONTENT",
+      "proposal_status": "VALID_PROPOSALS",
+      "proposals": [
+        {
+          "selection_policy": "The formal DSL definition is fixed before sealed evaluation. Discovery and time-ordered development data may be used for selection; sealed outcomes and post-target records may not be used.",
+          "evaluation_protocols": [
+            "forward_walk_forward",
+            "reverse_retrospective_stress_test",
+            "time_ordered_cross_validation",
+            "uniform_random_6_of_N"
+          ],
+          "known_risks": [
+            "Descriptive historical association may not persist; all prior same-direction membership indicators showed no forward advantage.",
+            "Three-level score still yields large tie groups within each level.",
+            "Repeated similar-template testing inflates multiple-comparison risk; requires a pre-registered forward window of at least 50 draws against the uniform-random 6-of-60 baseline."
+          ],
+          "falsification_criterion": "Reject the hypothesis if chronological forward evaluation and time-ordered cross-validation do not outperform the uniform-random 6-of-60 baseline within reported uncertainty. Reverse results remain retrospective stress tests only.",
+          "parameter_policy": "All constants in the validated DSL expression are frozen before sealed evaluation; sealed outcomes cannot tune them.",
+          "output_rule": "Score every member of the complete supported number pool with the formal DSL expression; rank by descending score and break equal-score ties by ascending value.",
+          "discovery_direction": "forward",
+          "formal_execution_spec": {
+            "schema_version": 2,
+            "direction": "forward",
+            "score_expression": {
+              "op": "add",
+              "left": {
+                "op": "bool_to_number",
+                "arg": {
+                  "op": "contains_candidate",
+                  "state": {
+                    "op": "state_ref",
+                    "slot": "A"
+                  }
+                }
+              },
+              "right": {
+                "op": "bool_to_number",
+                "arg": {
+                  "op": "contains_candidate",
+                  "state": {
+                    "op": "state_ref",
+                    "slot": "B"
+                  }
+                }
+              }
+            }
+          },
+          "inputs": "Only direction-isolated 6-of-60 records strictly earlier than each chronological scoring cutoff; the cutoff draw and every later record are excluded.",
+          "exact_definition": "Formal DSL definition: score(candidate) = (BOOL_TO_NUMBER(CONTAINS_CANDIDATE(STATE_REF[A])) + BOOL_TO_NUMBER(CONTAINS_CANDIDATE(STATE_REF[B]))).",
+          "research_rationale": "Graded membership score: candidates present in both of the two most recent visible draw states score 2, in exactly one score 1, in neither score 0. Distinct from all binary membership templates recorded in same-direction GENERAL memory (intersection, differences, symmetric difference, union, B-only) because it produces a three-level ranking instead of a 0/1 tie split, while testing the same short-memory recency question. Faithfully representable in the current DSL without approximation.",
+          "proposed_family": "A→T graded two-state recency",
+          "hypothesis": "The score defined by the attached formal DSL expression is hypothesized to rank candidates with greater chronological test-draw overlap than the uniform random 6-of-60 baseline.",
+          "hypothesis_id": "HYP-001"
+        }
+      ],
+      "execution_spec_status": "VALIDATED_SPECS",
+      "execution_spec": {
+        "schema_version": 2,
+        "direction": "forward",
+        "score_expression": {
+          "op": "add",
+          "left": {
+            "op": "bool_to_number",
+            "arg": {
+              "op": "contains_candidate",
+              "state": {
+                "op": "state_ref",
+                "slot": "A"
+              }
+            }
+          },
+          "right": {
+            "op": "bool_to_number",
+            "arg": {
+              "op": "contains_candidate",
+              "state": {
+                "op": "state_ref",
+                "slot": "B"
+              }
+            }
+          }
+        }
+      },
+      "execution_spec_sha256": "e3c8519ef68be0d5050dd6894f21ce94b326436f3fe9126714ed826768e6b1db",
+      "learning_notes": {
+        "next_tests": [
+          "Evaluate the graded two-state recency score with forward walk-forward on a pre-registered window of at least 50 draws versus the uniform-random 6-of-60 baseline.",
+          "Run chi-square and KS uniformity tests on per-number frequencies over the discovery prefix.",
+          "Test membership-indicator autocorrelation at lags 1-5 to check whether any short-memory repeat structure exists at all."
+        ],
+        "failed_approaches": [
+          "Full-history A/B/C triple membership counting: forward means 0.1-0.6, no advantage (prior memory).",
+          "Recent exact-frequency windows (ages <=4/9/19) and neighbourhood radii 1-2: forward means 0.4-0.7, no advantage (prior memory).",
+          "MOD2/5/10 residue frequency scoring: forward means 0.4-0.8 with wide SEs, no reliable advantage and not DSL-representable (prior memory)."
+        ],
+        "observations": [
+          "998 pre-target R60 draws passed structural inspection; chronology monotone, all rows 6-of-60 within 1-60, all dates on or after the regime boundary.",
+          "All elementary binary two-state membership templates are covered by prior same-direction memory with no forward advantage over the 0.6/6 random baseline.",
+          "A graded two-state recency score (2/1/0 via sum of two membership indicators) is faithfully DSL-representable and reduces tie-group degeneracy relative to binary scores.",
+          "MOD5-family hypotheses remain text-only: the current DSL has no modulo node, and no faithful representation exists without inventing conventions."
+        ]
+      },
+      "evaluation_feedback": null,
+      "failure": null,
+      "discovery_window": {
+        "start_date": "2020-08-02",
+        "end_date": "2026-12-15",
+        "draw_count": 998,
+        "holdout_dates_copied": false,
+        "archive_rows_copied": false
+      },
+      "content_sha256": "92ba2877e251d6c9d7144c46536dded7dba28a981f6f598da40192981c9368f2"
+    },
+    {
+      "entry_id": 28,
+      "cycle_id": "711240f8c387b7298c0f14e2d170360588892e90e7fdc7179be1a4e266b5623c",
+      "source": "GENERAL/open-research",
+      "research_epoch": "general-open-research-memory-v2",
+      "direction": "reverse",
+      "created_at_utc": "2026-12-17T22:17:20.301250+00:00",
+      "target_date": "2026-12-17",
+      "archive_sha256": "c786f25c10d331bad18611452d6033d8f19d25655d0f2e51f16a72b1f8229bdb",
+      "runner_version": "0.9.0",
+      "status": "HYPOTHESES_CAPTURED",
+      "research_report_sha256": "694d540bbeb46d81f9473ac98ea35ffe6e29b0f2766811f182bc7e4e29b17e85",
+      "research_report_content": null,
+      "research_report_content_sha256": null,
+      "research_report_content_status": "OMITTED_SENSITIVE_CONTENT",
+      "proposal_status": "VALID_PROPOSALS",
+      "proposals": [
+        {
+          "selection_policy": "The formal DSL definition is fixed before sealed evaluation. Discovery and time-ordered development data may be used for selection; sealed outcomes and post-target records may not be used.",
+          "evaluation_protocols": [
+            "forward_walk_forward",
+            "reverse_retrospective_stress_test",
+            "time_ordered_cross_validation",
+            "uniform_random_6_of_N"
+          ],
+          "known_risks": [
+            "weak discrimination by construction (~48/60 numbers score 0 under null)",
+            "is a disjunction of two already-consumed membership cells, so limited novelty",
+            "multiple-testing risk across single-statistic candidates",
+            "reverse output is retrospective stress testing only, never forward predictive evidence"
+          ],
+          "falsification_criterion": "Reject the hypothesis if chronological forward evaluation and time-ordered cross-validation do not outperform the uniform-random 6-of-60 baseline within reported uncertainty. Reverse results remain retrospective stress tests only.",
+          "parameter_policy": "All constants in the validated DSL expression are frozen before sealed evaluation; sealed outcomes cannot tune them.",
+          "output_rule": "Score every member of the complete supported number pool with the formal DSL expression; rank by descending score and break equal-score ties by ascending value.",
+          "discovery_direction": "reverse",
+          "formal_execution_spec": {
+            "schema_version": 2,
+            "direction": "reverse",
+            "score_expression": {
+              "op": "bool_to_number",
+              "arg": {
+                "op": "contains_candidate",
+                "state": {
+                  "op": "set_symmetric_difference",
+                  "left": {
+                    "op": "state_ref",
+                    "slot": "B"
+                  },
+                  "right": {
+                    "op": "state_ref",
+                    "slot": "C"
+                  }
+                }
+              }
+            }
+          },
+          "inputs": "Only direction-isolated 6-of-60 records strictly later than each retrospective cutoff; reverse results are stress tests only and never forward predictive evidence.",
+          "exact_definition": "Formal DSL definition: score(candidate) = BOOL_TO_NUMBER(CONTAINS_CANDIDATE((STATE_REF[B] SYMMETRIC_DIFFERENCE STATE_REF[C]))).",
+          "research_rationale": "Prior same-direction memory records the set-level overlap statistic, a weighted presence score, and all four 2x2 B/C membership cells as consumed development feedback. The remaining faithful two-state per-candidate pattern — present in exactly one of B and C — is DSL-expressible via contains_candidate over set_symmetric_difference and is not monotone-equivalent to any single consumed candidate. Parameter-free and falsifiable against the uniform-random 6-of-60 baseline. No computational test was run in this pass; reverse output is retrospective stress testing only.",
+          "proposed_family": "exactly-one membership indicator (symmetric-difference cell), retrospective stress test only",
+          "hypothesis": "The score defined by the attached formal DSL expression is hypothesized to rank candidates with greater chronological test-draw overlap than the uniform random 6-of-60 baseline.",
+          "hypothesis_id": "HYP-501"
+        }
+      ],
+      "execution_spec_status": "VALIDATED_SPECS",
+      "execution_spec": {
+        "schema_version": 2,
+        "direction": "reverse",
+        "score_expression": {
+          "op": "bool_to_number",
+          "arg": {
+            "op": "contains_candidate",
+            "state": {
+              "op": "set_symmetric_difference",
+              "left": {
+                "op": "state_ref",
+                "slot": "B"
+              },
+              "right": {
+                "op": "state_ref",
+                "slot": "C"
+              }
+            }
+          }
+        }
+      },
+      "execution_spec_sha256": "cc71a5a7e06fbba871abbec2ae359a8a08430f24a24143b1d97d9244c41648ab",
+      "learning_notes": {
+        "next_tests": [
+          "Score all candidates with the exactly-one indicator on a frozen reverse interval separated from discovery data and compare with the uniform-random 6-of-60 baseline with reported uncertainty.",
+          "Compute per-draw counts of numbers in exactly one of B and C across consecutive reverse pairs against the hypergeometric null as a descriptive check.",
+          "Define an explicit MOD5 residue and ordering convention in text before any residue-count test."
+        ],
+        "failed_approaches": [
+          "No computational tests were run in this pass; no approach failed or succeeded empirically.",
+          "Set-level symmetric-difference and union cardinalities remain rejected as monotone-equivalent to the consumed overlap statistic.",
+          "MOD5 residue features not proposed executably because no residue/ordering convention is representable in the current DSL."
+        ],
+        "observations": [
+          "998 R60 rows supplied newest-to-oldest, all on or after the regime boundary; target values absent as required.",
+          "Prior same-direction memory covers the overlap statistic, weighted presence, and all four 2x2 B/C membership cells; old scores are historical feedback only.",
+          "The exactly-one (symmetric-difference) membership cell is the remaining faithful DSL-expressible two-state pattern and is not monotone-equivalent to any single consumed candidate."
+        ]
+      },
+      "evaluation_feedback": null,
+      "failure": null,
+      "discovery_window": {
+        "start_date": "2020-08-02",
+        "end_date": "2026-12-15",
+        "draw_count": 998,
+        "holdout_dates_copied": false,
+        "archive_rows_copied": false
+      },
+      "content_sha256": "09547d0736b019c8843792be6f3f84a53a6bcfc83211d8c8c93e5b5b005c904f"
     }
   ],
   "offline_research": {
@@ -6844,9 +7086,19 @@
             "hit_count": 0,
             "uniform_random_expected_hits_out_of_6": 0.6,
             "evaluated_at_utc": "2026-12-16T08:43:13.415313+00:00"
+          },
+          {
+            "target_date": "2026-12-17",
+            "prefix_sha256": "548713898bb5fb3b7a74a916b8d557fdadbe4df6abcf6e72b902502aaecae2ad",
+            "reference_prefix_sha256": "795358d50d4d6103c76d6df018a14d7faf4881f500ef60a5c2fb316b6322e600",
+            "available_prior_draw_count": 998,
+            "reference_draw_count": 2,
+            "hit_count": 0,
+            "uniform_random_expected_hits_out_of_6": 0.6,
+            "evaluated_at_utc": "2026-12-17T22:17:20.890828+00:00"
           }
         ],
-        "content_sha256": "3cca0762af9c9c7a1ff5b0c4021e4a72e5a8fb57b4a08aa05264490c1deb1c62"
+        "content_sha256": "1e4f3e644cb4d7f4d615cd9169acf62182567fd15934dc8263bc8686eba92399"
       },
       {
         "formula_id": "47e8e3c908f38a26934b3ec8f0b8cc9e3d07a52d20888fac0cc10bfb12ade170",
@@ -6913,9 +7165,19 @@
             "hit_count": 0,
             "uniform_random_expected_hits_out_of_6": 0.6,
             "evaluated_at_utc": "2026-12-16T08:43:13.415313+00:00"
+          },
+          {
+            "target_date": "2026-12-17",
+            "prefix_sha256": "548713898bb5fb3b7a74a916b8d557fdadbe4df6abcf6e72b902502aaecae2ad",
+            "reference_prefix_sha256": "795358d50d4d6103c76d6df018a14d7faf4881f500ef60a5c2fb316b6322e600",
+            "available_prior_draw_count": 998,
+            "reference_draw_count": 2,
+            "hit_count": 0,
+            "uniform_random_expected_hits_out_of_6": 0.6,
+            "evaluated_at_utc": "2026-12-17T22:17:20.890828+00:00"
           }
         ],
-        "content_sha256": "27e260290a6483ba5bd57930c541d1352f511a3905498fc11ef4fe006214f2a3"
+        "content_sha256": "bd7279218780f0fd374659b40180a2e8113221e5e76b0886713596c03526378d"
       },
       {
         "formula_id": "804de4a53564eef8eaba338ef91c6615714b414aef11c6741614229c7ddf8939",
@@ -6965,9 +7227,19 @@
             "hit_count": 1,
             "uniform_random_expected_hits_out_of_6": 0.6,
             "evaluated_at_utc": "2026-12-16T08:43:13.415313+00:00"
+          },
+          {
+            "target_date": "2026-12-17",
+            "prefix_sha256": "548713898bb5fb3b7a74a916b8d557fdadbe4df6abcf6e72b902502aaecae2ad",
+            "reference_prefix_sha256": "795358d50d4d6103c76d6df018a14d7faf4881f500ef60a5c2fb316b6322e600",
+            "available_prior_draw_count": 998,
+            "reference_draw_count": 2,
+            "hit_count": 1,
+            "uniform_random_expected_hits_out_of_6": 0.6,
+            "evaluated_at_utc": "2026-12-17T22:17:20.890828+00:00"
           }
         ],
-        "content_sha256": "7e340ecbd8a461ee8d9886266499b2c5e58caa7ba5d3f69606228e5ae5d72c89"
+        "content_sha256": "a65ddf50fc4570f9e4e228f20a7dffb498b905b8a57c16e85776e2a3b7e5778b"
       },
       {
         "formula_id": "cbebbf404cbb13fd4970cb825307da32c2ca637d01b661d8d1ba72753fc58eff",
@@ -7015,9 +7287,19 @@
             "hit_count": 0,
             "uniform_random_expected_hits_out_of_6": 0.6,
             "evaluated_at_utc": "2026-12-16T08:43:13.415313+00:00"
+          },
+          {
+            "target_date": "2026-12-17",
+            "prefix_sha256": "548713898bb5fb3b7a74a916b8d557fdadbe4df6abcf6e72b902502aaecae2ad",
+            "reference_prefix_sha256": "795358d50d4d6103c76d6df018a14d7faf4881f500ef60a5c2fb316b6322e600",
+            "available_prior_draw_count": 998,
+            "reference_draw_count": 2,
+            "hit_count": 0,
+            "uniform_random_expected_hits_out_of_6": 0.6,
+            "evaluated_at_utc": "2026-12-17T22:17:20.890828+00:00"
           }
         ],
-        "content_sha256": "6cd7dc61c22ea56702fc55c2a5c7a4c2d49e5025848e81901f11a81ae8bf0698"
+        "content_sha256": "0d01ceddd765b8b55b7d732e77068abbfe99503d36def84cad4220d06b7d01d9"
       },
       {
         "formula_id": "79d2c9406587b22dbc5dbcdea2d253e6a295bf2aa9d2dba6cbb43127f857039d",
@@ -7055,8 +7337,64 @@
         "execution_spec_sha256": "79d2c9406587b22dbc5dbcdea2d253e6a295bf2aa9d2dba6cbb43127f857039d",
         "registered_at_utc": "2026-12-16T08:43:13.415313+00:00",
         "registered_target_date": "2026-12-15",
+        "evaluations": [
+          {
+            "target_date": "2026-12-17",
+            "prefix_sha256": "548713898bb5fb3b7a74a916b8d557fdadbe4df6abcf6e72b902502aaecae2ad",
+            "reference_prefix_sha256": "795358d50d4d6103c76d6df018a14d7faf4881f500ef60a5c2fb316b6322e600",
+            "available_prior_draw_count": 998,
+            "reference_draw_count": 2,
+            "hit_count": 1,
+            "uniform_random_expected_hits_out_of_6": 0.6,
+            "evaluated_at_utc": "2026-12-17T22:17:20.890828+00:00"
+          }
+        ],
+        "content_sha256": "af46486b7ac3e48636e9f7e4773b57813eba7e69eb1239f53e7f01d8fa51ecbd"
+      },
+      {
+        "formula_id": "e3c8519ef68be0d5050dd6894f21ce94b326436f3fe9126714ed826768e6b1db",
+        "source": "GENERAL/open-research",
+        "direction": "forward",
+        "source_entry_id": 27,
+        "source_cycle_id": "ee1c98977a0b9faa4c5fd6db703f44bbbfa3780ffb77c19ea5615a9c1676cebb",
+        "discovery_archive_sha256": "c786f25c10d331bad18611452d6033d8f19d25655d0f2e51f16a72b1f8229bdb",
+        "discovery_target_date": "2026-12-17",
+        "discovery_window_start_date": "2020-08-02",
+        "discovery_window_end_date": "2026-12-15",
+        "discovery_window_draw_count": 998,
+        "execution_spec_dsl_version": 2,
+        "execution_spec": {
+          "schema_version": 2,
+          "direction": "forward",
+          "score_expression": {
+            "op": "add",
+            "left": {
+              "op": "bool_to_number",
+              "arg": {
+                "op": "contains_candidate",
+                "state": {
+                  "op": "state_ref",
+                  "slot": "A"
+                }
+              }
+            },
+            "right": {
+              "op": "bool_to_number",
+              "arg": {
+                "op": "contains_candidate",
+                "state": {
+                  "op": "state_ref",
+                  "slot": "B"
+                }
+              }
+            }
+          }
+        },
+        "execution_spec_sha256": "e3c8519ef68be0d5050dd6894f21ce94b326436f3fe9126714ed826768e6b1db",
+        "registered_at_utc": "2026-12-17T22:17:20.890828+00:00",
+        "registered_target_date": "2026-12-17",
         "evaluations": [],
-        "content_sha256": "367a6ae599f47a5aed366ed88ed6c61b11b1d85517a4c7044fdbcdc657e29f8b"
+        "content_sha256": "7b3815cd65f67b663dbda887c91f90fa9585256f20e5d5d812a14a3f169138ae"
       }
     ]
   },
