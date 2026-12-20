@@ -314,6 +314,12 @@
       "outcome": "RESEARCH_CAPTURED_UNEVALUATED",
       "recorded_at_utc": "2026-12-17T22:17:21.646046+00:00",
       "reason_code": "NO_FRESH_SEALED_HOLDOUTS"
+    },
+    {
+      "attempt_id": "07e185a5572c2eece78c27f09c4dbab6a35b79ca7887090f0aacd77de61f8b22",
+      "outcome": "FAILED",
+      "recorded_at_utc": "2026-12-20T21:46:59.835869+00:00",
+      "reason_code": "DIRECTIONAL_CANDIDATE_SET_INCOMPLETE"
     }
   ],
   "target_queue": {
