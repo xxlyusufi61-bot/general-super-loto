@@ -384,6 +384,12 @@
       "outcome": "RESEARCH_CAPTURED_UNEVALUATED",
       "recorded_at_utc": "2026-12-22T14:21:24.860787+00:00",
       "reason_code": "NO_FRESH_SEALED_HOLDOUTS"
+    },
+    {
+      "attempt_id": "4ab0d09c24d0de267d4b38cf1c8259a4f1d86d36d87c53a0e389310acb64a958",
+      "outcome": "FAILED",
+      "recorded_at_utc": "2026-12-22T23:26:26.496024+00:00",
+      "reason_code": "PROVIDER_HTTP_5XX_RETRYABLE"
     }
   ],
   "target_queue": {
