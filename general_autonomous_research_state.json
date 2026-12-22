@@ -356,6 +356,12 @@
       "outcome": "FAILED",
       "recorded_at_utc": "2026-12-21T15:53:47.581789+00:00",
       "reason_code": "DIRECTIONAL_CANDIDATE_SET_INCOMPLETE"
+    },
+    {
+      "attempt_id": "d105cbc2c561e89b65e87c4ee94aa533bcf4d8c91bd8a9bcc4d01d3d9e74db57",
+      "outcome": "FAILED",
+      "recorded_at_utc": "2026-12-22T00:52:55.828804+00:00",
+      "reason_code": "DIRECTIONAL_CANDIDATE_SET_INCOMPLETE"
     }
   ],
   "target_queue": {
