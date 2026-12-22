@@ -14,7 +14,7 @@
   },
   "requests": [
     {
-      "reserved_at_utc": "2026-12-22T23:16:44.015204+00:00",
+      "reserved_at_utc": "2026-12-22T23:21:50.643866+00:00",
       "source": "open-research-forward"
     }
   ],
@@ -53,6 +53,13 @@
       "category": "forward_discovery",
       "package_id": "51195280977:1",
       "reservation_id": "9528c451516c4ae381979a8bf217abef"
+    },
+    {
+      "reserved_at_utc": "2026-12-22T23:21:50.643866+00:00",
+      "source": "open-research-forward",
+      "category": "retry_reserve",
+      "package_id": "51195280977:1",
+      "reservation_id": "d66664dddde44c4dbdbe550e7a9c0aa1"
     }
   ],
   "diagnostic_run_ids": [
@@ -64,5 +71,5 @@
     "43537220871",
     "43771155471"
   ],
-  "updated_at_utc": "2026-12-22T23:16:14.015204+00:00"
+  "updated_at_utc": "2026-12-22T23:21:20.643866+00:00"
 }
