@@ -202,6 +202,14 @@
       "archive_record_count": 1000,
       "claimed_at_utc": "2026-12-21T15:42:59.225006+00:00",
       "github_run_id": "50836801950"
+    },
+    {
+      "attempt_id": "d105cbc2c561e89b65e87c4ee94aa533bcf4d8c91bd8a9bcc4d01d3d9e74db57",
+      "target_date": "2026-12-20",
+      "archive_sha256": "6aee7fbcca3799782784d850abdbdfae83bdb1837a3b1420c7cc2f1b7cf04dd2",
+      "archive_record_count": 1000,
+      "claimed_at_utc": "2026-12-22T00:46:36.087272+00:00",
+      "github_run_id": "50938018544"
     }
   ],
   "events": [
