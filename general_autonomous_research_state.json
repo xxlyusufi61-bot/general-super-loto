@@ -412,6 +412,12 @@
       "outcome": "FAILED",
       "recorded_at_utc": "2026-12-23T06:27:51.753096+00:00",
       "reason_code": "PROVIDER_HTTP_5XX_RETRYABLE"
+    },
+    {
+      "attempt_id": "b9a873a4ac52c475f6aa56061da08cb7c94f35c8569b7a0fd2abad40b3e30c2a",
+      "outcome": "FAILED",
+      "recorded_at_utc": "2026-12-23T14:05:56.412317+00:00",
+      "reason_code": "DIRECTIONAL_CANDIDATE_SET_INCOMPLETE"
     }
   ],
   "target_queue": {
