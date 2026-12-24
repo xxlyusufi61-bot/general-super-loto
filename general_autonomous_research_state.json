@@ -440,6 +440,12 @@
       "outcome": "RESEARCH_CAPTURED_UNEVALUATED",
       "recorded_at_utc": "2026-12-23T23:12:56.563472+00:00",
       "reason_code": "NO_FRESH_SEALED_HOLDOUTS"
+    },
+    {
+      "attempt_id": "441ea8c200263d31b6ddc5d720afcc9c3ef172027215f074d29e54d5a3279f40",
+      "outcome": "FAILED",
+      "recorded_at_utc": "2026-12-24T23:19:11.198515+00:00",
+      "reason_code": "DIRECTIONAL_CANDIDATE_SET_INCOMPLETE"
     }
   ],
   "target_queue": {
