@@ -7,7 +7,7 @@
     "independent_record_count": 156,
     "matching_dates_and_number_sets": 156,
     "result": "PASS",
-    "checked_at": "2026-12-25T23:01:40.889924+00:00",
+    "checked_at": "2026-12-26T06:07:58.155082+00:00",
     "pages_checked": [
       "https://loto.gen.tr/super-loto/arsiv/2025",
       "https://loto.gen.tr/super-loto/arsiv/2025?sayfa=2"
@@ -25,7 +25,7 @@
       "pages_checked": [
         "https://loto.gen.tr/super-loto/arsiv/2020"
       ],
-      "checked_at": "2026-12-25T23:01:41.759691+00:00"
+      "checked_at": "2026-12-26T06:07:58.909222+00:00"
     },
     "2021": {
       "result": "PASS",
@@ -39,7 +39,7 @@
         "https://loto.gen.tr/super-loto/arsiv/2021",
         "https://loto.gen.tr/super-loto/arsiv/2021?sayfa=2"
       ],
-      "checked_at": "2026-12-25T23:01:43.574327+00:00"
+      "checked_at": "2026-12-26T06:08:00.309597+00:00"
     },
     "2022": {
       "result": "PASS",
@@ -53,7 +53,7 @@
         "https://loto.gen.tr/super-loto/arsiv/2022",
         "https://loto.gen.tr/super-loto/arsiv/2022?sayfa=2"
       ],
-      "checked_at": "2026-12-25T23:01:45.426695+00:00"
+      "checked_at": "2026-12-26T06:08:01.762282+00:00"
     },
     "2023": {
       "result": "PASS",
@@ -67,7 +67,7 @@
         "https://loto.gen.tr/super-loto/arsiv/2023",
         "https://loto.gen.tr/super-loto/arsiv/2023?sayfa=2"
       ],
-      "checked_at": "2026-12-25T23:01:47.225434+00:00"
+      "checked_at": "2026-12-26T06:08:03.193757+00:00"
     },
     "2024": {
       "result": "PASS",
@@ -81,7 +81,7 @@
         "https://loto.gen.tr/super-loto/arsiv/2024",
         "https://loto.gen.tr/super-loto/arsiv/2024?sayfa=2"
       ],
-      "checked_at": "2026-12-25T23:01:49.080327+00:00"
+      "checked_at": "2026-12-26T06:08:04.709919+00:00"
     },
     "2025": {
       "result": "PASS",
@@ -95,7 +95,7 @@
         "https://loto.gen.tr/super-loto/arsiv/2025",
         "https://loto.gen.tr/super-loto/arsiv/2025?sayfa=2"
       ],
-      "checked_at": "2026-12-25T23:01:49.241788+00:00"
+      "checked_at": "2026-12-26T06:08:04.831335+00:00"
     },
     "2026": {
       "result": "PASS",
@@ -114,10 +114,10 @@
         "https://loto.gen.tr/super-loto/arsiv (root archive page 6)",
         "https://loto.gen.tr/super-loto/arsiv (root archive page 7)"
       ],
-      "checked_at": "2026-12-25T23:01:55.052960+00:00"
+      "checked_at": "2026-12-26T06:08:09.206873+00:00"
     }
   },
-  "fetched_at": "2026-12-25T23:01:55.054222+00:00",
+  "fetched_at": "2026-12-26T06:08:09.207593+00:00",
   "corrections_applied": [
     {
       "removed_source_date": "2025-07-19",
