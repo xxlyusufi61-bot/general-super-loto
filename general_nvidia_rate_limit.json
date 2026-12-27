@@ -14,59 +14,17 @@
   },
   "requests": [
     {
-      "reserved_at_utc": "2026-12-25T14:08:22.605624+00:00",
-      "source": "open-research-reverse"
+      "reserved_at_utc": "2026-12-27T22:27:05.619227+00:00",
+      "source": "open-research-forward"
     }
   ],
   "daily_requests": [
     {
-      "reserved_at_utc": "2026-12-24T23:04:21.256996+00:00",
+      "reserved_at_utc": "2026-12-27T22:27:05.619227+00:00",
       "source": "open-research-forward",
       "category": "forward_discovery",
-      "package_id": "51682899473:1",
-      "reservation_id": "40b095b2da884a4ea374fa8a510bda8f"
-    },
-    {
-      "reserved_at_utc": "2026-12-24T23:09:12.232012+00:00",
-      "source": "open-research-reverse",
-      "category": "reverse_diagnostic",
-      "package_id": "51682899473:1",
-      "reservation_id": "468662a8fcb748e580dc3f3ef04bdb1e"
-    },
-    {
-      "reserved_at_utc": "2026-12-24T23:14:18.714885+00:00",
-      "source": "open-research-reverse",
-      "category": "retry_reserve",
-      "package_id": "51682899473:1",
-      "reservation_id": "7deb3663ada94785889c74095444ca81"
-    },
-    {
-      "reserved_at_utc": "2026-12-25T06:22:50.389275+00:00",
-      "source": "open-research-forward",
-      "category": "retry_reserve",
-      "package_id": "51738712024:1",
-      "reservation_id": "54f3be8ea70949839a5ba5f0a5aff784"
-    },
-    {
-      "reserved_at_utc": "2026-12-25T06:24:45.107062+00:00",
-      "source": "open-research-reverse",
-      "category": "retry_reserve",
-      "package_id": "51738712024:1",
-      "reservation_id": "50dfaa1e26f4421cab22cbdab66e9eaa"
-    },
-    {
-      "reserved_at_utc": "2026-12-25T14:05:00.007110+00:00",
-      "source": "open-research-forward",
-      "category": "retry_reserve",
-      "package_id": "51796606454:1",
-      "reservation_id": "c5d6576875f24223841db18112ec6d5c"
-    },
-    {
-      "reserved_at_utc": "2026-12-25T14:08:22.605624+00:00",
-      "source": "open-research-reverse",
-      "category": "retry_reserve",
-      "package_id": "51796606454:1",
-      "reservation_id": "6d8571a1f298489c8e45409b35f68c6e"
+      "package_id": "52180860740:1",
+      "reservation_id": "6a4aaa7d3310483190e2e45ea8166e82"
     }
   ],
   "diagnostic_run_ids": [
@@ -78,5 +36,5 @@
     "43537220871",
     "43771155471"
   ],
-  "updated_at_utc": "2026-12-25T14:07:52.605624+00:00"
+  "updated_at_utc": "2026-12-27T22:26:35.619227+00:00"
 }
